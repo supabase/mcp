@@ -1209,6 +1209,128 @@ describe('tools', () => {
     );
   });
 
+  test.each(projectScopedDbTools)(
+    'rate limit on $tool tells the agent how long to wait',
+    async ({ tool, method, endpoint, args }) => {
+      const { callTool } = await setup();
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http[method](`${API_URL}${endpoint}`, () =>
+          HttpResponse.json(
+            { message: 'Too many requests' },
+            { status: 429, headers: { 'X-RateLimit-Reset': '37' } }
+          )
+        )
+      );
+
+      await expect(
+        callTool({ name: tool, arguments: args(project.id) })
+      ).rejects.toThrow(
+        'Supabase API rate limit reached (HTTP 429: Too many requests). Retry after 37 seconds, not immediately or in a loop.'
+      );
+    }
+  );
+
+  test.each([
+    { headers: { 'Retry-After': '5' }, wait: 'Retry after 5 seconds' },
+    { headers: { 'X-RateLimit-Reset': '0' }, wait: 'Retry after 1 second' },
+    {
+      headers: { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' },
+      wait: 'Wait before retrying',
+    },
+    { headers: {}, wait: 'Wait before retrying' },
+  ])(
+    'rate limit with headers $headers says "$wait"',
+    async ({ headers, wait }) => {
+      const { callTool } = await setup();
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http.post(`${API_URL}/v1/projects/:projectId/database/query`, () =>
+          HttpResponse.json(
+            { message: 'Too many requests' },
+            { status: 429, headers }
+          )
+        )
+      );
+
+      await expect(
+        callTool({
+          name: 'execute_sql',
+          arguments: { project_id: project.id, query: 'select 1;' },
+        })
+      ).rejects.toThrow(
+        `Supabase API rate limit reached (HTTP 429: Too many requests). ${wait}, not immediately or in a loop.`
+      );
+    }
+  );
+
+  test.each([
+    {
+      status: 502,
+      // Gateways often answer with HTML, which has no message to keep.
+      response: () =>
+        new HttpResponse('<html>Bad Gateway</html>', {
+          status: 502,
+          headers: { 'Content-Type': 'text/html' },
+        }),
+      detail: '',
+    },
+    {
+      status: 503,
+      response: () =>
+        HttpResponse.json({ message: 'Service unavailable.' }, { status: 503 }),
+      detail: ': Service unavailable',
+    },
+    {
+      status: 504,
+      response: () =>
+        HttpResponse.json(
+          { message: 'upstream request timeout' },
+          { status: 504 }
+        ),
+      detail: ': upstream request timeout',
+    },
+  ])(
+    'upstream $status says the API is unavailable, not a bad request',
+    async ({ status, response, detail }) => {
+      const { callTool } = await setup();
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http.post(`${API_URL}/v1/projects/:projectId/database/query`, response)
+      );
+
+      await expect(
+        callTool({
+          name: 'execute_sql',
+          arguments: { project_id: project.id, query: 'select 1;' },
+        })
+      ).rejects.toThrow(
+        `Supabase API is temporarily unavailable (HTTP ${status}${detail}). This is not caused by your input. Retry once after a short wait, and tell the user if it keeps failing.`
+      );
+    }
+  );
+
+  test('upstream 500 keeps the API message', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture();
+
+    harness.mockServer?.use(
+      http.post(`${API_URL}/v1/projects/:projectId/database/query`, () =>
+        HttpResponse.json({ message: 'Internal failure' }, { status: 500 })
+      )
+    );
+
+    await expect(
+      callTool({
+        name: 'execute_sql',
+        arguments: { project_id: project.id, query: 'select 1;' },
+      })
+    ).rejects.toThrow('Internal failure');
+  });
+
   // Real Management API body for a ref that fails zProjectRef (AI-1425).
   const malformedRefMessage = 'ref: ref must be exactly 20 characters long';
   const malformedRefHint =

@@ -44,6 +44,66 @@ const errorSchema = z.object({
 // The API prefixes validation errors with the field name, e.g. `ref: ref must be exactly 20 characters long`.
 const malformedRefMessagePattern = /^ref: /;
 
+// Gateway and availability failures: the request may succeed if sent again
+// later. A plain 500 is left alone, since it can carry a useful upstream message.
+const unavailableStatuses = new Set([502, 503, 504]);
+
+/**
+ * Seconds to wait before retrying, from `X-RateLimit-Reset` (what the
+ * Management API sends: seconds until the window resets) or, failing that, a
+ * delta-seconds `Retry-After` (RFC 9110). An HTTP-date `Retry-After` is ignored.
+ */
+function getRetryAfterSeconds(headers: Headers): number | undefined {
+  for (const name of ['X-RateLimit-Reset', 'Retry-After']) {
+    const value = headers.get(name)?.trim();
+    if (value && /^\d+$/.test(value)) {
+      return Math.max(1, Number(value));
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Returns an error telling the agent to wait before retrying when the
+ * Management API is rate limiting (429) or unavailable (502, 503, 504), and
+ * `undefined` for every other status. Agents read only the error text, so
+ * without this they tend to retry at once and stay over the limit. The
+ * upstream message, when the body has one, is kept for debugging.
+ * Rate limits: https://supabase.com/docs/reference/api/introduction#rate-limits
+ */
+export function getRetryLaterError(
+  response: Response,
+  apiMessage?: string
+): Error | undefined {
+  const { status } = response;
+  const detail = apiMessage ? `: ${apiMessage.replace(/\.$/, '')}` : '';
+
+  if (status === 429) {
+    const seconds = getRetryAfterSeconds(response.headers);
+    const wait =
+      seconds === undefined
+        ? 'Wait before retrying'
+        : `Retry after ${seconds} second${seconds === 1 ? '' : 's'}`;
+    return Object.assign(
+      new Error(
+        `Supabase API rate limit reached (HTTP 429${detail}). ${wait}, not immediately or in a loop.`
+      ),
+      { status }
+    );
+  }
+
+  if (unavailableStatuses.has(status)) {
+    return Object.assign(
+      new Error(
+        `Supabase API is temporarily unavailable (HTTP ${status}${detail}). This is not caused by your input. Retry once after a short wait, and tell the user if it keeps failing.`
+      ),
+      { status }
+    );
+  }
+
+  return undefined;
+}
+
 export function assertSuccess<
   T extends Record<string | number, any>,
   Options,
@@ -63,6 +123,14 @@ export function assertSuccess<
     }
 
     const { data: errorContent } = errorSchema.safeParse(response.error);
+
+    const retryLaterError = getRetryLaterError(
+      response.response,
+      errorContent?.message
+    );
+    if (retryLaterError) {
+      throw retryLaterError;
+    }
 
     if (errorContent) {
       if (
