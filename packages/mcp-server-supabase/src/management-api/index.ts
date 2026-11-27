@@ -46,7 +46,9 @@ const malformedRefMessagePattern = /^ref: /;
 
 // Gateway and availability failures: the request may succeed if sent again
 // later. A plain 500 is left alone, since it can carry a useful upstream message.
-const unavailableStatuses = new Set([502, 503, 504]);
+export const unavailableStatuses: ReadonlySet<number> = new Set([
+  502, 503, 504,
+]);
 
 // The HTTP-date form senders must use (RFC 9110 IMF-fixdate), such as
 // `Wed, 21 Oct 2026 07:28:00 GMT`.
@@ -85,7 +87,7 @@ function getRetryAfterHeaderSeconds(headers: Headers): number | undefined {
  * `X-RateLimit-Reset` (what the Management API sends: seconds until the window
  * resets) or, failing that, `Retry-After`.
  */
-function getRetryAfterSeconds(headers: Headers): number | undefined {
+export function getRetryAfterSeconds(headers: Headers): number | undefined {
   const reset = headers.get('X-RateLimit-Reset')?.trim();
   if (reset && /^\d+$/.test(reset)) {
     return Math.max(1, Number(reset));
