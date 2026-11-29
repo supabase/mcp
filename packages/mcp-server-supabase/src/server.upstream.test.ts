@@ -37,8 +37,8 @@ const sqlArgs = (projectId: string) => ({
 const rateLimitedMessage = (detail: string, seconds: number) =>
   `Supabase API rate limit reached (HTTP 429: ${detail}). Retry after ${seconds} seconds, not immediately or in a loop.`;
 
-const unavailableMessage = (detail: string) =>
-  `Supabase API is temporarily unavailable (HTTP 503: ${detail}). This is not caused by your input. Retry once after a short wait, and tell the user if it keeps failing.`;
+const unavailableMessage = (detail: string, wait = 'a short wait') =>
+  `Supabase API is temporarily unavailable (HTTP 503: ${detail}). This is not caused by your input. Retry once after ${wait}, and tell the user if it keeps failing.`;
 
 const QUERY_PATH = '/v1/projects/:projectId/database/query';
 
@@ -110,8 +110,10 @@ describe('upstream guard', () => {
     await expect(
       sixth.callTool({ name: 'execute_sql', arguments: sqlArgs(project.id) })
     ).rejects.toThrow(
+      // The guard's Retry-After becomes the wait the agent is told.
       unavailableMessage(
-        'request not sent, recent calls to this endpoint failed; try again in 5 seconds'
+        'request not sent, recent calls to this endpoint failed',
+        '5 seconds'
       )
     );
     expect(count).toBe(5);

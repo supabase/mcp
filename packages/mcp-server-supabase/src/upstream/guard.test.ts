@@ -262,8 +262,7 @@ describe('circuit breaker', () => {
     expect(shed.response.headers.get(SHED_HEADER)).toBe('breaker');
     expect(shed.response.headers.get('Retry-After')).toBe('5');
     expect(shed.error).toEqual({
-      message:
-        'request not sent, recent calls to this endpoint failed; try again in 5 seconds',
+      message: 'request not sent, recent calls to this endpoint failed',
     });
     expect(events.at(-1)?.outcome).toBe('shed_breaker');
 

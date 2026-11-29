@@ -197,9 +197,11 @@ export function createUpstreamGuard(options: UpstreamGuardOptions): Middleware {
     seconds: number
   ): Response {
     const rateLimited = reason === 'rate-limit';
+    // The wait goes in a header, which `assertSuccess` turns into the agent's
+    // retry advice, so the message doesn't repeat it.
     const message = rateLimited
       ? 'request not sent, the limit is still in effect'
-      : `request not sent, recent calls to this endpoint failed; try again in ${seconds} seconds`;
+      : 'request not sent, recent calls to this endpoint failed';
     const status = rateLimited ? 429 : 503;
     emit({
       endpoint,
