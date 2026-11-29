@@ -232,6 +232,22 @@ describe('scopes', () => {
     // Reading the slug must leave the body intact for the API.
     expect(await sent[1]?.json()).toMatchObject({ organization_slug: 'org-b' });
   });
+
+  test('project creation with an unreadable body is still sent, keyed to the account', async () => {
+    const { client, sent, replies } = setup();
+    replies.push(reply(429, { 'X-RateLimit-Reset': '30' }));
+    const create = () =>
+      client.POST('/v1/projects', {
+        body: {},
+        bodySerializer: () => 'not json',
+      });
+
+    expect((await create()).response.status).toBe(429);
+    expect(sent).toHaveLength(1);
+    expect((await create()).response.headers.get(SHED_HEADER)).toBe(
+      'rate-limit'
+    );
+  });
 });
 
 describe('circuit breaker', () => {
