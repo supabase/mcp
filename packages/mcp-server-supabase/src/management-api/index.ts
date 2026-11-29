@@ -48,19 +48,53 @@ const malformedRefMessagePattern = /^ref: /;
 // later. A plain 500 is left alone, since it can carry a useful upstream message.
 const unavailableStatuses = new Set([502, 503, 504]);
 
+// The HTTP-date form senders must use (RFC 9110 IMF-fixdate), such as
+// `Wed, 21 Oct 2026 07:28:00 GMT`.
+const httpDatePattern =
+  /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+function parseHttpDate(value: string | null | undefined): number | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || !httpDatePattern.test(trimmed)) {
+    return undefined;
+  }
+  const time = Date.parse(trimmed);
+  return Number.isFinite(time) ? time : undefined;
+}
+
 /**
- * Seconds to wait before retrying, from `X-RateLimit-Reset` (what the
- * Management API sends: seconds until the window resets) or, failing that, a
- * delta-seconds `Retry-After` (RFC 9110). An HTTP-date `Retry-After` is ignored.
+ * Seconds to wait from `Retry-After` (RFC 9110): a number of seconds or an
+ * HTTP date. A date is measured against the response's own `Date` header when
+ * it has one, so a wrong local clock doesn't change the wait.
+ */
+function getRetryAfterHeaderSeconds(headers: Headers): number | undefined {
+  const value = headers.get('Retry-After')?.trim();
+  if (value && /^\d+$/.test(value)) {
+    return Math.max(1, Number(value));
+  }
+  const retryAt = parseHttpDate(value);
+  if (retryAt === undefined) {
+    return undefined;
+  }
+  const now = parseHttpDate(headers.get('Date')) ?? Date.now();
+  return Math.max(1, Math.ceil((retryAt - now) / 1000));
+}
+
+/**
+ * Seconds to wait before retrying a rate-limited call, from
+ * `X-RateLimit-Reset` (what the Management API sends: seconds until the window
+ * resets) or, failing that, `Retry-After`.
  */
 function getRetryAfterSeconds(headers: Headers): number | undefined {
-  for (const name of ['X-RateLimit-Reset', 'Retry-After']) {
-    const value = headers.get(name)?.trim();
-    if (value && /^\d+$/.test(value)) {
-      return Math.max(1, Number(value));
-    }
+  const reset = headers.get('X-RateLimit-Reset')?.trim();
+  if (reset && /^\d+$/.test(reset)) {
+    return Math.max(1, Number(reset));
   }
-  return undefined;
+  return getRetryAfterHeaderSeconds(headers);
+}
+
+function formatSeconds(seconds: number): string {
+  return `${seconds} second${seconds === 1 ? '' : 's'}`;
 }
 
 /**
@@ -83,7 +117,7 @@ export function getRetryLaterError(
     const wait =
       seconds === undefined
         ? 'Wait before retrying'
-        : `Retry after ${seconds} second${seconds === 1 ? '' : 's'}`;
+        : `Retry after ${formatSeconds(seconds)}`;
     return Object.assign(
       new Error(
         `Supabase API rate limit reached (HTTP 429${detail}). ${wait}, not immediately or in a loop.`
@@ -93,9 +127,14 @@ export function getRetryLaterError(
   }
 
   if (unavailableStatuses.has(status)) {
+    // Only `Retry-After` applies here: `X-RateLimit-Reset` describes the rate
+    // limit window, not when the outage ends.
+    const seconds = getRetryAfterHeaderSeconds(response.headers);
+    const wait =
+      seconds === undefined ? 'a short wait' : formatSeconds(seconds);
     return Object.assign(
       new Error(
-        `Supabase API is temporarily unavailable (HTTP ${status}${detail}). This is not caused by your input. Retry once after a short wait, and tell the user if it keeps failing.`
+        `Supabase API is temporarily unavailable (HTTP ${status}${detail}). This is not caused by your input. Retry once after ${wait}, and tell the user if it keeps failing.`
       ),
       { status }
     );

@@ -1232,13 +1232,29 @@ describe('tools', () => {
     }
   );
 
-  test.each([
+  test.each<{ headers: Record<string, string>; wait: string }>([
     { headers: { 'Retry-After': '5' }, wait: 'Retry after 5 seconds' },
     { headers: { 'X-RateLimit-Reset': '0' }, wait: 'Retry after 1 second' },
     {
-      headers: { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' },
-      wait: 'Wait before retrying',
+      headers: { 'X-RateLimit-Reset': '12', 'Retry-After': '99' },
+      wait: 'Retry after 12 seconds',
     },
+    {
+      // Measured against the response's Date header, not the local clock.
+      headers: {
+        Date: 'Wed, 21 Oct 2026 07:27:30 GMT',
+        'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT',
+      },
+      wait: 'Retry after 30 seconds',
+    },
+    {
+      headers: {
+        Date: 'Wed, 21 Oct 2026 07:29:00 GMT',
+        'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT',
+      },
+      wait: 'Retry after 1 second',
+    },
+    { headers: { 'Retry-After': 'soon' }, wait: 'Wait before retrying' },
     { headers: {}, wait: 'Wait before retrying' },
   ])(
     'rate limit with headers $headers says "$wait"',
@@ -1312,6 +1328,72 @@ describe('tools', () => {
       );
     }
   );
+
+  test.each<{ status: number; headers: Record<string, string>; wait: string }>([
+    { status: 503, headers: { 'Retry-After': '30' }, wait: '30 seconds' },
+    { status: 502, headers: { 'Retry-After': '1' }, wait: '1 second' },
+    {
+      status: 503,
+      headers: {
+        Date: 'Wed, 21 Oct 2026 07:26:00 GMT',
+        'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT',
+      },
+      wait: '120 seconds',
+    },
+    {
+      // The rate limit window says nothing about when an outage ends.
+      status: 503,
+      headers: { 'X-RateLimit-Reset': '45' },
+      wait: 'a short wait',
+    },
+  ])(
+    'upstream $status with headers $headers says to retry after $wait',
+    async ({ status, headers, wait }) => {
+      const { callTool } = await setup();
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http.post(`${API_URL}/v1/projects/:projectId/database/query`, () =>
+          HttpResponse.json(
+            { message: 'Service unavailable' },
+            { status, headers }
+          )
+        )
+      );
+
+      await expect(
+        callTool({
+          name: 'execute_sql',
+          arguments: { project_id: project.id, query: 'select 1;' },
+        })
+      ).rejects.toThrow(
+        `Supabase API is temporarily unavailable (HTTP ${status}: Service unavailable). This is not caused by your input. Retry once after ${wait}, and tell the user if it keeps failing.`
+      );
+    }
+  );
+
+  test('an HTTP-date Retry-After without a Date header uses the local clock', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture();
+    const retryAt = new Date(Date.now() + 60_000).toUTCString();
+
+    harness.mockServer?.use(
+      http.post(`${API_URL}/v1/projects/:projectId/database/query`, () =>
+        HttpResponse.json(
+          { message: 'Service unavailable' },
+          { status: 503, headers: { 'Retry-After': retryAt } }
+        )
+      )
+    );
+
+    // toUTCString drops milliseconds, so the wait rounds to 59 or 60 seconds.
+    await expect(
+      callTool({
+        name: 'execute_sql',
+        arguments: { project_id: project.id, query: 'select 1;' },
+      })
+    ).rejects.toThrow(/Retry once after (59|60) seconds,/);
+  });
 
   test('upstream 500 keeps the API message', async () => {
     const { callTool } = await setup();
