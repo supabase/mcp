@@ -1105,6 +1105,34 @@ describe('ShowIssues', () => {
       expect(updateModelContext).not.toHaveBeenCalled();
     });
 
+    it('fails a refresh_issues_view call in flight instead of reporting counts', async () => {
+      manyIssues();
+      let answer: (page: unknown) => void = () => {};
+      callTool.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        })
+      );
+      const view = renderView();
+      const tool = refreshTool();
+      if (!tool) throw new Error('No refresh_issues_view');
+
+      let pending: Promise<unknown> = Promise.resolve();
+      act(() => {
+        pending = tool.handler().then(
+          (text) => ({ text }),
+          (err: Error) => ({ error: err.message })
+        );
+      });
+      await newerViewOpens();
+      expect(inView().getByText(RETIRED_NOTICE)).not.toBeNull();
+
+      answer(page({ rows: issues(1, 2), total: 2 }));
+      await settle();
+      await expect(pending).resolves.toEqual({ error: CANNOT_RELOAD_MESSAGE });
+      expect(view.titles()).toEqual([]);
+    });
+
     it('ignores a page that arrives after it retired', async () => {
       manyIssues();
       let answer: (page: unknown) => void = () => {};

@@ -28,7 +28,7 @@ import {
 } from './issues-schema';
 import { type ListModel, presentList } from './list-model';
 import { reviewIssuesPrompt } from './prompts';
-import type { Reload } from './refresh-tool';
+import { CANNOT_RELOAD_MESSAGE, type Reload } from './refresh-tool';
 import { type Selection, selectionContext } from './selection';
 import {
   initialViewState,
@@ -216,7 +216,7 @@ export function useIssues(view: McpView<unknown>): IssuesView {
   }
 
   // The first-page fetch in flight, if any, for a reload to wait on.
-  const firstPage = useRef<Promise<PageOutcome>>(undefined);
+  const firstPage = useRef<Promise<PageOutcome | undefined>>(undefined);
 
   /** Builds the prompt for `issues` and sends it as the user. */
   async function handOff(
@@ -247,10 +247,10 @@ export function useIssues(view: McpView<unknown>): IssuesView {
     (effect, send) => {
       switch (effect.type) {
         case 'fetchPage': {
-          const loading = readPage(effect.request).then((event) => {
-            send({ type: 'list', event });
-            return event;
-          });
+          // Nothing, when the machine refuses the result: it has retired.
+          const loading = readPage(effect.request).then((event) =>
+            send({ type: 'list', event }) ? event : undefined
+          );
           if (effect.request.cursor === null) {
             firstPage.current = loading;
             void loading.then(() => {
@@ -339,6 +339,7 @@ export function useIssues(view: McpView<unknown>): IssuesView {
     const loading = firstPage.current;
     if (!loading) throw new Error('The issues view did not reload.');
     const outcome = await loading;
+    if (!outcome) throw new Error(CANNOT_RELOAD_MESSAGE);
     if (outcome.type === 'pageFailed') throw new Error(outcome.message);
     const { page } = outcome;
     return {
