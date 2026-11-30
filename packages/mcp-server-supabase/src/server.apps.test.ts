@@ -117,6 +117,22 @@ describe('MCP Apps', () => {
     expect(await linkedViewUris(client)).toEqual([...VIEW_URIS].sort());
   });
 
+  test("a disabled feature group's views are neither listed nor readable", async () => {
+    const { client } = await harness.setupModern({
+      experimentalApps: true,
+      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+      features: ['debugging'],
+    });
+
+    expect(await listedViewUris(client)).toEqual([SHOW_ISSUES_UI_URI]);
+    expect(await linkedViewUris(client)).toEqual([SHOW_ISSUES_UI_URI]);
+    const { contents } = await client.readResource({ uri: SHOW_ISSUES_UI_URI });
+    expect(contents[0]?.uri).toBe(SHOW_ISSUES_UI_URI);
+    for (const uri of [CREATE_PROJECT_UI_URI, CREATE_BRANCH_UI_URI]) {
+      await expect(client.readResource({ uri }), uri).rejects.toThrow();
+    }
+  });
+
   test('views set CSP, border and display mode metadata in the listing and content', async () => {
     const { client } = await harness.setupModern({
       experimentalApps: true,

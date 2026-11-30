@@ -277,7 +277,11 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
     version,
     instructions,
     resources: experimentalApps
-      ? (ctx) => getResources({ apps: appsEnabled(experimentalApps, ctx) })
+      ? (ctx) =>
+          getResources({
+            apps: appsEnabled(experimentalApps, ctx),
+            enabledFeatures,
+          })
       : undefined,
     extensions: experimentalApps ? APPS_EXTENSIONS : undefined,
     async onInitialize(info) {

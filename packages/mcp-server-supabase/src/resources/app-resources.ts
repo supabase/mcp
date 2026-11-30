@@ -12,6 +12,7 @@ import { resource, type Resource } from '@supabase/mcp-utils';
 import createBranchHtml from '@supabase/mcp-ui/create-branch.html';
 import createProjectHtml from '@supabase/mcp-ui/create-project.html';
 import showIssuesHtml from '@supabase/mcp-ui/show-issues.html';
+import type { FeatureGroup } from '../types.js';
 
 export const CREATE_PROJECT_UI_URI = 'ui://supabase/create-project';
 export const CREATE_BRANCH_UI_URI = 'ui://supabase/create-branch';
@@ -58,25 +59,43 @@ function appResource(
   });
 }
 
-export function getAppResources(): Resource[] {
-  return [
-    appResource(
-      CREATE_PROJECT_UI_URI,
-      'Create project view',
-      'Live provisioning progress for the create_project tool.',
-      createProjectHtml
-    ),
-    appResource(
-      CREATE_BRANCH_UI_URI,
-      'Create branch view',
-      'Live setup progress for the create_branch tool.',
-      createBranchHtml
-    ),
-    appResource(
-      SHOW_ISSUES_UI_URI,
-      'Issues view',
-      "A project's security, performance and health issues for the show_issues tool.",
-      showIssuesHtml
-    ),
+/**
+ * The views, each with the feature group of the tool it belongs to. With
+ * `enabledFeatures`, only the views of those groups, as with the tools.
+ */
+export function getAppResources(
+  enabledFeatures?: ReadonlySet<string>
+): Resource[] {
+  const views: [FeatureGroup, Resource][] = [
+    [
+      'account',
+      appResource(
+        CREATE_PROJECT_UI_URI,
+        'Create project view',
+        'Live provisioning progress for the create_project tool.',
+        createProjectHtml
+      ),
+    ],
+    [
+      'branching',
+      appResource(
+        CREATE_BRANCH_UI_URI,
+        'Create branch view',
+        'Live setup progress for the create_branch tool.',
+        createBranchHtml
+      ),
+    ],
+    [
+      'debugging',
+      appResource(
+        SHOW_ISSUES_UI_URI,
+        'Issues view',
+        "A project's security, performance and health issues for the show_issues tool.",
+        showIssuesHtml
+      ),
+    ],
   ];
+  return views.flatMap(([feature, view]) =>
+    !enabledFeatures || enabledFeatures.has(feature) ? [view] : []
+  );
 }
