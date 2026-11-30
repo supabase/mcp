@@ -131,7 +131,6 @@ describe('MCP Apps', () => {
       },
       'openai/ui': {
         availableDisplayModes: ['inline'],
-        preferredDisplayMode: 'inline',
       },
     };
 

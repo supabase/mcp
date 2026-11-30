@@ -17,9 +17,12 @@ export const CREATE_PROJECT_UI_URI = 'ui://supabase/create-project';
 export const CREATE_BRANCH_UI_URI = 'ui://supabase/create-branch';
 export const SHOW_ISSUES_UI_URI = 'ui://supabase/show-issues';
 
+// Sent to every MCP Apps client, whether or not `openaiPluginExtensions` is
+// set. It only restates that the views render inline, which the view's own
+// handshake already declares, so it is safe for any host. The flag gates
+// nothing yet; it is reserved for opt-in OpenAI surfaces such as fullscreen.
 export const OPENAI_UI_META = {
   availableDisplayModes: ['inline'],
-  preferredDisplayMode: 'inline',
 };
 
 const VIEW_META: { ui: McpUiResourceMeta; 'openai/ui': object } = {
