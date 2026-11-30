@@ -92,7 +92,7 @@ The stdio transport is available without `--http`. Configure your MCP client to 
 
 Tools can have an interactive [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) view, built from `packages/mcp-ui` (Vite and React) into self-contained HTML that the server bundle inlines (HTML is not committed). `pnpm build` builds the views before the server and `pnpm dev:http` rebuilds them on change. Like the other workspace packages, they must be built before running the server's tests. See [`packages/mcp-ui/README.md`](packages/mcp-ui/README.md) for developing views in MCP Inspector.
 
-MCP Apps are off by default: add `?experimental_apps=true` to the `--http` dev URL to turn them on. Clients will need to advertise the MCP Apps extension to access these views.Legacy-era clients deliberately never qualify because their capabilities arrive only at `initialize` + not every client sends the session back, so results aren't reliable.
+MCP Apps are off by default: add `?experimental_apps=true` to the `--http` dev URL to turn them on. Clients must negotiate the modern protocol era and advertise the MCP Apps extension to access views. When `experimentalApps` is `false`, the server stops advertising views, `_meta.ui` tool metadata, and view-only tools, while still serving direct `resources/read` and `tools/call` requests from modern Apps-capable clients so open views and cached tool lists can drain cleanly during rollback. Legacy-era clients never qualify, even if they forward capability metadata, because their capabilities arrive only at `initialize` and are not reliably sent on every request.
 
 ## Testing
 

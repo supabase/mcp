@@ -7,9 +7,15 @@ import {
   isInputRequiredResult,
   type Client,
 } from '@modelcontextprotocol/client';
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  createMcpHandler,
+  PROTOCOL_VERSION_META_KEY,
+} from '@modelcontextprotocol/server';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
+  ACCESS_TOKEN,
   API_URL,
   createOrganization,
   createProject,
@@ -18,6 +24,7 @@ import {
 import { callModernTool, createServerHarness } from '../test/server-harness.js';
 import { DASHBOARD_URL_META_KEY, VIEW_DATA_META_KEY } from './apps/index.js';
 import type { IssuesPage, ShowIssuesViewData } from './apps/show-issues.js';
+import { createSupabaseApiPlatform } from './platform/api-platform.js';
 import type { SupabasePlatform } from './platform/types.js';
 import {
   CREATE_BRANCH_UI_URI,
@@ -25,7 +32,7 @@ import {
   getAppResources,
   SHOW_ISSUES_UI_URI,
 } from './resources/app-resources.js';
-import { viewOnlyToolSet } from './tools/tool-schemas.js';
+import { createSupabaseMcpServer } from './server.js';
 
 const harness = createServerHarness();
 
@@ -48,12 +55,51 @@ async function linkedViewUris(client: Client) {
     .sort();
 }
 
+async function expectNoUiToolMeta(client: Client) {
+  const { tools } = await client.listTools();
+  expect(tools.filter((tool) => tool._meta?.ui !== undefined)).toEqual([]);
+}
+
 async function listedViewUris(client: Client) {
   const { resources } = await client.listResources();
   return resources
     .map((r) => r.uri)
     .filter((uri) => uri.startsWith('ui://'))
     .sort();
+}
+
+async function sendLegacyHttp(
+  handler: { fetch(request: Request): Promise<Response> },
+  method: string,
+  params: Record<string, unknown> = {}
+) {
+  const response = await handler.fetch(
+    new Request('https://mcp.test', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            [CLIENT_CAPABILITIES_META_KEY]: APPS_CLIENT_CAPABILITIES,
+          },
+        },
+      }),
+    })
+  );
+  const body = await response.text();
+  if (response.headers.get('content-type')?.includes('text/event-stream')) {
+    const dataLine = body.split('\n').find((line) => line.startsWith('data: '));
+    if (!dataLine) throw new Error(`Expected SSE data line in: ${body}`);
+    return JSON.parse(dataLine.slice('data: '.length));
+  }
+  return JSON.parse(body);
 }
 
 async function expectViewsUnreadable(client: Client) {
@@ -63,15 +109,234 @@ async function expectViewsUnreadable(client: Client) {
 }
 
 describe('MCP Apps', () => {
-  test('flag off: no MCP Apps anywhere', async () => {
+  test('flag off omits views from list but serves them to capable clients', async () => {
     const { client } = await harness.setupModern({
       clientCapabilities: APPS_CLIENT_CAPABILITIES,
     });
 
-    expect(await linkedViewUris(client)).toEqual([]);
-    expect(client.getServerCapabilities()?.resources).toBeUndefined();
+    await expectNoUiToolMeta(client);
+    expect(await listedViewUris(client)).toEqual([]);
+    expect((await client.listResourceTemplates()).resourceTemplates).toEqual(
+      []
+    );
+    expect(client.getServerCapabilities()?.resources).toEqual({});
     expect(client.getServerCapabilities()?.extensions).toBeUndefined();
+
+    for (const uri of VIEW_URIS) {
+      const { contents } = await client.readResource({ uri });
+      const [content] = contents;
+      const html = content && 'text' in content ? content.text : '';
+      expect(html, uri).toMatch(/^<!doctype html>/i);
+    }
   });
+
+  test('flag off preserves dashboard URL metadata for capable clients', async () => {
+    const { client } = await harness.setupModern({
+      experimentalApps: false,
+      dashboardUrl: 'https://supabase.green/dashboard/',
+      clientCapabilities: {
+        ...APPS_CLIENT_CAPABILITIES,
+        elicitation: { form: {} },
+      },
+    });
+    const org = await createOrganization({
+      name: 'Free Org',
+      plan: 'free',
+      allowed_release_channels: ['ga'],
+    });
+
+    await expectNoUiToolMeta(client);
+
+    const result = await callModernTool(client, {
+      name: 'create_project',
+      arguments: {
+        name: 'Drain Project',
+        region: 'us-east-1',
+        organization_id: org.id,
+      },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected a result');
+
+    expect(result._meta?.[DASHBOARD_URL_META_KEY]).toBe(
+      'https://supabase.green/dashboard'
+    );
+  });
+
+  test('flag off hides views and dashboard URL from incapable and legacy clients', async () => {
+    const incapable = await harness.setupModern({
+      experimentalApps: false,
+      dashboardUrl: 'https://supabase.green/dashboard/',
+      clientCapabilities: { elicitation: { form: {} } },
+    });
+    await expectNoUiToolMeta(incapable.client);
+    expect(await listedViewUris(incapable.client)).toEqual([]);
+    expect(
+      (await incapable.client.listResourceTemplates()).resourceTemplates
+    ).toEqual([]);
+    await expectViewsUnreadable(incapable.client);
+
+    const org = await createOrganization({
+      name: 'Free Org',
+      plan: 'free',
+      allowed_release_channels: ['ga'],
+    });
+    const result = await callModernTool(incapable.client, {
+      name: 'create_project',
+      arguments: {
+        name: 'Plain Project',
+        region: 'us-east-1',
+        organization_id: org.id,
+      },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected a result');
+    expect(result._meta?.[DASHBOARD_URL_META_KEY]).toBeUndefined();
+
+    const legacy = await harness.setup({
+      experimentalApps: false,
+      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+    });
+    await expectNoUiToolMeta(legacy.client);
+    expect(await listedViewUris(legacy.client)).toEqual([]);
+    await expectViewsUnreadable(legacy.client);
+  });
+
+  test.each([false, true])(
+    'legacy HTTP ignores forwarded Apps metadata when flag is %s',
+    async (experimentalApps) => {
+      const { project } = await createProjectFixture();
+      const org = await createOrganization({
+        name: 'Legacy Org',
+        plan: 'free',
+        allowed_release_channels: ['ga'],
+      });
+      const platform = createSupabaseApiPlatform({
+        accessToken: ACCESS_TOKEN,
+        apiUrl: API_URL,
+      });
+      const handler = createMcpHandler(
+        () =>
+          createSupabaseMcpServer({
+            platform,
+            experimentalApps,
+            dashboardUrl: 'https://supabase.green/dashboard/',
+          }),
+        { legacy: 'stateless' }
+      );
+
+      try {
+        const toolsRes = await sendLegacyHttp(handler, 'tools/list');
+        const tools = toolsRes.result.tools as {
+          name: string;
+          _meta?: { ui?: unknown };
+        }[];
+        expect(tools.filter((tool) => tool._meta?.ui !== undefined)).toEqual(
+          []
+        );
+        const names = tools.map((tool) => tool.name);
+        expect(names).not.toContain('show_issues');
+        expect(names).not.toContain('app_paginate_issues');
+
+        const resourcesRes = await sendLegacyHttp(handler, 'resources/list');
+        expect(resourcesRes.result.resources).toEqual([]);
+
+        const templatesRes = await sendLegacyHttp(
+          handler,
+          'resources/templates/list'
+        );
+        expect(templatesRes.result.resourceTemplates).toEqual([]);
+
+        for (const uri of VIEW_URIS) {
+          const readRes = await sendLegacyHttp(handler, 'resources/read', {
+            uri,
+          });
+          expect(readRes.result?.isError, uri).toBe(true);
+        }
+
+        for (const name of ['show_issues', 'app_paginate_issues']) {
+          const callRes = await sendLegacyHttp(handler, 'tools/call', {
+            name,
+            arguments: { project_id: project.id },
+          });
+          expect(callRes.result?.isError, name).toBe(true);
+          expect(callRes.result?.content?.[0]?.text, name).toContain(
+            'tool not found'
+          );
+        }
+
+        const createRes = await sendLegacyHttp(handler, 'tools/call', {
+          name: 'create_project',
+          arguments: {
+            name: 'Legacy Project',
+            region: 'us-east-1',
+            organization_id: org.id,
+          },
+        });
+        expect(
+          createRes.result?._meta?.[DASHBOARD_URL_META_KEY]
+        ).toBeUndefined();
+      } finally {
+        await handler.close();
+      }
+    }
+  );
+
+  test.each([false, true])(
+    'legacy stream ignores forged Apps envelope when flag is %s',
+    async (experimentalApps) => {
+      const { project } = await createProjectFixture();
+      const { client } = await harness.setup({
+        experimentalApps,
+        clientCapabilities: APPS_CLIENT_CAPABILITIES,
+      });
+      const forgedMeta = {
+        [PROTOCOL_VERSION_META_KEY]: '2026-07-28',
+        [CLIENT_CAPABILITIES_META_KEY]: APPS_CLIENT_CAPABILITIES,
+      };
+
+      const toolsRes = (await client.request({
+        method: 'tools/list',
+        params: { _meta: forgedMeta },
+      })) as { tools: { name: string; _meta?: { ui?: unknown } }[] };
+      expect(
+        toolsRes.tools.filter((tool) => tool._meta?.ui !== undefined)
+      ).toEqual([]);
+      const names = toolsRes.tools.map((tool) => tool.name);
+      expect(names).not.toContain('show_issues');
+      expect(names).not.toContain('app_paginate_issues');
+
+      const resourcesRes = (await client.request({
+        method: 'resources/list',
+        params: { _meta: forgedMeta },
+      })) as { resources: unknown[] };
+      expect(resourcesRes.resources).toEqual([]);
+
+      for (const uri of VIEW_URIS) {
+        await expect(
+          client.request({
+            method: 'resources/read',
+            params: { uri, _meta: forgedMeta },
+          }),
+          uri
+        ).rejects.toThrow();
+      }
+
+      for (const name of ['show_issues', 'app_paginate_issues']) {
+        const callRes = (await client.request({
+          method: 'tools/call',
+          params: {
+            name,
+            arguments: { project_id: project.id },
+            _meta: forgedMeta,
+          },
+        })) as CallToolResult;
+        expect(callRes.isError, name).toBe(true);
+        const [content] = callRes.content;
+        expect(content?.type === 'text' ? content.text : '', name).toContain(
+          'tool not found'
+        );
+      }
+    }
+  );
 
   test('flag on, client without the extension: no links or views', async () => {
     const { client } = await harness.setupModern({ experimentalApps: true });
@@ -252,7 +517,7 @@ describe('OpenAI plugin extensions', () => {
     });
 
     expect(await linkedViewUris(client)).toEqual([]);
-    expect(client.getServerCapabilities()?.resources).toBeUndefined();
+    expect(await listedViewUris(client)).toEqual([]);
     expect(client.getServerCapabilities()?.extensions).toBeUndefined();
   });
 
@@ -342,39 +607,84 @@ describe('issues view tools', () => {
     return result._meta?.[VIEW_DATA_META_KEY] as ShowIssuesViewData;
   }
 
-  test.each([
-    ['flag off', { experimentalApps: false }],
-    ['client without the extension', { clientCapabilities: {} }],
-  ])('%s: view-only tools are not listed or callable', async (_, options) => {
+  test('flag off omits view-only tools from list but keeps them callable for capable clients', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
     const { project } = await createProjectFixture();
-    const { client } = await setupApps(options);
+    const { client } = await setupApps({
+      experimentalApps: false,
+      dashboardUrl: 'https://supabase.green/dashboard/',
+    });
 
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
     expect(names).toContain('get_issues');
-    expect([...viewOnlyToolSet].sort()).toEqual([
-      'app_paginate_issues',
-      'show_issues',
-    ]);
-    for (const name of viewOnlyToolSet) {
-      expect(names).not.toContain(name);
-      const result = await callView(client, name, { project_id: project.id });
-      expect(result.isError, name).toBe(true);
-      expect(textOf(result), name).toContain('tool not found');
-    }
-  });
+    expect(names).not.toContain('show_issues');
+    expect(names).not.toContain('app_paginate_issues');
+    expect(tools.filter((tool) => tool._meta?.ui !== undefined)).toEqual([]);
 
-  test('legacy client: view-only tools are not listed', async () => {
-    const { client } = await harness.setup({
-      experimentalApps: true,
-      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+    const showResult = await callView(client, 'show_issues', {
+      project_id: project.id,
     });
+    expect(showResult.isError).toBeFalsy();
+    expect(textOf(showResult)).toContain('It lists 1 issue.');
+    expect(viewDataOf(showResult).page.issues.map(({ id }) => id)).toEqual([
+      'only_check',
+    ]);
+    expect(showResult._meta?.[DASHBOARD_URL_META_KEY]).toBe(
+      'https://supabase.green/dashboard'
+    );
 
-    const { tools } = await client.listTools();
-    for (const name of viewOnlyToolSet) {
-      expect(tools.map((tool) => tool.name)).not.toContain(name);
-    }
+    const pageResult = await callView(client, 'app_paginate_issues', {
+      project_id: project.id,
+    });
+    expect(pageResult.isError).toBeFalsy();
+    const page = JSON.parse(textOf(pageResult)) as IssuesPage;
+    expect(page.issues.map(({ id }) => id)).toEqual(['only_check']);
   });
+
+  test.each([true, false])(
+    'client without extension cannot list or call view-only tools when flag is %s',
+    async (experimentalApps) => {
+      const { project } = await createProjectFixture();
+      const { client } = await setupApps({
+        experimentalApps,
+        clientCapabilities: {},
+      });
+
+      const { tools } = await client.listTools();
+      const names = tools.map((tool) => tool.name);
+      expect(names).toContain('get_issues');
+      for (const name of ['show_issues', 'app_paginate_issues']) {
+        expect(names).not.toContain(name);
+        const result = await callView(client, name, { project_id: project.id });
+        expect(result.isError, name).toBe(true);
+        expect(textOf(result), name).toContain('tool not found');
+      }
+    }
+  );
+
+  test.each([true, false])(
+    'legacy client cannot list or call view-only tools when flag is %s',
+    async (experimentalApps) => {
+      const { project } = await createProjectFixture();
+      const { client } = await harness.setup({
+        experimentalApps,
+        clientCapabilities: APPS_CLIENT_CAPABILITIES,
+      });
+
+      const { tools } = await client.listTools();
+      const names = tools.map((tool) => tool.name);
+      for (const name of ['show_issues', 'app_paginate_issues']) {
+        expect(names).not.toContain(name);
+        const result = (await client.callTool({
+          name,
+          arguments: { project_id: project.id },
+        })) as CallToolResult;
+        expect(result.isError, name).toBe(true);
+        expect(textOf(result), name).toContain('tool not found');
+      }
+    }
+  );
 
   test('app_paginate_issues is listed for the view only', async () => {
     const { client } = await setupApps();

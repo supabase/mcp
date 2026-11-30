@@ -12,17 +12,24 @@ import {
   type ServerContext,
 } from '@modelcontextprotocol/server';
 
-/**
- * Whether this request gets MCP Apps: the flag is on and the client advertises
- * the extension.
- */
-export function appsEnabled(
-  experimentalApps: boolean,
-  ctx: ServerContext | undefined
-): boolean {
-  if (!experimentalApps) return false;
+// First protocol revision with per-request _meta envelopes.
+const FIRST_MODERN_PROTOCOL_VERSION = '2026-07-28';
 
-  // Only modern-era requests carry capabilities in their envelope.
+/**
+ * Whether the server is handling a modern-era request whose envelope advertises
+ * the MCP Apps extension.
+ */
+export function clientSupportsApps(
+  ctx: ServerContext | undefined,
+  negotiatedProtocolVersion: string | undefined
+): boolean {
+  if (
+    negotiatedProtocolVersion === undefined ||
+    negotiatedProtocolVersion < FIRST_MODERN_PROTOCOL_VERSION
+  ) {
+    return false;
+  }
+
   const envelope = ctx?.mcpReq.envelope;
   if (!envelope || !(CLIENT_CAPABILITIES_META_KEY in envelope)) return false;
 

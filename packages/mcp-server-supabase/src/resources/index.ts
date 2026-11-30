@@ -2,8 +2,8 @@ import type { Resource } from '@supabase/mcp-utils';
 import { getAppResources } from './app-resources.js';
 
 export type ResourceSetOptions = {
-  /** Whether this request gets MCP Apps views (see `appsEnabled`). */
-  apps: boolean;
+  /** Whether MCP Apps views are listed and readable, hidden for rollback drain, or absent. */
+  apps: 'visible' | 'hidden' | 'none';
   /** The server's feature groups: a disabled group's views are left out. */
   enabledFeatures: ReadonlySet<string>;
 };
@@ -13,5 +13,6 @@ export function getResources({
   apps,
   enabledFeatures,
 }: ResourceSetOptions): Resource[] {
-  return apps ? getAppResources(enabledFeatures) : [];
+  if (apps === 'none') return [];
+  return getAppResources({ enabledFeatures, hidden: apps === 'hidden' });
 }
