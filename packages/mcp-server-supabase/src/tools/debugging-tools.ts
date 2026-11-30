@@ -459,6 +459,7 @@ export function getDebuggingTools({
         });
         const viewData: ShowIssuesViewData = {
           page,
+          paging: { type, project_id: projectId ? null : project_id },
           opened: { at: now.getTime(), project: project_id },
           context: {
             project: { id: project_id },

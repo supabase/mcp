@@ -37,6 +37,7 @@ const page: IssuesPage = {
 
 const viewData: ShowIssuesViewData = {
   page,
+  paging: { type: 'security', project_id: 'abcdefghijklmnopqrst' },
   opened: { at: 1764079320000, project: 'abcdefghijklmnopqrst' },
   context: {
     project: { id: 'abcdefghijklmnopqrst' },
@@ -148,14 +149,24 @@ describe('parseViewData', () => {
     });
   });
 
-  it('leaves out opened and context when they are unreadable', () => {
+  it('leaves out paging, opened and context when they are unreadable', () => {
     const { data } = parseViewData({
       page,
+      paging: { type: 'billing', project_id: 'p' },
       opened: { at: 'now' },
       context: { connection: {} },
     });
+    expect(data.paging).toBeUndefined();
     expect(data.opened).toBeUndefined();
     expect(data.context).toBeUndefined();
+  });
+
+  it('reads the paging of a project-scoped server', () => {
+    const { data } = parseViewData({
+      ...viewData,
+      paging: { type: 'all', project_id: null },
+    });
+    expect(data.paging).toEqual({ type: 'all', project_id: null });
   });
 
   it.each([

@@ -129,12 +129,18 @@ function page({
   };
 }
 
-/** `show_issues` delivered this page. */
-function delivered(first: ReturnType<typeof page>) {
+type Paging = { type: string; project_id: string | null };
+
+/** `show_issues` delivered this page, to be paged with `paging`. */
+function delivered(
+  first: ReturnType<typeof page>,
+  paging: Paging = { type: 'all', project_id: PROJECT }
+) {
   host.toolCall = {
     status: 'ready',
     data: {
       page: first,
+      paging,
       opened: { at: 1, project: PROJECT },
       context: { project: { id: PROJECT } },
     },
@@ -142,8 +148,11 @@ function delivered(first: ReturnType<typeof page>) {
 }
 
 /** 23 issues: 20 delivered, 3 on the next server page. */
-function manyIssues() {
-  delivered(page({ rows: issues(1, 20), total: 23, next_cursor: 'c1' }));
+function manyIssues(paging?: Paging) {
+  delivered(
+    page({ rows: issues(1, 20), total: 23, next_cursor: 'c1' }),
+    paging
+  );
 }
 
 const callTool =
@@ -409,8 +418,7 @@ describe('ShowIssues', () => {
   });
 
   it('keeps the selection across pages and a refresh', async () => {
-    manyIssues();
-    host.input = { project_id: PROJECT, type: 'security' };
+    manyIssues({ type: 'security', project_id: PROJECT });
     callTool.mockResolvedValue(
       page({ rows: issues(1, 20), total: 23, next_cursor: 'c1' })
     );
@@ -549,14 +557,11 @@ describe('ShowIssues', () => {
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
   });
 
-  describe('type', () => {
-    it('lists the type from the tool input, which arrives before the result, and fetches every page with it', async () => {
-      host.input = undefined;
+  describe('paging scope', () => {
+    it('pages and refreshes with the opening data, whatever the tool input says', async () => {
+      host.input = { project_id: 'zyxwvutsrqponmlkjihg', type: 'health' };
+      manyIssues({ type: 'security', project_id: PROJECT });
       const view = renderView();
-      host.input = { project_id: PROJECT, type: 'security' };
-      view.rerender();
-      manyIssues();
-      view.rerender();
       expect(view.range()).toBe('1–5 of 23');
 
       callTool.mockResolvedValueOnce(page({ rows: issues(21, 23), total: 23 }));
@@ -579,27 +584,75 @@ describe('ShowIssues', () => {
       expect(view.titles()).toEqual(['Issue 1', 'Issue 2']);
     });
 
-    it('lists the default type when the host sends no tool input', async () => {
-      host.input = undefined;
-      manyIssues();
-      callTool.mockResolvedValue(page({ rows: issues(1, 2), total: 2 }));
-      renderView();
+    it.each([
+      [
+        'an unscoped server',
+        { type: 'performance', project_id: PROJECT },
+        { project_id: PROJECT, type: 'performance' },
+      ],
+      [
+        'a project-scoped server',
+        { type: 'all', project_id: null },
+        { type: 'all' },
+      ],
+    ])(
+      "replays without tool input from %s, with the opening data's scope",
+      async (_, paging, args) => {
+        host.input = undefined;
+        manyIssues(paging);
+        callTool.mockResolvedValue(page({ rows: issues(1, 2), total: 2 }));
+        renderView();
 
-      click('Refresh');
-      expect(callTool).toHaveBeenCalledWith('app_paginate_issues', {
-        type: 'all',
+        click('Refresh');
+        expect(callTool).toHaveBeenLastCalledWith('app_paginate_issues', args);
+        await settle();
+
+        await expect(callViewTool()).resolves.toEqual({
+          content: [
+            { type: 'text', text: 'Issues reloaded: 2 issues, was 2.' },
+          ],
+        });
+        expect(callTool).toHaveBeenLastCalledWith('app_paginate_issues', args);
+      }
+    );
+
+    it('loads nothing more, and says to open a new view, when older opening data has no paging scope', async () => {
+      host.input = undefined;
+      host.toolCall = {
+        status: 'ready',
+        data: {
+          page: page({ rows: issues(1, 20), total: 23, next_cursor: 'c1' }),
+          opened: { at: 1, project: PROJECT },
+          context: { project: { id: PROJECT } },
+        },
+      };
+      const view = renderView();
+
+      expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+      expect(
+        inView().getByText('Showing 20 of 23. Ask the assistant for the rest.')
+      ).not.toBeNull();
+      for (let i = 0; i < 3; i++) click('Next page');
+      expect(view.range()).toBe('16–20 of 23');
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Next page' })
+          .disabled
+      ).toBe(true);
+      await expect(callViewTool()).resolves.toEqual({
+        content: [{ type: 'text', text: CANNOT_RELOAD_MESSAGE }],
+        isError: true,
       });
-      await settle();
+      expect(callTool).not.toHaveBeenCalled();
     });
 
-    it('keeps its place when the tool input arrives after the result, and fetches with its type', async () => {
+    it('keeps its place and its scope when the tool input arrives after the result', async () => {
       host.input = undefined;
-      manyIssues();
+      manyIssues({ type: 'security', project_id: PROJECT });
       const view = renderView();
       fireEvent.click(view.checkbox('Issue 1'));
       click('Next page');
 
-      host.input = { project_id: PROJECT, type: 'security' };
+      host.input = { project_id: PROJECT, type: 'health' };
       view.rerender();
       expect(view.range()).toBe('6–10 of 23');
       expect(
@@ -628,6 +681,17 @@ describe('ShowIssues', () => {
       click('Refresh');
       await settle();
       expect(view.titles()).toEqual(['Issue 1', 'Issue 2']);
+    });
+
+    it('offers no Refresh after a failed call whose arguments the host never sent', () => {
+      host.input = undefined;
+      host.toolCall = { status: 'error', message: 'Project not found' };
+      renderView();
+
+      expect(
+        inView().getByText(/^Issues are unavailable\. Project not found$/)
+      ).not.toBeNull();
+      expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     });
 
     it('shows a cancelled call as unavailable', () => {
@@ -935,12 +999,12 @@ describe('ShowIssues', () => {
       expect(inView().getByText('Forbidden')).not.toBeNull();
     });
 
-    it("reloads the list of the tool input's type, registered once", async () => {
+    it("reloads the list of the opening data's type, registered once", async () => {
       host.input = undefined;
       const view = renderView();
       host.input = { project_id: PROJECT, type: 'security' };
       view.rerender();
-      manyIssues();
+      manyIssues({ type: 'security', project_id: PROJECT });
       view.rerender();
       callTool.mockResolvedValue(page({ rows: issues(1, 2), total: 2 }));
 
@@ -1027,6 +1091,7 @@ describe('ShowIssues', () => {
         status: 'ready',
         data: {
           page: page({ rows: issues(1, 2), total: 2 }),
+          paging: { type: 'all', project_id: PROJECT },
           opened: { at: 5, project: PROJECT },
         },
       };

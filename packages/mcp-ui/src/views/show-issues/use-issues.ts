@@ -46,7 +46,7 @@ const ISSUE_TYPES: readonly IssueType[] = [
 ];
 
 /** The `type` `show_issues` was called with; the server's default is `all`. */
-export function issueTypeOf(input: Record<string, unknown> | undefined) {
+function issueTypeOf(input: Record<string, unknown> | undefined) {
   const type = input?.type;
   return ISSUE_TYPES.find((known) => known === type) ?? 'all';
 }
@@ -67,6 +67,9 @@ const NO_TOOL_CALLS_MESSAGE = "This host can't load more issues.";
 const errorMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
 
+/** What every page fetch asks for: the type, and `project_id` if any. */
+type Scope = { type: IssueType; projectId?: string };
+
 /** How a page fetch ended, as the event the list machine gets. */
 type PageOutcome = Extract<Event, { type: 'pageLoaded' | 'pageFailed' }>;
 
@@ -79,9 +82,9 @@ function listingCount(listing: Listing) {
   );
 }
 
-/** What the host lets the view load from the server. */
+/** What the host and the opening data let the view load from the server. */
 export type ServerAccess =
-  /** The host can call tools. */
+  /** The host can call tools, and the view knows what to ask for. */
   | {
       kind: 'tools';
       /** Reloads from the first page: the way out of any failed load. */
@@ -93,8 +96,9 @@ export type ServerAccess =
       reload: Reload;
     }
   /**
-   * It can't: the delivered issues are all the view will have (see the
-   * list's `notices.partial`).
+   * It can't, or the opening data is too old to say what to ask for: the
+   * delivered issues are all the view will have (see the list's
+   * `notices.partial`), and `refresh_issues_view` says to open a new view.
    */
   | { kind: 'delivered' };
 
@@ -133,22 +137,20 @@ export type RetiredIssuesView = { status: 'retired' };
 export type IssuesView = ActiveIssuesView | RetiredIssuesView;
 
 /**
- * State and actions for the issues view, from the `useMcpView` connection and
- * the `type` `show_issues` was called with (see `issueTypeOf`). Like the
- * project id, the type is read from the tool input, and every page fetch asks
- * for the one the hook has when it runs.
+ * State and actions for the issues view, from the `useMcpView` connection.
+ * The type and project every page fetch asks for come from the opening data's
+ * `paging` (see `scope` below), never from the tool input.
  */
-export function useIssues(view: McpView<unknown>, type: IssueType): IssuesView {
+export function useIssues(view: McpView<unknown>): IssuesView {
   const {
     toolCall,
+    input,
     inputText,
     hostContext,
     callTool,
     sendMessage,
     updateModelContext,
   } = view;
-  // Only from the tool input: a project-scoped server has no `project_id`.
-  const projectId = inputText('project_id');
 
   // Keyed on the data, not `toolCall`, which can be a new object each render.
   // A result without view data (`undefined`) is parsed too, so the user gets
@@ -172,21 +174,35 @@ export function useIssues(view: McpView<unknown>, type: IssueType): IssuesView {
         ? (toolCall.reason ?? CANCELLED_MESSAGE)
         : delivered?.error;
 
+  /**
+   * What to page and refresh with: the opening data's `paging`. Data from an
+   * older server has none, and then the view loads nothing more rather than
+   * guess (a missing tool input looks like a project-scoped server). A call
+   * that gave no data at all can only be retried with the arguments it was
+   * called with, so only once the host has sent them.
+   */
+  const paging = delivered?.result?.data.paging;
+  const scope: Scope | undefined = delivered?.result
+    ? paging && { type: paging.type, projectId: paging.project_id ?? undefined }
+    : openFailure !== undefined && input
+      ? { type: issueTypeOf(input), projectId: inputText('project_id') }
+      : undefined;
+
   const context: ParsedPromptContext | undefined =
     delivered?.result?.data.context ??
-    (projectId ? { project: { id: projectId } } : undefined);
+    (scope?.projectId ? { project: { id: scope.projectId } } : undefined);
 
   /** Reads one page from the server, as the event for the list machine. */
   async function readPage(request: PageRequest): Promise<PageOutcome> {
     const { id } = request;
-    if (!callTool) {
+    if (!callTool || !scope) {
       return { type: 'pageFailed', id, message: NO_TOOL_CALLS_MESSAGE };
     }
     try {
       const { page, dropped } = await fetchIssuesPage(callTool, {
-        type,
+        type: scope.type,
         cursor: request.cursor,
-        projectId,
+        projectId: scope.projectId,
       });
       return { type: 'pageLoaded', id, page, dropped };
     } catch (err) {
@@ -260,7 +276,7 @@ export function useIssues(view: McpView<unknown>, type: IssueType): IssuesView {
     }
   );
   // The tool call that opened the view settles the opening listing.
-  const canFetch = !!callTool;
+  const canFetch = !!callTool && !!scope;
   useEffect(() => {
     const result = delivered?.result;
     if (result) {
@@ -334,9 +350,12 @@ export function useIssues(view: McpView<unknown>, type: IssueType): IssuesView {
     };
   };
 
-  const server: ServerAccess = callTool
-    ? { kind: 'tools', refresh: startOver, reload }
-    : { kind: 'delivered' };
+  // While the view opens, Refresh shows but is disabled until the scope is in.
+  const opening = !delivered && openFailure === undefined;
+  const server: ServerAccess =
+    callTool && (scope || opening)
+      ? { kind: 'tools', refresh: startOver, reload }
+      : { kind: 'delivered' };
 
   const review: ReviewAction | undefined = sendMessage
     ? {
@@ -350,7 +369,7 @@ export function useIssues(view: McpView<unknown>, type: IssueType): IssuesView {
 
   return {
     status: 'active',
-    type,
+    type: scope?.type ?? 'all',
     list,
     previous: () => setPage(Math.max(0, list.page - 1)),
     next: () => setPage(list.page + 1),

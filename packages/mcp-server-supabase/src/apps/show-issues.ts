@@ -5,6 +5,7 @@
  * view with a newer server, or the other way round.
  */
 import type { z } from 'zod/v4';
+import type { IssueType } from '../issues.js';
 import type { IssuesPage } from '../issues-page.js';
 import type { paginateIssuesInputSchema } from '../tools/show-issues-inputs.js';
 
@@ -25,9 +26,24 @@ export type PromptContext = {
   };
 };
 
+/**
+ * What the view asks `app_paginate_issues` for, so it never has to work it
+ * out from the tool input, which a host may send late or not at all.
+ */
+export type PagingScope = {
+  /** The type the first page was cut for, after the default. */
+  type: IssueType;
+  /**
+   * The `project_id` argument to send, or `null` on a project-scoped server,
+   * whose tool takes none.
+   */
+  project_id: string | null;
+};
+
 export type ShowIssuesViewData = {
   /** The first page of issues. */
   page: IssuesPage;
+  paging: PagingScope;
   /** When and for which project the view was opened. */
   opened: { at: number; project: string };
   context: PromptContext;

@@ -11,7 +11,7 @@ import type { PartialList } from './list-model';
 import { Pager } from './Pager';
 import { refreshTool } from './refresh-tool';
 import { SelectionBar } from './SelectionBar';
-import { type ActiveIssuesView, issueTypeOf, useIssues } from './use-issues';
+import { type ActiveIssuesView, useIssues } from './use-issues';
 
 const TITLE_ID = 'show-issues-title';
 
@@ -45,7 +45,7 @@ export function ShowIssues() {
     // view as `useIssues` returns it below.
     tools: () => [refreshTool(issues)],
   });
-  const issues = useIssues(view, issueTypeOf(view.input));
+  const issues = useIssues(view);
   return issues.status === 'retired' ? (
     <RetiredIssues />
   ) : (

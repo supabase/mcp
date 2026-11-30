@@ -431,6 +431,7 @@ describe('issues view tools', () => {
       ],
       next_cursor: null,
     });
+    expect(data.paging).toEqual({ type: 'all', project_id: project.id });
     expect(data.opened.project).toBe(project.id);
     expect(data.opened.at).toBeGreaterThanOrEqual(before);
     expect(data.context).toEqual({
@@ -461,6 +462,8 @@ describe('issues view tools', () => {
     );
     expect(read).toEqual(['security']);
     const data = viewDataOf(result);
+    // A project-scoped server's paging tool takes no project_id.
+    expect(data.paging).toEqual({ type: 'security', project_id: null });
     expect(data.page.total).toBe(0);
     expect(data.page.checks).toEqual([
       { type: 'security', status: 'complete' },

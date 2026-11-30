@@ -8,6 +8,7 @@
 import type {
   IssueSummary,
   IssuesPage,
+  PagingScope,
   PromptContext,
   ShowIssuesViewData,
 } from '@supabase/mcp-server-supabase/show-issues';
@@ -70,8 +71,14 @@ const contextSchema = z.object({
   ),
 });
 
+const pagingSchema = z.object({
+  type: z.enum(['all', ...categorySchema.options]),
+  project_id: z.string().nullable(),
+});
+
 const viewDataSchema = z.object({
   page: z.unknown(),
+  paging: optional(pagingSchema),
   opened: optional(z.object({ at: z.number(), project: z.string() })),
   context: z.unknown(),
 });
@@ -94,6 +101,11 @@ export type ParsedPromptContext = {
 
 export type ParsedViewData = {
   page: ParsedIssuesPage;
+  /**
+   * What to page and refresh with. Absent from an older server's data: the
+   * view then can't load more and asks for a new view instead of guessing.
+   */
+  paging?: PagingScope;
   /** Absent: the view doesn't take part in retiring older views. */
   opened?: ShowIssuesViewData['opened'];
   /** Absent when the server's context can't be read. */
@@ -148,6 +160,7 @@ export function parseViewData(raw: unknown): ViewDataResult {
   return {
     data: {
       page,
+      paging: parsed.data.paging,
       opened: parsed.data.opened,
       context: context.success ? context.data : undefined,
     },
@@ -172,5 +185,6 @@ export type SchemaChecks = [
     z.output<typeof contextSchema> extends ParsedPromptContext ? true : false
   >,
   Assert<Mutual<z.output<typeof projectSchema>, PromptContext['project']>>,
+  Assert<Mutual<z.output<typeof pagingSchema>, PagingScope>>,
   Assert<ShowIssuesViewData extends ParsedViewData ? true : false>,
 ];
