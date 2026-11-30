@@ -77,18 +77,19 @@ jobs:
 
             1. Read the failed CI logs at `${{ runner.temp }}/triage/failed-logs.txt`.
             2. Read the generated Management API types diff at `${{ runner.temp }}/triage/types.diff`.
-            3. Use Read, Grep, and Glob to inspect the affected source/test files in the repository and trace each failure back to its root cause.
+            3. Use Read, Grep, and Glob to trace each failure back to its root cause.
 
-            Write a concise Markdown troubleshooting report for engineers in the `summary` field covering:
-            - **Root cause**: whether each failure is caused by a breaking/changed OpenAPI type (name the exact type/field change) or looks flaky/unrelated (e.g. LLM e2e flakiness or transient network error).
-            - **Affected locations**: exact `file:line` references and the key error lines from the CI log.
-            - **Recommended fix**: concrete code or test updates needed to get this PR green.
+            Return a tight, scannable diagnosis using the JSON schema:
+            - `classification`: `"Breaking OpenAPI change"`, `"Likely flaky / unrelated"`, or `"Mixed"`.
+            - `root_cause`: 1-2 sentences max naming the exact OpenAPI type/field change or flaky failure. No headings, no PR recap, no filler.
+            - `findings`: up to 6 compact rows covering blocking build/test errors and any untyped runtime code that would silently break. Keep `location` short (strip `packages/mcp-server-supabase/` prefix), `issue` <= 12 words, and `fix` <= 15 words. Group related lines in the same file into one row.
+            - `details`: brief Markdown for a collapsed `<details>` block with key CI error lines, remaining test/mock fixture lines, or v1/v2 spec drift (empty string if nothing extra is needed).
 
             Only cite file paths, symbols, and errors you directly observed in the logs or repository.
           claude_args: |
             --max-turns 15
             --allowedTools "Read,Grep,Glob"
-            --json-schema '{"type":"object","properties":{"summary":{"type":"string","description":"Concise Markdown troubleshooting report explaining the CI failure root cause, affected files, and recommended fix."}},"required":["summary"]}'
+            --json-schema '{"type":"object","properties":{"classification":{"type":"string","enum":["Breaking OpenAPI change","Likely flaky / unrelated","Mixed"]},"root_cause":{"type":"string"},"findings":{"type":"array","maxItems":6,"items":{"type":"object","properties":{"location":{"type":"string"},"issue":{"type":"string"},"fix":{"type":"string"}},"required":["location","issue","fix"]}},"details":{"type":"string"}},"required":["classification","root_cause","findings","details"]}'
 
       - name: Post or update PR triage comment
         if: steps.diagnose.outputs.structured_output != ''
@@ -102,25 +103,38 @@ jobs:
         run: |
           set -euo pipefail
 
-          summary="$(jq -r '.summary // empty' <<< "$STRUCTURED_OUTPUT")"
-          if [ -z "$summary" ]; then
-            echo "Claude returned an empty summary; skipping comment."
+          classification="$(jq -r '.classification // empty' <<< "$STRUCTURED_OUTPUT")"
+          root_cause="$(jq -r '.root_cause // empty' <<< "$STRUCTURED_OUTPUT")"
+          if [ -z "$classification" ] || [ -z "$root_cause" ]; then
+            echo "Claude returned an incomplete triage payload; skipping comment."
             exit 1
           fi
 
+          findings_table="$(jq -r '
+            def cell: tostring | gsub("\\|"; "\\\\|") | gsub("\\r?\\n"; " ");
+            if (.findings // [] | length) > 0 then
+              "| Location | Error / Impact | Fix |\n| --- | --- | --- |\n" +
+              ([.findings[] | "| `\(.location | cell)` | \(.issue | cell) | \(.fix | cell) |"] | join("\n"))
+            else
+              empty
+            end
+          ' <<< "$STRUCTURED_OUTPUT")"
+
+          details="$(jq -r '.details // empty' <<< "$STRUCTURED_OUTPUT")"
+
           marker="<!-- management-api-types-triage -->"
           short_sha="${HEAD_SHA:0:7}"
-          body="$(cat <<EOF
-          $marker
-          ### Automated CI Failure Triage
+          body="$(printf '%s\n### CI Failure Triage · %s\n\n%s\n' "$marker" "$classification" "$root_cause")"
 
-          - **Failed run:** $RUN_URL
-          - **Failed jobs:** \`$FAILED_JOBS\`
-          - **Commit:** \`$short_sha\`
+          if [ -n "$findings_table" ]; then
+            body="$(printf '%s\n\n%s\n' "$body" "$findings_table")"
+          fi
 
-          $summary
-          EOF
-          )"
+          if [ -n "$details" ]; then
+            body="$(printf '%s\n\n<details>\n<summary>Details (CI error lines & secondary references)</summary>\n\n%s\n\n</details>\n' "$body" "$details")"
+          fi
+
+          body="$(printf '%s\n\n<sub>Failed run: %s · Jobs: <code>%s</code> · Commit: <code>%s</code></sub>\n' "$body" "$RUN_URL" "$FAILED_JOBS" "$short_sha")"
 
           existing_comment_id="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
             | jq -r 'add | map(select(.user.login == "github-actions[bot]" and (.body | contains("<!-- management-api-types-triage -->")))) | .[0].id // empty')"
