@@ -1,0 +1,134 @@
+name: Demo PR #631 Triage Workflow
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  demo-triage:
+    name: Simulate failing Tests + Claude triage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Checkout pull request commit
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+        with:
+          install: true
+          cache: true
+
+      - name: Install dependencies
+        run: pnpm install --ignore-scripts
+
+      - name: Run build and collect failed logs + types diff
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          triage_dir="$RUNNER_TEMP/triage"
+          mkdir -p "$triage_dir"
+
+          set +e
+          pnpm run build > "$triage_dir/failed-logs-raw.txt" 2>&1
+          build_exit=$?
+          set -e
+
+          if [ "$build_exit" -eq 0 ]; then
+            echo "Expected build to fail for demo, but it succeeded."
+            exit 1
+          fi
+
+          echo "failed_jobs=test" >> "$GITHUB_OUTPUT"
+          tail -c 50000 "$triage_dir/failed-logs-raw.txt" > "$triage_dir/failed-logs.txt"
+          rm -f "$triage_dir/failed-logs-raw.txt"
+
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+            --jq '.[] | select(.filename == "packages/mcp-server-supabase/src/management-api/types.ts" or .filename == "packages/mcp-server-supabase/src/management-api-v2/types.ts") | "diff --git a/\(.filename) b/\(.filename)\n--- a/\(.filename)\n+++ b/\(.filename)\n\(.patch)"' \
+            > "$triage_dir/types-raw.diff"
+          head -c 60000 "$triage_dir/types-raw.diff" > "$triage_dir/types.diff"
+          rm -f "$triage_dir/types-raw.diff"
+      - name: Diagnose CI failure with Claude
+        id: diagnose
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          allowed_bots: 'supabase-releaser[bot]'
+          prompt: |
+            The `Tests` workflow failed on the automated Management API types sync PR (`chore/regenerate-management-api-types`).
+
+            Failed jobs: ${{ steps.collect.outputs.failed_jobs }}
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            1. Read the failed CI logs at `${{ runner.temp }}/triage/failed-logs.txt`.
+            2. Read the generated Management API types diff at `${{ runner.temp }}/triage/types.diff`.
+            3. Use Read, Grep, and Glob to inspect the affected source/test files in the repository and trace each failure back to its root cause.
+
+            Write a concise Markdown troubleshooting report for engineers in the `summary` field covering:
+            - **Root cause**: whether each failure is caused by a breaking/changed OpenAPI type (name the exact type/field change) or looks flaky/unrelated (e.g. LLM e2e flakiness or transient network error).
+            - **Affected locations**: exact `file:line` references and the key error lines from the CI log.
+            - **Recommended fix**: concrete code or test updates needed to get this PR green.
+
+            Only cite file paths, symbols, and errors you directly observed in the logs or repository.
+          claude_args: |
+            --max-turns 15
+            --allowedTools "Read,Grep,Glob"
+            --json-schema '{"type":"object","properties":{"summary":{"type":"string","description":"Concise Markdown troubleshooting report explaining the CI failure root cause, affected files, and recommended fix."}},"required":["summary"]}'
+
+      - name: Post or update PR triage comment
+        if: steps.diagnose.outputs.structured_output != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILED_JOBS: ${{ steps.collect.outputs.failed_jobs }}
+          STRUCTURED_OUTPUT: ${{ steps.diagnose.outputs.structured_output }}
+        run: |
+          set -euo pipefail
+
+          summary="$(jq -r '.summary // empty' <<< "$STRUCTURED_OUTPUT")"
+          if [ -z "$summary" ]; then
+            echo "Claude returned an empty summary; skipping comment."
+            exit 1
+          fi
+
+          marker="<!-- management-api-types-triage -->"
+          short_sha="${HEAD_SHA:0:7}"
+          body="$(cat <<EOF
+          $marker
+          ### Automated CI Failure Triage
+
+          - **Failed run:** $RUN_URL
+          - **Failed jobs:** \`$FAILED_JOBS\`
+          - **Commit:** \`$short_sha\`
+
+          $summary
+          EOF
+          )"
+
+          existing_comment_id="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            | jq -r 'add | map(select(.user.login == "github-actions[bot]" and (.body | contains("<!-- management-api-types-triage -->")))) | .[0].id // empty')"
+
+          if [ -n "$existing_comment_id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing_comment_id" \
+              -f body="$body" > /dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+              -f body="$body" > /dev/null
+          fi
