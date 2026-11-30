@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { SKILL_LIMITS } from '@modelcontextprotocol/core/ext/skills';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchSkillsManifest } from './manifest.js';
+import { AGENT_SKILLS_INDEX_URL } from './constants.js';
+import { fetchSkillsManifest, parseSkillFrontmatter } from './manifest.js';
 import { buildTarball, createFakeFetch, sha256 } from './test-helpers.js';
 
-const INDEX_URL = 'https://supabase.com/.well-known/agent-skills';
+const INDEX_URL = AGENT_SKILLS_INDEX_URL;
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -19,8 +20,10 @@ function binaryResponse(body: Buffer): Response {
 
 describe('fetchSkillsManifest', () => {
   it('downloads, verifies, and unpacks every skill into addressable files with digests', async () => {
+    const skillMdText =
+      '---\nname: alpha\ndescription: The alpha skill.\nlicense: MIT\nmetadata:\n  author: supabase\n  version: "1.0.0"\n---\n\nHello';
     const tarball = await buildTarball({
-      'SKILL.md': '---\nname: alpha\n---\n\nHello',
+      'SKILL.md': skillMdText,
       'references/foo.md': '# Foo',
     });
     const digest = sha256(tarball);
@@ -49,6 +52,11 @@ describe('fetchSkillsManifest', () => {
     expect(skill.frontmatter).toEqual({
       name: 'alpha',
       description: 'The alpha skill.',
+      license: 'MIT',
+      metadata: {
+        author: 'supabase',
+        version: '1.0.0',
+      },
     });
 
     const paths = skill.files.map((file) => file.path).sort();
@@ -57,11 +65,9 @@ describe('fetchSkillsManifest', () => {
     const skillMd = skill.files.find((file) => file.path === 'SKILL.md')!;
     expect(skillMd.uri).toBe('skill://alpha/SKILL.md');
     expect(skillMd.digest).toBe(
-      `sha256:${createHash('sha256').update('---\nname: alpha\n---\n\nHello').digest('hex')}`
+      `sha256:${createHash('sha256').update(skillMdText).digest('hex')}`
     );
-    expect(skillMd.size).toBe(
-      Buffer.byteLength('---\nname: alpha\n---\n\nHello')
-    );
+    expect(skillMd.size).toBe(Buffer.byteLength(skillMdText));
 
     const reference = skill.files.find(
       (file) => file.path === 'references/foo.md'
@@ -119,6 +125,33 @@ describe('fetchSkillsManifest', () => {
     );
   });
 
+  it('rejects an archive whose SKILL.md name does not match the index entry', async () => {
+    const tarball = await buildTarball({
+      'SKILL.md': '---\nname: beta\ndescription: Different name.\n---\n\nHi',
+    });
+    const digest = sha256(tarball);
+
+    const fetchImpl = createFakeFetch({
+      [INDEX_URL]: () =>
+        jsonResponse({
+          skills: [
+            {
+              name: 'alpha',
+              type: 'archive',
+              description: 'The alpha skill.',
+              url: 'https://example.com/alpha.tar.gz',
+              digest,
+            },
+          ],
+        }),
+      'https://example.com/alpha.tar.gz': () => binaryResponse(tarball),
+    });
+
+    await expect(fetchSkillsManifest({ fetchImpl })).rejects.toThrow(
+      /alpha.*beta/
+    );
+  });
+
   it('rejects a malformed discovery index', async () => {
     const fetchImpl = createFakeFetch({
       [INDEX_URL]: () => jsonResponse({ skills: [{ name: 'alpha' }] }),
@@ -159,14 +192,14 @@ describe('fetchSkillsManifest', () => {
       {
         limit: 'bytes',
         files: {
-          'SKILL.md': '---\nname: huge\n---\n\nHi',
+          'SKILL.md': '---\nname: huge\ndescription: Huge skill.\n---\n\nHi',
           'references/big.bin': 'x'.repeat(SKILL_LIMITS.bytes + 1),
         },
       },
       {
         limit: 'files',
         files: Object.fromEntries([
-          ['SKILL.md', '---\nname: huge\n---\n\nHi'],
+          ['SKILL.md', '---\nname: huge\ndescription: Huge skill.\n---\n\nHi'],
           ...Array.from({ length: SKILL_LIMITS.files }, (_, i) => [
             `references/${i}.md`,
             `# ${i}`,
@@ -180,7 +213,8 @@ describe('fetchSkillsManifest', () => {
         const oversizedDigest = sha256(oversizedTarball);
 
         const okTarball = await buildTarball({
-          'SKILL.md': '---\nname: alpha\n---\n\nHello',
+          'SKILL.md':
+            '---\nname: alpha\ndescription: The alpha skill.\n---\n\nHello',
         });
         const okDigest = sha256(okTarball);
 
@@ -219,5 +253,71 @@ describe('fetchSkillsManifest', () => {
         );
       }
     );
+  });
+});
+
+describe('parseSkillFrontmatter', () => {
+  it('parses CRLF and BOM frontmatter', () => {
+    const frontmatter = parseSkillFrontmatter(
+      '\uFEFF---\r\nname: alpha\r\ndescription: Alpha skill\r\nlicense: MIT\r\n---\r\n\r\nBody'
+    );
+    expect(frontmatter).toEqual({
+      name: 'alpha',
+      description: 'Alpha skill',
+      license: 'MIT',
+    });
+  });
+
+  it('rejects missing frontmatter delimiters', () => {
+    expect(() => parseSkillFrontmatter('# No frontmatter')).toThrow(
+      /must begin with/
+    );
+    expect(() =>
+      parseSkillFrontmatter('---\nname: alpha\ndescription: unclosed')
+    ).toThrow(/no closing/);
+  });
+
+  it('rejects missing required fields', () => {
+    expect(() =>
+      parseSkillFrontmatter('---\nname: alpha\n---\n\nMissing description')
+    ).toThrow();
+  });
+
+  it.each(['.inf', '-.inf', '.nan'])(
+    'rejects non-finite YAML number %s',
+    (value) => {
+      expect(() =>
+        parseSkillFrontmatter(
+          `---\nname: alpha\ndescription: Alpha skill\nmetadata:\n  score: ${value}\n---\n`
+        )
+      ).toThrow(/non-finite/);
+    }
+  );
+
+  it('rejects circular YAML aliases', () => {
+    expect(() =>
+      parseSkillFrontmatter(
+        '---\nname: alpha\ndescription: Alpha skill\nmetadata: &meta\n  self: *meta\n---\n'
+      )
+    ).toThrow(/alias/i);
+  });
+
+  it.each(['__proto__', 'constructor', 'prototype'])(
+    'rejects unsafe key %s',
+    (key) => {
+      expect(() =>
+        parseSkillFrontmatter(
+          `---\nname: alpha\ndescription: Alpha skill\n${key}:\n  polluted: true\n---\n`
+        )
+      ).toThrow(/forbidden key/);
+    }
+  );
+
+  it('rejects non-string YAML mapping keys', () => {
+    expect(() =>
+      parseSkillFrontmatter(
+        '---\nname: alpha\ndescription: Alpha skill\nmetadata:\n  1: a\n  "1": b\n---\n'
+      )
+    ).toThrow(/mapping keys must be strings/);
   });
 });

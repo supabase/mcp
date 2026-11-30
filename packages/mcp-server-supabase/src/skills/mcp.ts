@@ -29,33 +29,17 @@ type SkillsCacheFields = Pick<ListSkillsResult, 'ttlMs' | 'cacheScope'>;
 type EraResult<T extends SkillsCacheFields> = Omit<T, keyof SkillsCacheFields> &
   Partial<SkillsCacheFields>;
 
-/**
- * The SDK's own `SkillsExtension` defaults when no cache hint is configured:
- * nothing may be cached beyond the requesting client. Revisit a non-zero
- * `ttlMs` alongside the provider's own TTL.
- */
-const SKILLS_CACHE_FIELDS: SkillsCacheFields = {
-  ttlMs: 0,
-  cacheScope: 'private',
-};
-
 /** The first revision of the modern era, whose cacheable results carry `ttlMs` / `cacheScope`. */
 const FIRST_MODERN_PROTOCOL_VERSION = '2026-07-28';
 
-/**
- * The cache fields for a `skills/list` / `skills/get` result on `server`'s
- * negotiated protocol revision.
- *
- * The SDK's `cacheHints` server option and its 2026-07-28 codec only cover a
- * closed list of core methods, so extension results get no cache fields from
- * the SDK. SDK 2.4.0's `SkillsExtension` adds them itself, only on a modern
- * revision, read from the same accessor; this mirrors it so a 2025-11-25
- * response never carries them.
- */
-function cacheFieldsFor(server: Server): Partial<SkillsCacheFields> {
+/** Published Supabase skills do not vary by caller, so `cacheScope` is `public`. */
+function cacheFieldsFor(
+  server: Server,
+  ttlMs: number
+): Partial<SkillsCacheFields> {
   const version = server.getNegotiatedProtocolVersion();
   return version !== undefined && version >= FIRST_MODERN_PROTOCOL_VERSION
-    ? { ...SKILLS_CACHE_FIELDS }
+    ? { ttlMs, cacheScope: 'public' }
     : {};
 }
 
@@ -112,7 +96,7 @@ export function installSupabaseSkills(
       const manifest = await provider.getManifest();
       return {
         skills: manifest.skills.map(toWireSkill),
-        ...cacheFieldsFor(server),
+        ...cacheFieldsFor(server, provider.ttlMs),
       };
     }
   );
@@ -129,7 +113,10 @@ export function installSupabaseSkills(
           `Unknown skill URI: ${params.uri}`
         );
       }
-      return { skill: toWireSkill(skill), ...cacheFieldsFor(server) };
+      return {
+        skill: toWireSkill(skill),
+        ...cacheFieldsFor(server, provider.ttlMs),
+      };
     }
   );
 }
@@ -152,17 +139,25 @@ export function getSkillsResources(
           name: file.path,
           mimeType: file.mimeType,
           async read(uri: string) {
-            return isTextMimeType(file.mimeType)
-              ? {
+            if (isTextMimeType(file.mimeType)) {
+              try {
+                return {
                   uri,
                   mimeType: file.mimeType,
-                  text: new TextDecoder().decode(file.bytes),
-                }
-              : {
-                  uri,
-                  mimeType: file.mimeType,
-                  blob: Buffer.from(file.bytes).toString('base64'),
+                  text: new TextDecoder('utf-8', {
+                    ignoreBOM: true,
+                    fatal: true,
+                  }).decode(file.bytes),
                 };
+              } catch {
+                // Fall back to base64 blob for invalid UTF-8 under a text MIME type.
+              }
+            }
+            return {
+              uri,
+              mimeType: file.mimeType,
+              blob: Buffer.from(file.bytes).toString('base64'),
+            };
           },
         })
       )

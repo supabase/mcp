@@ -5,6 +5,7 @@ import {
   isInputRequiredResult,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import type {
   CallToolResult,
   ClientOptions,
@@ -31,6 +32,9 @@ import {
   setupMockApis,
 } from '../../test/mocks.js';
 import { CURRENT_ELICITATION_TOOLS } from '../types.js';
+import { AGENT_SKILLS_INDEX_URL } from '../skills/constants.js';
+import { clearSharedSkillsProviders } from '../skills/provider.js';
+import { buildTarball, sha256 } from '../skills/test-helpers.js';
 import {
   describeRequest,
   type LocalHttpEntry,
@@ -62,7 +66,10 @@ let logLines!: string[];
 const cleanups: Array<() => Promise<void>> = [];
 
 async function startEntry(
-  options: Pick<LocalHttpEntryOptions, 'apiUrl' | 'secretUrlTemplate'> = {}
+  options: Pick<
+    LocalHttpEntryOptions,
+    'apiUrl' | 'contentApiUrl' | 'secretUrlTemplate'
+  > = {}
 ) {
   const started = await startLocalHttpEntry({
     port: 0,
@@ -97,6 +104,7 @@ afterEach(async () => {
     }
   } finally {
     vi.restoreAllMocks();
+    clearSharedSkillsProviders();
     await entry.close();
     mockServer.close();
   }
@@ -1186,5 +1194,106 @@ describe('startLocalHttpEntry', () => {
       },
     });
     expect(result.isError).toBe(true);
+  });
+
+  test('forwards contentApiUrl to search_docs', async () => {
+    const customContentApiUrl = 'https://custom-content.example.com/graphql';
+    let customHits = 0;
+    mockServer.use(
+      http.get(customContentApiUrl, ({ request }) => {
+        customHits++;
+        const query = new URL(request.url).searchParams.get('query') ?? '';
+        if (query.includes('schema')) {
+          return HttpResponse.json({
+            data: {
+              schema: 'type Query { searchDocs(query: String!): String }',
+            },
+          });
+        }
+        return HttpResponse.json({
+          data: { searchDocs: 'custom-content-result' },
+        });
+      })
+    );
+
+    await entry.close();
+    entry = await startEntry({ contentApiUrl: customContentApiUrl });
+
+    const client = await connect(
+      { pin: MODERN_PROTOCOL_VERSION },
+      'features=docs'
+    );
+    const result = await client.callTool({
+      name: 'search_docs',
+      arguments: { graphql_query: '{ searchDocs(query: "mcp") }' },
+    });
+
+    expect(customHits).toBeGreaterThan(0);
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: JSON.stringify({
+          result: { searchDocs: 'custom-content-result' },
+        }),
+      },
+    ]);
+  });
+
+  test('gates skills on ?skills=true and shares the upstream fetch across requests', async () => {
+    const tarball = await buildTarball({
+      'SKILL.md':
+        '---\nname: alpha\ndescription: The alpha skill.\n---\n\nHello',
+    });
+    const digest = sha256(tarball);
+    let indexFetches = 0;
+
+    mockServer.use(
+      http.get(AGENT_SKILLS_INDEX_URL, () => {
+        indexFetches++;
+        return HttpResponse.json({
+          skills: [
+            {
+              name: 'alpha',
+              type: 'archive',
+              description: 'The alpha skill.',
+              url: 'https://example.com/alpha.tar.gz',
+              digest,
+            },
+          ],
+        });
+      }),
+      http.get(
+        'https://example.com/alpha.tar.gz',
+        () => new HttpResponse(new Uint8Array(tarball), { status: 200 })
+      )
+    );
+
+    const withoutSkills = await connect(
+      { pin: MODERN_PROTOCOL_VERSION },
+      'read_only=true'
+    );
+    expect(new SkillsClient(withoutSkills).supported).toBe(false);
+
+    const first = await connect(
+      { pin: MODERN_PROTOCOL_VERSION },
+      'read_only=true&skills=true'
+    );
+    const firstSkills = new SkillsClient(first);
+    expect(firstSkills.supported).toBe(true);
+    const listed = await firstSkills.list();
+    expect(listed.skills.map((skill) => skill.frontmatter.name)).toEqual([
+      'alpha',
+    ]);
+
+    const second = await connect(
+      { pin: MODERN_PROTOCOL_VERSION },
+      'read_only=true&skills=true'
+    );
+    const secondListed = await new SkillsClient(second).list();
+    expect(secondListed.skills.map((skill) => skill.frontmatter.name)).toEqual([
+      'alpha',
+    ]);
+    expect(indexFetches).toBe(1);
   });
 });

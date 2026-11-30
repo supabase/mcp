@@ -36,6 +36,7 @@ const querySchema = z.object({
   project_ref: z.string().optional(),
   read_only: z.stringbool().default(false),
   experimental_apps: z.stringbool().default(false),
+  skills: z.stringbool().default(false),
   openai_plugin_extensions: z.stringbool().default(false),
   features: z
     .string()
@@ -168,6 +169,7 @@ export async function startLocalHttpEntry({
             project_ref: projectId,
             read_only: readOnly,
             experimental_apps: experimentalApps,
+            skills,
             openai_plugin_extensions: openaiPluginExtensions,
             features,
             skip_elicitations: skipElicitations,
@@ -192,6 +194,7 @@ export async function startLocalHttpEntry({
                 readOnly,
                 features,
                 experimentalApps,
+                ...(skills && { skills: {} }),
                 openaiPluginExtensions,
                 contentApiUrl,
                 dashboardUrl,

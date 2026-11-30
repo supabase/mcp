@@ -47,7 +47,7 @@ import {
 } from './tools/secret-tools.js';
 import { getStorageTools } from './tools/storage-tools.js';
 import {
-  createSkillsProvider,
+  getSharedSkillsProvider,
   getSkillsResources,
   installSupabaseSkills,
   type SkillsProviderOptions,
@@ -174,14 +174,11 @@ export type SupabaseMcpServerOptions = {
   };
 
   /**
-   * Serves Supabase's published agent skills
-   * (`supabase.com/.well-known/agent-skills`) over the MCP Skills extension
+   * Serves Supabase's published agent skills (from the latest
+   * `supabase/agent-skills` GitHub release) over the MCP Skills extension
    * (SEP-2640): `skills/list`, `skills/get`, and their files via
    * `resources/read`. Off by default — pass `{}` to enable with defaults, or
    * override `indexUrl` / `ttlMs` / `fetchImpl` for testing.
-   *
-   * Built on the Skills extension types from the stable SDK 2.4.0
-   * (modelcontextprotocol/typescript-sdk#3047).
    */
   skills?: SkillsProviderOptions;
 };
@@ -247,7 +244,7 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
   });
 
   const skillsProvider = skills
-    ? createSkillsProvider({
+    ? getSharedSkillsProvider({
         userAgent: `supabase-mcp/${version}`,
         ...skills,
       })

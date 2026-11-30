@@ -1,10 +1,9 @@
 /**
- * Supabase's published discovery index of agent skills. Each entry names a
- * `.tar.gz` archive and its tarball-level sha256 digest — see
- * https://supabase.com/docs/guides/getting-started/ai-skills.md.
+ * Discovery index from the latest `supabase/agent-skills` GitHub release.
+ * Each entry names a `.tar.gz` archive and its tarball-level sha256 digest.
  */
 export const AGENT_SKILLS_INDEX_URL =
-  'https://supabase.com/.well-known/agent-skills';
+  'https://github.com/supabase/agent-skills/releases/latest/download/index.json';
 
 /**
  * Default freshness window for a fetched skills manifest before the next

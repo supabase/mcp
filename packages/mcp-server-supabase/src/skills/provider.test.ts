@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { createSkillsProvider } from './provider.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  clearSharedSkillsProviders,
+  createSkillsProvider,
+  getSharedSkillsProvider,
+} from './provider.js';
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -112,5 +116,76 @@ describe('createSkillsProvider', () => {
       expect.objectContaining({ skills: [] })
     );
     expect(attempt).toBe(2);
+  });
+
+  it('accepts ttlMs of 0', () => {
+    const { fetchImpl } = createCountingFetch();
+    const provider = createSkillsProvider({ ttlMs: 0, fetchImpl });
+    expect(provider.ttlMs).toBe(0);
+  });
+
+  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'rejects invalid ttlMs %s',
+    (ttlMs) => {
+      expect(() => createSkillsProvider({ ttlMs })).toThrow(RangeError);
+    }
+  );
+});
+
+describe('getSharedSkillsProvider', () => {
+  afterEach(() => {
+    clearSharedSkillsProviders();
+  });
+
+  it('reuses provider for identical options', () => {
+    const first = getSharedSkillsProvider({ ttlMs: 60_000 });
+    const second = getSharedSkillsProvider({ ttlMs: 60_000 });
+    const differentTtl = getSharedSkillsProvider({ ttlMs: 120_000 });
+    const differentUrl = getSharedSkillsProvider({
+      indexUrl: 'https://example.com/index.json',
+      ttlMs: 60_000,
+    });
+
+    expect(first).toBe(second);
+    expect(first).not.toBe(differentTtl);
+    expect(first).not.toBe(differentUrl);
+  });
+
+  it('isolates provider when fetchImpl or now is injected', () => {
+    const { fetchImpl } = createCountingFetch();
+    const a = getSharedSkillsProvider({ fetchImpl });
+    const b = getSharedSkillsProvider({ fetchImpl });
+    const c = getSharedSkillsProvider({ now: () => 0 });
+    const d = getSharedSkillsProvider({ now: () => 0 });
+
+    expect(a).not.toBe(b);
+    expect(c).not.toBe(d);
+  });
+
+  it('accepts ttlMs of 0', () => {
+    const provider = getSharedSkillsProvider({ ttlMs: 0 });
+    expect(provider.ttlMs).toBe(0);
+  });
+
+  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'rejects invalid ttlMs %s',
+    (ttlMs) => {
+      expect(() => getSharedSkillsProvider({ ttlMs })).toThrow(RangeError);
+    }
+  );
+
+  it('rejects null ttlMs on a warm cache', () => {
+    getSharedSkillsProvider({});
+    expect(() =>
+      getSharedSkillsProvider({ ttlMs: null as unknown as number })
+    ).toThrow(RangeError);
+  });
+
+  it('evicts the oldest entry when the shared cache exceeds 32 keys', () => {
+    const first = getSharedSkillsProvider({ ttlMs: 0 });
+    for (let i = 1; i <= 32; i++) {
+      getSharedSkillsProvider({ ttlMs: i });
+    }
+    expect(getSharedSkillsProvider({ ttlMs: 0 })).not.toBe(first);
   });
 });
