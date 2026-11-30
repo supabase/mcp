@@ -2,25 +2,21 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeBroadcastChannel } from '../../test/fake-broadcast-channel';
 import {
-  channelKey,
   compareStamps,
   readStamp,
   useSupersession,
   type ViewKey,
-  VIEWS_CHANNEL,
+  VIEWS_CHANNEL_PREFIX,
   type ViewStamp,
+  viewsChannelName,
 } from './use-supersession';
 
 const ISSUES: ViewKey = { view: 'show-issues', project: 'abc' };
 
-const stamp = (at: number, id = 'b', key: ViewKey = ISSUES): ViewStamp => ({
-  key,
-  at,
-  id,
-});
+const stamp = (at: number, id = 'b'): ViewStamp => ({ at, id });
 
 describe('compareStamps', () => {
-  it('finds a later stamp with the same key newer, an earlier one older', () => {
+  it('finds a later stamp newer, an earlier one older', () => {
     expect(compareStamps(stamp(1), stamp(2))).toBe('newer');
     expect(compareStamps(stamp(2), stamp(1))).toBe('older');
   });
@@ -33,91 +29,66 @@ describe('compareStamps', () => {
   it('ignores its own stamp', () => {
     expect(compareStamps(stamp(1, 'b'), stamp(1, 'b'))).toBe('other');
   });
-
-  it('ignores a different view or project', () => {
-    const mine = stamp(1);
-    expect(
-      compareStamps(mine, stamp(2, 'b', { view: 'other', project: 'abc' }))
-    ).toBe('other');
-    expect(
-      compareStamps(
-        mine,
-        stamp(2, 'b', { view: 'show-issues', project: 'xyz' })
-      )
-    ).toBe('other');
-    expect(compareStamps(mine, stamp(2, 'b', { view: 'show-issues' }))).toBe(
-      'other'
-    );
-  });
 });
 
 describe('readStamp', () => {
-  it('reads a stamp, with or without a project', () => {
+  it('reads a stamp', () => {
     expect(readStamp(stamp(1))).toEqual(stamp(1));
-    expect(readStamp({ key: { view: 'v' }, at: 1, id: 'a' })).toEqual({
-      key: { view: 'v' },
-      at: 1,
-      id: 'a',
-    });
   });
 
   it('ignores fields it does not know', () => {
-    expect(readStamp({ ...stamp(1), from: 'a newer version' })).toEqual(
-      stamp(1)
-    );
+    expect(readStamp({ ...stamp(1), key: ISSUES })).toEqual(stamp(1));
   });
 
   it('drops anything else', () => {
     for (const data of [
       null,
       'hello',
-      { key: ISSUES, at: '1', id: 'a' },
-      { key: { view: 1 }, at: 1, id: 'a' },
-      { key: { view: 'v', project: 2 }, at: 1, id: 'a' },
-      { at: 1, id: 'a' },
-      { key: ISSUES, at: Number.NaN, id: 'a' },
-      { key: ISSUES, at: Number.POSITIVE_INFINITY, id: 'a' },
-      { key: ISSUES, at: Number.NEGATIVE_INFINITY, id: 'a' },
+      { at: '1', id: 'a' },
+      { at: 1 },
+      { id: 'a' },
+      { at: 1, id: 2 },
+      { at: Number.NaN, id: 'a' },
+      { at: Number.POSITIVE_INFINITY, id: 'a' },
+      { at: Number.NEGATIVE_INFINITY, id: 'a' },
     ]) {
       expect(readStamp(data)).toBeUndefined();
     }
   });
 });
 
-/** SHA-256 of "abc", hex-encoded. */
-const ABC_SHA256 =
-  'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+/** SHA-256 of `["show-issues","abc",null]`, hex-encoded. */
+const ISSUES_CHANNEL = `${VIEWS_CHANNEL_PREFIX}d1782a58e340a6130fbc593e30033f9a217ddcc35e383a1fd3c14b5ab97722ce`;
 
-describe('channelKey', () => {
-  it('hashes the project ref and keeps the view name', async () => {
-    await expect(channelKey(ISSUES)).resolves.toEqual({
-      view: 'show-issues',
-      project: ABC_SHA256,
-    });
+describe('viewsChannelName', () => {
+  it('names the channel by the hash of the view, project and scope', async () => {
+    await expect(viewsChannelName(ISSUES)).resolves.toBe(ISSUES_CHANNEL);
   });
 
-  it('hashes the ref with the scope, unambiguously, and the same scope alike', async () => {
-    const one = await channelKey({ ...ISSUES, scope: 'conv-1' });
-    const two = await channelKey({ ...ISSUES, scope: 'conv-2' });
-    expect(one?.project).toMatch(/^[0-9a-f]{64}$/);
-    expect(one?.project).not.toBe(ABC_SHA256);
-    expect(one?.project).not.toBe(two?.project);
-    expect(await channelKey({ ...ISSUES, scope: 'conv-1' })).toEqual(one);
-    // A ref and scope can't be shifted to give the same key.
-    expect(
-      await channelKey({ view: 'show-issues', project: 'ab', scope: 'cconv-1' })
-    ).not.toEqual(
-      await channelKey({ view: 'show-issues', project: 'abc', scope: 'conv-1' })
+  it('gives each key its own name, and the same key the same name', async () => {
+    const names = await Promise.all(
+      [
+        ISSUES,
+        { view: 'show-logs', project: 'abc' },
+        { view: 'show-issues', project: 'xyz' },
+        { view: 'show-issues' },
+        { ...ISSUES, scope: 'conv-1' },
+        { ...ISSUES, scope: 'conv-2' },
+        // A ref and scope can't be shifted to give the same name.
+        { view: 'show-issues', project: 'ab', scope: 'cconv-1' },
+        { view: 'show-issues', project: 'abc', scope: 'conv-1' },
+      ].map(viewsChannelName)
     );
+    expect(new Set(names.slice(0, 7)).size).toBe(7);
+    expect(names[7]).toBe(names[4]);
+    for (const name of names) {
+      expect(name).toMatch(/^supabase-mcp-views:[0-9a-f]{64}$/);
+    }
   });
 
-  it('has nothing to hash without a project', async () => {
-    await expect(channelKey({ view: 'v' })).resolves.toEqual({ view: 'v' });
-  });
-
-  it('gives no key where the browser has no crypto.subtle', async () => {
+  it('gives no name where the browser has no crypto.subtle', async () => {
     vi.stubGlobal('crypto', {});
-    await expect(channelKey(ISSUES)).resolves.toBeUndefined();
+    await expect(viewsChannelName(ISSUES)).resolves.toBeUndefined();
     vi.unstubAllGlobals();
   });
 });
@@ -173,13 +144,15 @@ describe('useSupersession', () => {
     expect(newer.result.current).toBe(false);
   });
 
-  it('ignores views of another project or another kind', async () => {
+  it('ignores views of another project or another kind, on their own channels', async () => {
     const older = mount(1);
     mount(2, { view: 'show-issues', project: 'xyz' });
     mount(3, { view: 'show-logs', project: 'abc' });
     await settle();
 
     expect(older.result.current).toBe(false);
+    const names = [...FakeBroadcastChannel.open].map(({ name }) => name);
+    expect(new Set(names).size).toBe(3);
   });
 
   it('retires exactly one of two views opened at the same time', async () => {
@@ -272,18 +245,12 @@ describe('useSupersession', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it('posts its stamp, with the project hashed, once it has one, and closes the channel on unmount', async () => {
+  it("posts its stamp on its key's channel once it has one, and closes the channel on unmount", async () => {
     const view = mount(5);
     await settle();
     const [channel] = FakeBroadcastChannel.open;
-    expect(channel?.name).toBe(VIEWS_CHANNEL);
-    expect(channel?.posted).toEqual([
-      {
-        key: { view: 'show-issues', project: ABC_SHA256 },
-        at: 5,
-        id: expect.any(String),
-      },
-    ]);
+    expect(channel?.name).toBe(ISSUES_CHANNEL);
+    expect(channel?.posted).toEqual([{ at: 5, id: expect.any(String) }]);
 
     view.unmount();
     expect(FakeBroadcastChannel.open.size).toBe(0);
@@ -310,34 +277,46 @@ describe('useSupersession', () => {
   describe('with a conversation scope', () => {
     const inConversation = (scope?: string): ViewKey => ({ ...ISSUES, scope });
 
-    it('retires an older view of the project in the same conversation', async () => {
+    it('retires an older view of the project in the same conversation, on one channel', async () => {
       const older = mount(1, inConversation('conv-1'));
       await settle();
       mount(2, inConversation('conv-1'));
       await settle();
       expect(older.result.current).toBe(true);
+      const names = [...FakeBroadcastChannel.open].map(({ name }) => name);
+      expect(names).toHaveLength(2);
+      expect(names[0]).toBe(names[1]);
     });
 
-    it('ignores a view of the project in another conversation, or with none', async () => {
+    it('ignores a view of the project in another conversation, or with none, on other channels', async () => {
       const older = mount(1, inConversation('conv-1'));
       await settle();
       mount(2, inConversation('conv-2'));
       mount(3, inConversation());
       await settle();
       expect(older.result.current).toBe(false);
+      const names = [...FakeBroadcastChannel.open].map(({ name }) => name);
+      expect(new Set(names).size).toBe(3);
     });
 
-    it('never puts the raw scope on the channel', async () => {
+    it('never puts the raw ref or scope on the channel', async () => {
+      const ref = 'abcdefghijklmnopqrst';
       const scope = 'v1/conversation-123';
-      mount(1, inConversation(scope));
+      const key = { view: 'show-issues', project: ref, scope };
+      mount(1, key);
       await settle();
-      const [channel] = FakeBroadcastChannel.open;
-      expect(channel?.posted.length).toBe(1);
-      expect(channel?.name).not.toContain(scope);
-      const posted = JSON.stringify(channel?.posted);
-      expect(posted).not.toContain(scope);
-      expect(posted).not.toContain('conversation-123');
-      expect(posted).not.toContain('"abc"');
+      mount(2, key);
+      await settle();
+      const channels = [...FakeBroadcastChannel.open];
+      expect(channels).toHaveLength(2);
+      for (const channel of channels) {
+        expect(channel.posted.length).toBeGreaterThan(0);
+        for (const text of [channel.name, JSON.stringify(channel.posted)]) {
+          expect(text).not.toContain(ref);
+          expect(text).not.toContain(scope);
+          expect(text).not.toContain('conversation-123');
+        }
+      }
     });
   });
 

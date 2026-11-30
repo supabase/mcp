@@ -14,7 +14,7 @@ import { FakeBroadcastChannel } from '../../../test/fake-broadcast-channel';
 import { MessageTooLongError } from '../../shared/send-message';
 import { readViewData } from '../../shared/tool-result';
 import type { McpViewTool, ToolCallState } from '../../shared/use-mcp-view';
-import { channelKey, VIEWS_CHANNEL } from '../../shared/use-supersession';
+import { viewsChannelName } from '../../shared/use-supersession';
 import type { IssueSummary } from './issues-schema';
 import { INVALID_CURSOR_CODE, LIST_CHANGED_MESSAGE } from './issues-list';
 import { OUT_OF_STEP_MESSAGE } from './issues-schema';
@@ -1075,12 +1075,14 @@ describe('ShowIssues', () => {
           [...FakeBroadcastChannel.open].some((open) => open.posted.length)
         ).toBe(true)
       );
-      const channel = new FakeBroadcastChannel(VIEWS_CHANNEL);
-      channel.postMessage({
-        key: await channelKey({ view: 'show-issues', project, scope }),
-        at,
-        id: 'newer',
+      const name = await viewsChannelName({
+        view: 'show-issues',
+        project,
+        scope,
       });
+      if (!name) throw new Error('No channel name');
+      const channel = new FakeBroadcastChannel(name);
+      channel.postMessage({ at, id: 'newer' });
       return settle();
     }
 

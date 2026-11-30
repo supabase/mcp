@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
 /**
- * The one channel every view that retires its older copies talks on. Views
- * of other kinds and projects hear each other's messages and drop them.
+ * The start of every views channel's name. Each key has its own channel,
+ * named by its hash (see `viewsChannelName`), so views only hear views with
+ * their key, and only a party that knows the key can join.
  */
-export const VIEWS_CHANNEL = 'supabase-mcp-views';
+export const VIEWS_CHANNEL_PREFIX = 'supabase-mcp-views:';
 
 /**
  * What a view shows: its name, plus the project ref when it has one, and the
@@ -15,18 +16,10 @@ export const VIEWS_CHANNEL = 'supabase-mcp-views';
 export type ViewKey = { view: string; project?: string; scope?: string };
 
 /**
- * A `ViewKey` as it goes on the channel (see `channelKey`): the view's name,
- * and in `project` a hash of the project ref and scope, if either is set.
+ * What a view posts on its channel. The channel is the key, so the stamp
+ * carries none.
  */
-export type StampKey = { view: string; project?: string };
-
-/** What a view posts on the channel. */
 export type ViewStamp = {
-  /**
-   * The view's key as `channelKey` makes it, hashed so other scripts on the
-   * channel can't read which projects or conversations are open.
-   */
-  key: StampKey;
   /** When the server opened the view, by the server's clock. */
   at: number;
   /** Made at random once per view, to break ties on `at`. */
@@ -34,20 +27,14 @@ export type ViewStamp = {
 };
 
 /**
- * How `theirs` compares with `mine`: a newer or an older view with the same
- * key, or `other` (a different key, or this view's own stamp). The later
- * `at` is newer; on a tie, the larger `id`.
+ * How `theirs` compares with `mine`, both on the same channel: a newer or an
+ * older view, or `other` (this view's own stamp). The later `at` is newer; on
+ * a tie, the larger `id`.
  */
 export function compareStamps(
   mine: ViewStamp,
   theirs: ViewStamp
 ): 'newer' | 'older' | 'other' {
-  if (
-    theirs.key.view !== mine.key.view ||
-    theirs.key.project !== mine.key.project
-  ) {
-    return 'other';
-  }
   if (theirs.at !== mine.at) return theirs.at > mine.at ? 'newer' : 'older';
   if (theirs.id === mine.id) return 'other';
   return theirs.id > mine.id ? 'newer' : 'older';
@@ -59,7 +46,6 @@ export function compareStamps(
  * would retire every other view with its key.
  */
 const stampSchema = z.object({
-  key: z.object({ view: z.string(), project: z.string().optional() }),
   at: z.number(),
   id: z.string(),
 }) satisfies z.ZodType<ViewStamp>;
@@ -74,28 +60,27 @@ export function readStamp(data: unknown): ViewStamp | undefined {
 }
 
 /**
- * `key` as it goes on the channel: the project ref replaced by its SHA-256,
- * hex-encoded. With a scope, the hash is of `[ref, scope]` as JSON instead,
- * so the same project in two conversations gets two keys. Undefined where the
- * browser has no `crypto.subtle` or the digest fails: the raw ref and scope
- * must never go on the channel, so the view then takes no part.
+ * The name of `key`'s channel: `VIEWS_CHANNEL_PREFIX` and the SHA-256,
+ * hex-encoded, of `[view, project, scope]` as JSON (a missing part as
+ * `null`). Undefined where the browser has no `crypto.subtle` or the digest
+ * fails: the raw ref and scope must never reach the channel, so the view
+ * then takes no part.
  */
-export async function channelKey(key: ViewKey): Promise<StampKey | undefined> {
+export async function viewsChannelName(
+  key: ViewKey
+): Promise<string | undefined> {
   const { view, project, scope } = key;
-  const hashed =
-    scope === undefined ? project : JSON.stringify([project ?? null, scope]);
-  if (hashed === undefined) return { view };
   try {
     const digest = await crypto.subtle.digest(
       'SHA-256',
-      new TextEncoder().encode(hashed)
+      new TextEncoder().encode(
+        JSON.stringify([view, project ?? null, scope ?? null])
+      )
     );
-    return {
-      view,
-      project: Array.from(new Uint8Array(digest), (byte) =>
-        byte.toString(16).padStart(2, '0')
-      ).join(''),
-    };
+    const hash = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    return `${VIEWS_CHANNEL_PREFIX}${hash}`;
   } catch {
     return undefined;
   }
@@ -125,14 +110,13 @@ function ignoreThrow(fn: () => void) {
  * further up the chat.
  *
  * Once it has its stamp (`at`, from the tool result), the view posts it on
- * `VIEWS_CHANNEL`. A view that hears an older stamp with its key answers
- * with its own, so an older view that mounts late (as when a saved chat is
- * reopened) still learns it is old. A view that hears a newer stamp with its
- * key retires, for good.
+ * its key's channel (see `viewsChannelName`). A view that hears an older
+ * stamp answers with its own, so an older view that mounts late (as when a
+ * saved chat is reopened) still learns it is old. A view that hears a newer
+ * stamp retires, for good.
  *
- * The project ref and scope are hashed first (see `channelKey`), so only
- * views in the same conversation, where the host gives one, retire each
- * other. The channel opens only once the hash is ready. Without a stamp,
+ * The scope keeps views in different conversations, where the host gives
+ * one, apart. The channel opens only once its name is hashed. Without a stamp,
  * where the browser has no `BroadcastChannel` or `crypto.subtle`, or will not
  * let the view use them, the view takes no part and never retires. A channel
  * that opens but then fails to post still listens, and still answers if it
@@ -149,11 +133,11 @@ export function useSupersession(key: ViewKey, at: number | undefined) {
     let stopped = false;
     let channel: BroadcastChannel | undefined;
 
-    function join(key: StampKey, at: number) {
-      const mine: ViewStamp = { key, at, id };
+    function join(name: string, at: number) {
+      const mine: ViewStamp = { at, id };
       let opened: BroadcastChannel;
       try {
-        opened = new BroadcastChannel(VIEWS_CHANNEL);
+        opened = new BroadcastChannel(name);
       } catch {
         return;
       }
@@ -174,8 +158,8 @@ export function useSupersession(key: ViewKey, at: number | undefined) {
       ignoreThrow(() => opened.postMessage(mine));
     }
 
-    void channelKey({ view, project, scope }).then((key) => {
-      if (key && !stopped) join(key, at);
+    void viewsChannelName({ view, project, scope }).then((name) => {
+      if (name && !stopped) join(name, at);
     });
     return () => {
       stopped = true;
