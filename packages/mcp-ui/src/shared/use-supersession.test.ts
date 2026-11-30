@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeBroadcastChannel } from '../../test/fake-broadcast-channel';
 import {
+  channelKey,
   compareStamps,
   readStamp,
   useSupersession,
@@ -83,16 +84,55 @@ describe('readStamp', () => {
   });
 });
 
+/** SHA-256 of "abc", hex-encoded. */
+const ABC_SHA256 =
+  'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+
+describe('channelKey', () => {
+  it('hashes the project ref and keeps the view name', async () => {
+    await expect(channelKey(ISSUES)).resolves.toEqual({
+      view: 'show-issues',
+      project: ABC_SHA256,
+    });
+  });
+
+  it('has nothing to hash without a project', async () => {
+    await expect(channelKey({ view: 'v' })).resolves.toEqual({ view: 'v' });
+  });
+
+  it('gives no key where the browser has no crypto.subtle', async () => {
+    vi.stubGlobal('crypto', {});
+    await expect(channelKey(ISSUES)).resolves.toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('useSupersession', () => {
-  beforeEach(() => vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel));
+  // The digests the views started, so `settle` can wait for them.
+  let digests: Promise<unknown>[] = [];
+  beforeEach(() => {
+    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    digests = [];
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation((...args) => {
+      const hashing = digest(...args);
+      digests.push(hashing);
+      return hashing;
+    });
+  });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     FakeBroadcastChannel.reset();
   });
 
-  /** Lets the channel's messages and their answers arrive. */
-  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)));
+  /** Lets the views hash their keys, and their messages and answers arrive. */
+  const settle = () =>
+    act(async () => {
+      await Promise.all(digests);
+      await new Promise((resolve) => setTimeout(resolve));
+    });
 
   const mount = (at: number | undefined, key: ViewKey = ISSUES) =>
     renderHook(() => useSupersession(key, at));
@@ -191,6 +231,7 @@ describe('useSupersession', () => {
 
   it('carries on when its answer fails to post', async () => {
     const newer = mount(2);
+    await settle();
     const [channel] = FakeBroadcastChannel.open;
     const post = vi.fn(() => {
       throw new DOMException('Not allowed.', 'SecurityError');
@@ -203,8 +244,9 @@ describe('useSupersession', () => {
     expect(newer.result.current).toBe(false);
   });
 
-  it('carries on when closing the channel fails', () => {
+  it('carries on when closing the channel fails', async () => {
     const view = mount(1);
+    await settle();
     const [channel] = FakeBroadcastChannel.open;
     const close = vi.fn(() => {
       throw new DOMException('Not allowed.', 'SecurityError');
@@ -215,16 +257,62 @@ describe('useSupersession', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it('posts its stamp once it has one, and closes the channel on unmount', async () => {
+  it('posts its stamp, with the project hashed, once it has one, and closes the channel on unmount', async () => {
     const view = mount(5);
+    await settle();
     const [channel] = FakeBroadcastChannel.open;
     expect(channel?.name).toBe(VIEWS_CHANNEL);
     expect(channel?.posted).toEqual([
-      { key: ISSUES, at: 5, id: expect.any(String) },
+      {
+        key: { view: 'show-issues', project: ABC_SHA256 },
+        at: 5,
+        id: expect.any(String),
+      },
     ]);
 
     view.unmount();
     expect(FakeBroadcastChannel.open.size).toBe(0);
+  });
+
+  it('never puts the raw project ref on the channel', async () => {
+    const ref = 'abcdefghijklmnopqrst';
+    const key = { view: 'show-issues', project: ref };
+    const older = mount(1, key);
+    await settle();
+    mount(2, key);
+    await settle();
+    expect(older.result.current).toBe(true);
+
+    const channels = [...FakeBroadcastChannel.open];
+    expect(channels).toHaveLength(2);
+    for (const channel of channels) {
+      expect(channel.name).not.toContain(ref);
+      expect(channel.posted.length).toBeGreaterThan(0);
+      expect(JSON.stringify(channel.posted)).not.toContain(ref);
+    }
+  });
+
+  it('opens no channel before its key is hashed, nor after an unmount while hashing', async () => {
+    const view = mount(1);
+    expect(FakeBroadcastChannel.open.size).toBe(0);
+    view.unmount();
+    await settle();
+    expect(FakeBroadcastChannel.open.size).toBe(0);
+  });
+
+  it('takes no part where the browser has no crypto.subtle', async () => {
+    vi.stubGlobal('crypto', {
+      getRandomValues: crypto.getRandomValues.bind(crypto),
+    });
+    const older = mount(1);
+    await settle();
+    expect(FakeBroadcastChannel.open.size).toBe(0);
+
+    vi.unstubAllGlobals();
+    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    mount(2);
+    await settle();
+    expect(older.result.current).toBe(false);
   });
 
   it('stays retired', async () => {

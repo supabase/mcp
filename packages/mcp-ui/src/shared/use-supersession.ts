@@ -15,6 +15,11 @@ export type ViewKey = { view: string; project?: string };
 
 /** What a view posts on the channel. */
 export type ViewStamp = {
+  /**
+   * The view's key as `channelKey` makes it: the project ref, if any, is
+   * hashed, so other scripts on the channel can't read which projects are
+   * open.
+   */
   key: ViewKey;
   /** When the server opened the view, by the server's clock. */
   at: number;
@@ -62,6 +67,28 @@ export function readStamp(data: unknown): ViewStamp | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/**
+ * `key` as it goes on the channel: the project ref replaced by its SHA-256,
+ * hex-encoded. Undefined where the browser has no `crypto.subtle` or the
+ * digest fails: the raw ref must never go on the channel, so the view then
+ * takes no part.
+ */
+export async function channelKey(key: ViewKey): Promise<ViewKey | undefined> {
+  if (key.project === undefined) return { view: key.view };
+  try {
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(key.project)
+    );
+    const project = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    return { view: key.view, project };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Random, and needs no secure context (unlike `crypto.randomUUID`). */
 const newViewId = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(2)), (part) =>
@@ -91,10 +118,11 @@ function ignoreThrow(fn: () => void) {
  * reopened) still learns it is old. A view that hears a newer stamp with its
  * key retires, for good.
  *
- * Without a stamp, or where the browser has no `BroadcastChannel` or will not
- * let the view use it, the view takes no part and never retires. A channel
- * that opens but then fails to post still listens, and still answers if it
- * can.
+ * The project ref is hashed first (see `channelKey`), and the channel opens
+ * only once the hash is ready. Without a stamp, where the browser has no
+ * `BroadcastChannel` or `crypto.subtle`, or will not let the view use them,
+ * the view takes no part and never retires. A channel that opens but then
+ * fails to post still listens, and still answers if it can.
  */
 export function useSupersession(key: ViewKey, at: number | undefined) {
   const [id] = useState(newViewId);
@@ -103,32 +131,45 @@ export function useSupersession(key: ViewKey, at: number | undefined) {
 
   useEffect(() => {
     if (at === undefined || typeof BroadcastChannel === 'undefined') return;
-    const mine: ViewStamp = {
-      key: project === undefined ? { view } : { view, project },
-      at,
-      id,
-    };
-    let channel: BroadcastChannel;
-    try {
-      channel = new BroadcastChannel(VIEWS_CHANNEL);
-    } catch {
-      return;
-    }
-    channel.onmessage = ({ data }: MessageEvent) => {
-      const theirs = readStamp(data);
-      if (!theirs) return;
-      switch (compareStamps(mine, theirs)) {
-        case 'newer':
-          setRetired(true);
-          break;
-        case 'older':
-          // A retired view still answers: it is newer than the one asking.
-          ignoreThrow(() => channel.postMessage(mine));
-          break;
+    // Unmounted (or the key changed) before the hash was ready: open nothing.
+    let stopped = false;
+    let channel: BroadcastChannel | undefined;
+
+    function join(key: ViewKey, at: number) {
+      const mine: ViewStamp = { key, at, id };
+      let opened: BroadcastChannel;
+      try {
+        opened = new BroadcastChannel(VIEWS_CHANNEL);
+      } catch {
+        return;
       }
+      channel = opened;
+      opened.onmessage = ({ data }: MessageEvent) => {
+        const theirs = readStamp(data);
+        if (!theirs) return;
+        switch (compareStamps(mine, theirs)) {
+          case 'newer':
+            setRetired(true);
+            break;
+          case 'older':
+            // A retired view still answers: it is newer than the one asking.
+            ignoreThrow(() => opened.postMessage(mine));
+            break;
+        }
+      };
+      ignoreThrow(() => opened.postMessage(mine));
+    }
+
+    void channelKey(project === undefined ? { view } : { view, project }).then(
+      (key) => {
+        if (key && !stopped) join(key, at);
+      }
+    );
+    return () => {
+      stopped = true;
+      const open = channel;
+      if (open) ignoreThrow(() => open.close());
     };
-    ignoreThrow(() => channel.postMessage(mine));
-    return () => ignoreThrow(() => channel.close());
   }, [view, project, at, id]);
 
   return retired;

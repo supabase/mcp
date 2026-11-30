@@ -14,7 +14,7 @@ import { FakeBroadcastChannel } from '../../../test/fake-broadcast-channel';
 import { MessageTooLongError } from '../../shared/send-message';
 import { readViewData } from '../../shared/tool-result';
 import type { McpViewTool, ToolCallState } from '../../shared/use-mcp-view';
-import { VIEWS_CHANNEL } from '../../shared/use-supersession';
+import { channelKey, VIEWS_CHANNEL } from '../../shared/use-supersession';
 import type { IssueSummary } from './issues-schema';
 import { INVALID_CURSOR_CODE, LIST_CHANGED_MESSAGE } from './issues-list';
 import { OUT_OF_STEP_MESSAGE } from './issues-schema';
@@ -1068,10 +1068,16 @@ describe('ShowIssues', () => {
 
   describe('retiring', () => {
     /** Another issues view of the project, opened at `at`, announces itself. */
-    function newerViewOpens(at = 2, project = PROJECT) {
+    async function newerViewOpens(at = 2, project = PROJECT) {
+      // The view joins the channel once it has hashed its key.
+      await waitFor(() =>
+        expect(
+          [...FakeBroadcastChannel.open].some((open) => open.posted.length)
+        ).toBe(true)
+      );
       const channel = new FakeBroadcastChannel(VIEWS_CHANNEL);
       channel.postMessage({
-        key: { view: 'show-issues', project },
+        key: await channelKey({ view: 'show-issues', project }),
         at,
         id: 'newer',
       });
