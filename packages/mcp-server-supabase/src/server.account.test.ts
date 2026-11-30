@@ -325,7 +325,38 @@ describe('tools', () => {
         /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
       ),
       status: 'UNKNOWN',
+      next_steps: [
+        expect.stringContaining('get_publishable_keys'),
+        expect.stringContaining('deploy_edge_function'),
+      ],
     });
+  });
+
+  test('create project omits next steps when their tools are not enabled', async () => {
+    const { callTool } = await setup({ features: ['account'] });
+
+    const freeOrg = await createOrganization({
+      name: 'Free Org',
+      plan: 'free',
+      allowed_release_channels: ['ga'],
+    });
+
+    const { confirmation_id } = await callTool({
+      name: 'confirm_cost',
+      arguments: { type: 'project', recurrence: 'monthly', amount: 0 },
+    });
+
+    const result = await callTool({
+      name: 'create_project',
+      arguments: {
+        name: 'New Project',
+        region: 'us-east-1',
+        organization_id: freeOrg.id,
+        confirm_cost_id: confirmation_id,
+      },
+    });
+
+    expect(result).not.toHaveProperty('next_steps');
   });
 
   test('create project in read-only mode throws an error', async () => {
