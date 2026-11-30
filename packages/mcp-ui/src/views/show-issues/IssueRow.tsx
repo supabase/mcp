@@ -33,7 +33,11 @@ export function IssueRow({
   checkbox,
 }: {
   issue: IssueSummary;
-  checkbox?: { checked: boolean; onToggle: (issue: IssueSummary) => void };
+  checkbox?: {
+    checked: boolean;
+    onToggle: (issue: IssueSummary) => void;
+    disabled?: boolean;
+  };
 }) {
   const id = useId();
   const body = (
@@ -57,6 +61,7 @@ export function IssueRow({
             type="checkbox"
             data-slot="checkbox"
             checked={checkbox.checked}
+            disabled={checkbox.disabled}
             aria-labelledby={`${id}-title`}
             aria-describedby={`${id}-meta`}
             onChange={() => checkbox.onToggle(issue)}

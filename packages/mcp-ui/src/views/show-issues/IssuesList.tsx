@@ -5,10 +5,14 @@ import { IssueRow } from './IssueRow';
 import { type IssueKey, type IssueSummary, issueKey } from './issues-schema';
 import type { ListContent } from './list-model';
 
-/** Selecting rows: whether each is selected, and what a toggle does. */
+/**
+ * Selecting rows: whether each is selected, what a toggle does, and whether
+ * the selection is frozen (while a review is sent).
+ */
 export type RowSelection = {
   isSelected: (key: IssueKey) => boolean;
   onToggle: (issue: IssueSummary) => void;
+  disabled?: boolean;
 };
 
 /**
@@ -130,6 +134,7 @@ function IssueRows({
           selection && {
             checked: selection.isSelected(key),
             onToggle: selection.onToggle,
+            disabled: selection.disabled,
           }
         }
       />

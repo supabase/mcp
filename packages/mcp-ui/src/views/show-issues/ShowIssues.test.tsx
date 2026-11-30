@@ -494,6 +494,35 @@ describe('ShowIssues', () => {
     expect(view.checkbox('Issue 1').checked).toBe(false);
   });
 
+  it('freezes the checkboxes and Clear while the review is sent', async () => {
+    manyIssues();
+    let ack: () => void = () => {};
+    sendMessage.mockReturnValue(
+      new Promise<void>((resolve) => {
+        ack = resolve;
+      })
+    );
+    const view = renderView();
+
+    fireEvent.click(view.checkbox('Issue 1'));
+    click('Review selected (1)');
+    expect(
+      inView()
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .every((box) => box.disabled)
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Clear' }).disabled
+    ).toBe(true);
+    fireEvent.click(view.checkbox('Issue 2'));
+    expect(view.checkbox('Issue 2').checked).toBe(false);
+
+    ack();
+    await settle();
+    expect(view.checkbox('Issue 1').checked).toBe(false);
+    expect(view.checkbox('Issue 2').disabled).toBe(false);
+  });
+
   it('keeps the selection when the send fails', async () => {
     manyIssues();
     sendMessage.mockRejectedValue(

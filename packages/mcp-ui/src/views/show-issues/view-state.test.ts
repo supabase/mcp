@@ -122,11 +122,21 @@ describe('view state', () => {
       ]);
     });
 
-    it('shares nothing when the selection was emptied while sending', () => {
-      const emptied = run(sending, toggle).state;
-      const { state, effects } = run(emptied, { type: 'sent' });
-      expect(active(state).handoff).toEqual({ status: 'handed' });
-      expect(effects).toEqual([]);
+    it('freezes the selection while sending, so the ack clears only what was sent', () => {
+      const other: IssueSummary = { ...issue, id: 'unindexed_foreign_keys' };
+      expect(
+        viewTransition(sending, { type: 'toggled', issue: other })
+      ).toBeNull();
+      expect(viewTransition(sending, toggle)).toBeNull();
+      expect(viewTransition(sending, { type: 'cleared' })).toBeNull();
+
+      const { state } = run(sending, { type: 'sent' });
+      expect(active(state).selection).toBe(emptySelection);
+      // Selecting works again once the send has settled.
+      expect(
+        active(run(state, { type: 'toggled', issue: other }).state).selection
+          .size
+      ).toBe(1);
     });
 
     it('keeps the selection when the send fails', () => {

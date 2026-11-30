@@ -125,6 +125,7 @@ function ActiveIssues({ issues }: { issues: ActiveIssuesView }) {
           selecting && {
             isSelected: (key) => selecting.selection.has(key),
             onToggle: selecting.toggle,
+            disabled: handoff?.status === 'sending',
           }
         }
       />

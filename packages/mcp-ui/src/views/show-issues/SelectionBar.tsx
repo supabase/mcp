@@ -27,12 +27,16 @@ export function SelectionBar({
   loading: boolean;
   onClear: () => void;
 }) {
+  // The selection is frozen while a review is sent.
+  const sending =
+    action.kind === 'message' && action.handoff.status === 'sending';
   const clear = count > 0 && (
     <button
       type="button"
       data-size="sm"
       data-slot="clear"
       className="ghost"
+      disabled={sending}
       onClick={onClear}
     >
       Clear

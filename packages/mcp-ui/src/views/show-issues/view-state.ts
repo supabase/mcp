@@ -82,6 +82,9 @@ export const viewTransition: Transition<ViewState, ViewEvent, ViewEffect> = (
     }
     case 'toggled':
     case 'cleared': {
+      // Frozen while a review is sent: the ack clears the selection, which
+      // must then be exactly what was sent.
+      if (state.handoff.status === 'sending') return null;
       const selection = selectionReducer(state.selection, event);
       if (selection === state.selection) return null;
       return selected({ ...state, selection });
