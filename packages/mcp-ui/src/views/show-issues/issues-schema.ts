@@ -80,6 +80,7 @@ const viewDataSchema = z.object({
   page: z.unknown(),
   paging: optional(pagingSchema),
   opened: optional(z.object({ at: z.number(), project: z.string() })),
+  conversation_scope: optional(z.string().min(1)),
   context: z.unknown(),
 });
 
@@ -108,6 +109,8 @@ export type ParsedViewData = {
   paging?: PagingScope;
   /** Absent: the view doesn't take part in retiring older views. */
   opened?: ShowIssuesViewData['opened'];
+  /** The host's conversation id; absent on hosts that send none. */
+  conversation_scope?: string;
   /** Absent when the server's context can't be read. */
   context?: ParsedPromptContext;
 };
@@ -162,6 +165,7 @@ export function parseViewData(raw: unknown): ViewDataResult {
       page,
       paging: parsed.data.paging,
       opened: parsed.data.opened,
+      conversation_scope: parsed.data.conversation_scope,
       context: context.success ? context.data : undefined,
     },
     dropped,

@@ -313,10 +313,15 @@ export function useIssues(view: McpView<unknown>): IssuesView {
     if (needsMore) send({ type: 'list', event: { type: 'more' } });
   }, [needsMore, send]);
 
-  // A newer issues view of this project retires this one.
+  // A newer issues view of this project, in the same conversation where the
+  // host says which, retires this one.
   const opened = delivered?.result?.data.opened;
   const superseded = useSupersession(
-    { view: VIEW_NAME, project: opened?.project },
+    {
+      view: VIEW_NAME,
+      project: opened?.project,
+      scope: delivered?.result?.data.conversation_scope,
+    },
     opened?.at
   );
   useEffect(() => {

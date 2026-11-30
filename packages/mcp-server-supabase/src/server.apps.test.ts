@@ -539,6 +539,43 @@ describe('issues view tools', () => {
     );
   });
 
+  test('show_issues scopes the view to the conversation in openai/session, out of the text', async () => {
+    mockLints('security', []);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callModernTool(client, {
+      name: 'show_issues',
+      arguments: { project_id: project.id },
+      _meta: { 'openai/session': 'v1/conversation-123' },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected a result');
+
+    expect(viewDataOf(result).conversation_scope).toBe('v1/conversation-123');
+    expect(JSON.stringify(result.content)).not.toContain('conversation-123');
+  });
+
+  test.each([
+    ['no _meta', undefined],
+    ['no openai/session', { 'openai/locale': 'en-US' }],
+    ['an empty openai/session', { 'openai/session': '' }],
+    ['a non-string openai/session', { 'openai/session': 42 }],
+  ])('show_issues sends no conversation scope with %s', async (_, meta) => {
+    mockLints('security', []);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callModernTool(client, {
+      name: 'show_issues',
+      arguments: { project_id: project.id },
+      ...(meta && { _meta: meta }),
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected a result');
+
+    expect(result.isError).toBeFalsy();
+    expect(viewDataOf(result)).not.toHaveProperty('conversation_scope');
+  });
+
   test('pages from show_issues to the end with app_paginate_issues', async () => {
     const names = Array.from(
       { length: 45 },

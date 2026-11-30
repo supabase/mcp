@@ -1068,7 +1068,7 @@ describe('ShowIssues', () => {
 
   describe('retiring', () => {
     /** Another issues view of the project, opened at `at`, announces itself. */
-    async function newerViewOpens(at = 2, project = PROJECT) {
+    async function newerViewOpens(at = 2, project = PROJECT, scope?: string) {
       // The view joins the channel once it has hashed its key.
       await waitFor(() =>
         expect(
@@ -1077,7 +1077,7 @@ describe('ShowIssues', () => {
       );
       const channel = new FakeBroadcastChannel(VIEWS_CHANNEL);
       channel.postMessage({
-        key: await channelKey({ view: 'show-issues', project }),
+        key: await channelKey({ view: 'show-issues', project, scope }),
         at,
         id: 'newer',
       });
@@ -1125,6 +1125,26 @@ describe('ShowIssues', () => {
         isError: true,
       });
       expect(callTool).not.toHaveBeenCalled();
+    });
+
+    it('retires only for a newer view in the conversation the server named', async () => {
+      host.toolCall = {
+        status: 'ready',
+        data: {
+          page: page({ rows: issues(1, 2), total: 2 }),
+          paging: { type: 'all', project_id: PROJECT },
+          opened: { at: 1, project: PROJECT },
+          conversation_scope: 'conv-1',
+        },
+      };
+      renderView();
+
+      await newerViewOpens(2, PROJECT, 'conv-2');
+      await newerViewOpens(3);
+      expect(inView().queryByText(RETIRED_NOTICE)).toBeNull();
+
+      await newerViewOpens(4, PROJECT, 'conv-1');
+      expect(inView().getByText(RETIRED_NOTICE)).not.toBeNull();
     });
 
     it('stays active for an older view or another project', async () => {

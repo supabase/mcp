@@ -1,4 +1,7 @@
-import type { CallToolResult } from '@modelcontextprotocol/server';
+import type {
+  CallToolResult,
+  ServerContext,
+} from '@modelcontextprotocol/server';
 import { ToolCallerError } from '@supabase/mcp-utils';
 import { z } from 'zod/v4';
 import { VIEW_DATA_META_KEY } from '../apps/index.js';
@@ -449,7 +452,7 @@ export function getDebuggingTools({
         ? showIssuesInputSchema
         : legacyShowIssuesInputSchema,
       inject: { project_id },
-      execute: async ({ project_id, type }): Promise<CallToolResult> => {
+      execute: async ({ project_id, type }, ctx): Promise<CallToolResult> => {
         // Read only the advisors for `type`.
         const result = await readIssues(debugging, project_id, type);
         const now = new Date();
@@ -457,10 +460,12 @@ export function getDebuggingTools({
           type,
           limit: ISSUES_PAGE_DEFAULT_LIMIT,
         });
+        const conversationScope = conversationScopeOf(ctx);
         const viewData: ShowIssuesViewData = {
           page,
           paging: { type, project_id: projectId ? null : project_id },
           opened: { at: now.getTime(), project: project_id },
+          ...(conversationScope && { conversation_scope: conversationScope }),
           context: {
             project: { id: project_id },
             connection: { readOnly, scopedProjectId: projectId ?? null },
@@ -535,6 +540,16 @@ export function getDebuggingTools({
       },
     }),
   };
+}
+
+/**
+ * The host's id for the conversation of this tool call, from the request's
+ * `_meta`: ChatGPT sends `openai/session`. Read from the request alone and
+ * stored nowhere.
+ */
+function conversationScopeOf(ctx: ServerContext) {
+  const session = ctx.mcpReq._meta?.['openai/session'];
+  return typeof session === 'string' && session ? session : undefined;
 }
 
 /** "health", "security and health", "security, performance and health". */

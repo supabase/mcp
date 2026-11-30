@@ -161,6 +161,19 @@ describe('parseViewData', () => {
     expect(data.context).toBeUndefined();
   });
 
+  it('reads a conversation scope, and drops an empty or mistyped one', () => {
+    expect(
+      parseViewData({ ...viewData, conversation_scope: 'v1/abc' }).data
+        .conversation_scope
+    ).toBe('v1/abc');
+    for (const conversation_scope of ['', 42]) {
+      expect(
+        parseViewData({ ...viewData, conversation_scope }).data
+          .conversation_scope
+      ).toBeUndefined();
+    }
+  });
+
   it('reads the paging of a project-scoped server', () => {
     const { data } = parseViewData({
       ...viewData,

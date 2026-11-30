@@ -96,6 +96,21 @@ describe('channelKey', () => {
     });
   });
 
+  it('hashes the ref with the scope, unambiguously, and the same scope alike', async () => {
+    const one = await channelKey({ ...ISSUES, scope: 'conv-1' });
+    const two = await channelKey({ ...ISSUES, scope: 'conv-2' });
+    expect(one?.project).toMatch(/^[0-9a-f]{64}$/);
+    expect(one?.project).not.toBe(ABC_SHA256);
+    expect(one?.project).not.toBe(two?.project);
+    expect(await channelKey({ ...ISSUES, scope: 'conv-1' })).toEqual(one);
+    // A ref and scope can't be shifted to give the same key.
+    expect(
+      await channelKey({ view: 'show-issues', project: 'ab', scope: 'cconv-1' })
+    ).not.toEqual(
+      await channelKey({ view: 'show-issues', project: 'abc', scope: 'conv-1' })
+    );
+  });
+
   it('has nothing to hash without a project', async () => {
     await expect(channelKey({ view: 'v' })).resolves.toEqual({ view: 'v' });
   });
@@ -290,6 +305,40 @@ describe('useSupersession', () => {
       expect(channel.posted.length).toBeGreaterThan(0);
       expect(JSON.stringify(channel.posted)).not.toContain(ref);
     }
+  });
+
+  describe('with a conversation scope', () => {
+    const inConversation = (scope?: string): ViewKey => ({ ...ISSUES, scope });
+
+    it('retires an older view of the project in the same conversation', async () => {
+      const older = mount(1, inConversation('conv-1'));
+      await settle();
+      mount(2, inConversation('conv-1'));
+      await settle();
+      expect(older.result.current).toBe(true);
+    });
+
+    it('ignores a view of the project in another conversation, or with none', async () => {
+      const older = mount(1, inConversation('conv-1'));
+      await settle();
+      mount(2, inConversation('conv-2'));
+      mount(3, inConversation());
+      await settle();
+      expect(older.result.current).toBe(false);
+    });
+
+    it('never puts the raw scope on the channel', async () => {
+      const scope = 'v1/conversation-123';
+      mount(1, inConversation(scope));
+      await settle();
+      const [channel] = FakeBroadcastChannel.open;
+      expect(channel?.posted.length).toBe(1);
+      expect(channel?.name).not.toContain(scope);
+      const posted = JSON.stringify(channel?.posted);
+      expect(posted).not.toContain(scope);
+      expect(posted).not.toContain('conversation-123');
+      expect(posted).not.toContain('"abc"');
+    });
   });
 
   it('opens no channel before its key is hashed, nor after an unmount while hashing', async () => {

@@ -8,19 +8,25 @@ import { z } from 'zod';
 export const VIEWS_CHANNEL = 'supabase-mcp-views';
 
 /**
- * What a view shows: its name, plus the project ref when it has one. Only
- * views with the same key retire each other.
+ * What a view shows: its name, plus the project ref when it has one, and the
+ * conversation it is in when the host says (`scope`). Only views with the
+ * same key retire each other.
  */
-export type ViewKey = { view: string; project?: string };
+export type ViewKey = { view: string; project?: string; scope?: string };
+
+/**
+ * A `ViewKey` as it goes on the channel (see `channelKey`): the view's name,
+ * and in `project` a hash of the project ref and scope, if either is set.
+ */
+export type StampKey = { view: string; project?: string };
 
 /** What a view posts on the channel. */
 export type ViewStamp = {
   /**
-   * The view's key as `channelKey` makes it: the project ref, if any, is
-   * hashed, so other scripts on the channel can't read which projects are
-   * open.
+   * The view's key as `channelKey` makes it, hashed so other scripts on the
+   * channel can't read which projects or conversations are open.
    */
-  key: ViewKey;
+  key: StampKey;
   /** When the server opened the view, by the server's clock. */
   at: number;
   /** Made at random once per view, to break ties on `at`. */
@@ -69,21 +75,27 @@ export function readStamp(data: unknown): ViewStamp | undefined {
 
 /**
  * `key` as it goes on the channel: the project ref replaced by its SHA-256,
- * hex-encoded. Undefined where the browser has no `crypto.subtle` or the
- * digest fails: the raw ref must never go on the channel, so the view then
- * takes no part.
+ * hex-encoded. With a scope, the hash is of `[ref, scope]` as JSON instead,
+ * so the same project in two conversations gets two keys. Undefined where the
+ * browser has no `crypto.subtle` or the digest fails: the raw ref and scope
+ * must never go on the channel, so the view then takes no part.
  */
-export async function channelKey(key: ViewKey): Promise<ViewKey | undefined> {
-  if (key.project === undefined) return { view: key.view };
+export async function channelKey(key: ViewKey): Promise<StampKey | undefined> {
+  const { view, project, scope } = key;
+  const hashed =
+    scope === undefined ? project : JSON.stringify([project ?? null, scope]);
+  if (hashed === undefined) return { view };
   try {
     const digest = await crypto.subtle.digest(
       'SHA-256',
-      new TextEncoder().encode(key.project)
+      new TextEncoder().encode(hashed)
     );
-    const project = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, '0')
-    ).join('');
-    return { view: key.view, project };
+    return {
+      view,
+      project: Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, '0')
+      ).join(''),
+    };
   } catch {
     return undefined;
   }
@@ -118,16 +130,18 @@ function ignoreThrow(fn: () => void) {
  * reopened) still learns it is old. A view that hears a newer stamp with its
  * key retires, for good.
  *
- * The project ref is hashed first (see `channelKey`), and the channel opens
- * only once the hash is ready. Without a stamp, where the browser has no
- * `BroadcastChannel` or `crypto.subtle`, or will not let the view use them,
- * the view takes no part and never retires. A channel that opens but then
- * fails to post still listens, and still answers if it can.
+ * The project ref and scope are hashed first (see `channelKey`), so only
+ * views in the same conversation, where the host gives one, retire each
+ * other. The channel opens only once the hash is ready. Without a stamp,
+ * where the browser has no `BroadcastChannel` or `crypto.subtle`, or will not
+ * let the view use them, the view takes no part and never retires. A channel
+ * that opens but then fails to post still listens, and still answers if it
+ * can.
  */
 export function useSupersession(key: ViewKey, at: number | undefined) {
   const [id] = useState(newViewId);
   const [retired, setRetired] = useState(false);
-  const { view, project } = key;
+  const { view, project, scope } = key;
 
   useEffect(() => {
     if (at === undefined || typeof BroadcastChannel === 'undefined') return;
@@ -135,7 +149,7 @@ export function useSupersession(key: ViewKey, at: number | undefined) {
     let stopped = false;
     let channel: BroadcastChannel | undefined;
 
-    function join(key: ViewKey, at: number) {
+    function join(key: StampKey, at: number) {
       const mine: ViewStamp = { key, at, id };
       let opened: BroadcastChannel;
       try {
@@ -160,17 +174,15 @@ export function useSupersession(key: ViewKey, at: number | undefined) {
       ignoreThrow(() => opened.postMessage(mine));
     }
 
-    void channelKey(project === undefined ? { view } : { view, project }).then(
-      (key) => {
-        if (key && !stopped) join(key, at);
-      }
-    );
+    void channelKey({ view, project, scope }).then((key) => {
+      if (key && !stopped) join(key, at);
+    });
     return () => {
       stopped = true;
       const open = channel;
       if (open) ignoreThrow(() => open.close());
     };
-  }, [view, project, at, id]);
+  }, [view, project, scope, at, id]);
 
   return retired;
 }

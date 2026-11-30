@@ -46,6 +46,12 @@ export type ShowIssuesViewData = {
   paging: PagingScope;
   /** When and for which project the view was opened. */
   opened: { at: number; project: string };
+  /**
+   * The host's id for the conversation the view opened in (ChatGPT's
+   * `openai/session`), when the host sends one. Views only retire older
+   * views in the same conversation. Absent on other hosts.
+   */
+  conversation_scope?: string;
   context: PromptContext;
 };
 
