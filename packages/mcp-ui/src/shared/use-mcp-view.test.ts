@@ -283,4 +283,15 @@ describe('useMcpView', () => {
     );
     expect(sdk.app.updateModelContext).toHaveBeenCalledWith(params);
   });
+
+  it('reads viewInstanceId from tool result _meta when present', () => {
+    const { result } = view();
+    expect(result.current.viewInstanceId).toBeUndefined();
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
+    });
+    expect(result.current.viewInstanceId).toBe('inst-123');
+  });
 });

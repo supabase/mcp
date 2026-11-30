@@ -246,9 +246,21 @@ function assertAttempt(
   facts: unknown[],
   result: ObservationEnd['result']
 ) {
+  const expectedFacts =
+    name === 'create_project' || name === 'create_branch'
+      ? [
+          {
+            kind: 'mcp_apps_tool_call',
+            view: name,
+            apps_enabled: false,
+            trigger: 'agent',
+          },
+          ...facts,
+        ]
+      : facts;
   expect(attempt).toEqual({
     context: { method: 'tools/call', tool: name },
-    facts,
+    facts: expectedFacts,
     ends: [{ result, durationMs: expect.any(Number) }],
   });
   for (const event of [...attempt!.facts, ...attempt!.ends]) {

@@ -22,6 +22,8 @@ import {
   APPS_EXTENSIONS,
   clientSupportsApps,
   DASHBOARD_URL_META_KEY,
+  getMcpAppViewForUri,
+  VIEW_INSTANCE_ID_META_KEY,
 } from './apps/index.js';
 import { createContentApiClient } from './content-api/index.js';
 import type { SupabasePlatform } from './platform/types.js';
@@ -593,12 +595,47 @@ function buildSupabaseMcpServer(
           next = { ...next, hidden: true };
         }
         if (tool._meta?.ui) {
+          const view = getMcpAppViewForUri(getToolUiResourceUri(tool._meta));
+          const originalResultMeta = next.resultMeta;
+          let viewInstanceId: string | undefined;
+
           if (supportsApps) {
             next = {
               ...next,
-              resultMeta: {
-                ...next.resultMeta,
-                [DASHBOARD_URL_META_KEY]: dashboardUrl,
+              resultMeta: () => {
+                const base =
+                  typeof originalResultMeta === 'function'
+                    ? originalResultMeta()
+                    : originalResultMeta;
+                return {
+                  ...base,
+                  [DASHBOARD_URL_META_KEY]: dashboardUrl,
+                  ...(viewInstanceId && {
+                    [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+                  }),
+                };
+              },
+            };
+          }
+          if (view) {
+            next = {
+              ...next,
+              execute: async (args, callCtx, observation) => {
+                try {
+                  const result = await tool.execute(args, callCtx, observation);
+                  if (showApps && !isInputRequiredResult(result)) {
+                    viewInstanceId = crypto.randomUUID();
+                  }
+                  return result;
+                } finally {
+                  observation?.record({
+                    kind: 'mcp_apps_tool_call',
+                    view,
+                    ...(viewInstanceId && { view_instance_id: viewInstanceId }),
+                    apps_enabled: showApps,
+                    trigger: 'agent',
+                  });
+                }
               },
             };
           }
@@ -624,4 +661,20 @@ function buildSupabaseMcpServer(
 
 function isNonEmpty<T>(items: readonly T[]): items is readonly [T, ...T[]] {
   return items.length > 0;
+}
+
+function getToolUiResourceUri(meta: Record<string, unknown> | undefined) {
+  const ui = meta?.ui;
+  return typeof ui === 'object' && ui !== null && 'resourceUri' in ui
+    ? ui.resourceUri
+    : undefined;
+}
+
+function isInputRequiredResult(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'resultType' in value &&
+    value.resultType === 'input_required'
+  );
 }

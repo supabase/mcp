@@ -78,7 +78,9 @@ export type Tool<
    */
   _meta?: Record<string, unknown>;
   /** MCP `_meta` merged onto `tools/call` results for this tool. */
-  resultMeta?: Record<string, unknown>;
+  resultMeta?:
+    | Record<string, unknown>
+    | (() => Record<string, unknown> | undefined);
   /**
    * Executes the tool. `ctx` is the SDK's per-request `ServerContext`
    * (elicitation, multi-round-trip `requestState`, HTTP info, etc.) — most
@@ -686,14 +688,19 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
           return result;
         }
 
+        const resultMeta =
+          typeof tool.resultMeta === 'function'
+            ? tool.resultMeta()
+            : tool.resultMeta;
+
         // A direct CallToolResult is already shaped for the wire; pass it
         // through instead of JSON-wrapping it.
         if (isCallToolResult(result)) {
           outcome = result.isError
             ? 'tool_error'
             : (scope?.outcome() ?? 'completed');
-          return tool.resultMeta
-            ? { ...result, _meta: { ...tool.resultMeta, ...result._meta } }
+          return resultMeta
+            ? { ...result, _meta: { ...resultMeta, ...result._meta } }
             : result;
         }
 
@@ -703,9 +710,7 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
             : [];
 
         outcome = scope?.outcome() ?? 'completed';
-        return tool.resultMeta
-          ? { content, _meta: tool.resultMeta }
-          : { content };
+        return resultMeta ? { content, _meta: resultMeta } : { content };
       } catch (error) {
         const result = {
           isError: true,

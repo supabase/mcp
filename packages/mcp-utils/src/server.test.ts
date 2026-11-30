@@ -413,6 +413,41 @@ describe('tools', () => {
     });
   });
 
+  test('dynamic resultMeta runs per call after execute and skips errors', async () => {
+    let seq = 0;
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {
+        counter: tool({
+          description: 'Returns dynamic resultMeta',
+          parameters: z.object({ fail: z.boolean().optional() }),
+          outputSchema: z.object({ n: z.number() }),
+          resultMeta: () => ({ 'example.com/seq': seq }),
+          execute: async ({ fail }) => {
+            if (fail) throw new ToolCallerError('boom');
+            seq += 1;
+            return { n: seq };
+          },
+        }),
+      },
+    });
+
+    const { client } = await setup({ server });
+
+    const first = await client.callTool({ name: 'counter', arguments: {} });
+    const second = await client.callTool({ name: 'counter', arguments: {} });
+    const failed = await client.callTool({
+      name: 'counter',
+      arguments: { fail: true },
+    });
+
+    expect(first._meta).toEqual({ 'example.com/seq': 1 });
+    expect(second._meta).toEqual({ 'example.com/seq': 2 });
+    expect(failed.isError).toBe(true);
+    expect(failed._meta).toBeUndefined();
+  });
+
   test("error results carry a caller error's code and no other error's", async () => {
     const server = createMcpServer({
       name: 'test-server',
