@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -827,6 +828,9 @@ describe('ShowIssues', () => {
       expect(
         screen.getByRole('button', { name: 'Review selected (1)' })
       ).not.toBeNull();
+      await waitFor(() =>
+        expect(screen.getByRole('alert').textContent).toBe('Forbidden')
+      );
 
       callTool.mockResolvedValueOnce(
         page({ rows: issues(1, 20), total: 23, next_cursor: 'c1' })
@@ -834,6 +838,8 @@ describe('ShowIssues', () => {
       click('Refresh');
       await settle();
       expect(view.checkbox('Issue 1').checked).toBe(true);
+      // The failure no longer holds, so its alert goes.
+      expect(screen.getByRole('alert').textContent).toBe('');
     });
 
     it('shows a failed next page on that page, with Previous still working, and Refresh starts over', async () => {
