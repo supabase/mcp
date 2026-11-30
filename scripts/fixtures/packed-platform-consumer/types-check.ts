@@ -176,6 +176,24 @@ const sqlFacts = [
     errored: 1,
     budget_exhausted: true,
   },
+  {
+    kind: 'mcp_apps_tool_call',
+    view: 'issues',
+    view_instance_id: '00000000-0000-4000-8000-000000000000',
+    apps_enabled: true,
+    trigger: 'agent',
+  },
+  {
+    kind: 'mcp_apps_issues',
+    total_count: 3,
+    error_count: 1,
+    warning_count: 1,
+    info_count: 1,
+    security_count: 1,
+    performance_count: 1,
+    health_count: 1,
+    unavailable_checks: ['health'],
+  },
 ] satisfies Supabase.ObservationFact[];
 void sqlFacts;
 const supabaseObserver: Supabase.RequestObserver = (context) => {
@@ -208,6 +226,21 @@ const supabaseObserver: Supabase.RequestObserver = (context) => {
           const reason: 'too_many_cells' = fact.reason;
           void reason;
         }
+        return;
+      }
+      if (fact.kind === 'mcp_apps_tool_call') {
+        const appCall: Readonly<{
+          view: Supabase.McpAppView;
+          view_instance_id?: string;
+          apps_enabled: boolean;
+          trigger?: Supabase.McpAppTrigger;
+        }> = fact;
+        void appCall;
+        return;
+      }
+      if (fact.kind === 'mcp_apps_issues') {
+        const issuesSummary: Supabase.IssuesTelemetrySummary = fact;
+        void issuesSummary;
         return;
       }
       const feature: 'cost' | 'destructive_sql' | 'notebook' = fact.feature;

@@ -37,6 +37,12 @@ const issuance = {
   mode: 'form',
   reason: 'initial',
 };
+const createProjectAppFact = {
+  kind: 'mcp_apps_tool_call',
+  view: 'create_project',
+  apps_enabled: false,
+  trigger: 'agent',
+};
 
 // A host imports the SQL classifier contract from its own subpath, for example
 // in a worker that never loads the server. cjs-check.cjs runs this against the
@@ -189,7 +195,11 @@ export async function runConsumer(createHandler = createSupabaseMcpHandler) {
     assert.ok(first.inputRequests?.confirm_cost);
     assert.equal(typeof first.requestState, 'string');
     assert.equal(creates, 0);
-    assert.deepEqual(scopes[1].facts, [decision, issuance]);
+    assert.deepEqual(scopes[1].facts, [
+      createProjectAppFact,
+      decision,
+      issuance,
+    ]);
     assert.equal(scopes[1].ends[0].result, 'input_required');
     const accepted = await resume(first);
     assert.equal(accepted.isError, undefined);
