@@ -330,6 +330,7 @@ export function useIssues(view: McpView<unknown>, type: IssueType): IssuesView {
       after:
         page.total ??
         (page.next_cursor === null ? page.issues.length : undefined),
+      checks: page.checks,
     };
   };
 

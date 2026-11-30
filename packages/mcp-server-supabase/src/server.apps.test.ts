@@ -486,7 +486,9 @@ describe('issues view tools', () => {
     });
 
     expect(result.isError).toBeFalsy();
-    expect(textOf(result)).toContain('It lists 1 issue.');
+    expect(textOf(result)).toBe(
+      'Opened the issues view for the user. It lists 1 issue. Partial: the health check could not be read, so its issues are not counted. To read the issues yourself, use get_issues.'
+    );
     const { page } = viewDataOf(result);
     expect(page.issues.map(({ id }) => id)).toEqual(['only_check']);
     expect(page.checks).toEqual([
@@ -494,6 +496,28 @@ describe('issues view tools', () => {
       { type: 'performance', status: 'complete' },
       { type: 'health', status: 'unavailable', reason: expect.any(String) },
     ]);
+  });
+
+  test('show_issues is an error, not 0 issues, when no check can be read', async () => {
+    harness.mockServer?.use(
+      http.get(`${API_URL}/v1/projects/:projectId/advisors/:category`, () =>
+        HttpResponse.json({ message: 'Bad Gateway' }, { status: 502 })
+      ),
+      http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
+        HttpResponse.json({ message: 'Bad Gateway' }, { status: 502 })
+      )
+    );
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'show_issues', {
+      project_id: project.id,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(
+      "Could not read the project's issues: the security, performance and health checks are unavailable. This does not mean the project has no issues."
+    );
   });
 
   test('pages from show_issues to the end with app_paginate_issues', async () => {

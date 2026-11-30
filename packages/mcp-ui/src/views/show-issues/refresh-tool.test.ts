@@ -5,6 +5,7 @@ import {
   REFRESH_TOOL_DESCRIPTION,
   REFRESH_TOOL_NAME,
   type Reload,
+  noChecksReadMessage,
   refreshTool,
   reloadSummary,
 } from './refresh-tool';
@@ -35,6 +36,55 @@ describe('reloadSummary', () => {
     [{}, 'Issues reloaded.'],
   ])('%o: %s', (counts, text) => {
     expect(reloadSummary(counts)).toBe(text);
+  });
+
+  it('labels a partial read and names the checks that could not be read', () => {
+    expect(
+      reloadSummary({
+        before: 23,
+        after: 2,
+        checks: [
+          { type: 'security', status: 'complete' },
+          { type: 'performance', status: 'unavailable', reason: 'Down' },
+          { type: 'health', status: 'unavailable', reason: 'Down' },
+        ],
+      })
+    ).toBe(
+      'Issues reloaded: 2 issues, was 23. Partial: the performance and health checks could not be read, so their issues are not counted.'
+    );
+  });
+
+  it('throws rather than count issues when no check could be read', () => {
+    expect(() =>
+      reloadSummary({
+        before: 23,
+        after: 0,
+        checks: [
+          { type: 'security', status: 'unavailable' },
+          { type: 'performance', status: 'unavailable' },
+          { type: 'health', status: 'unsupported' },
+        ],
+      })
+    ).toThrow(
+      new Error(
+        'Issues could not be reloaded: the security and performance checks are unavailable. This does not mean the project has no issues.'
+      )
+    );
+    expect(noChecksReadMessage(['health'])).toContain(
+      'the health check is unavailable.'
+    );
+  });
+
+  it('is not partial when the only missing check is unsupported', () => {
+    expect(
+      reloadSummary({
+        after: 1,
+        checks: [
+          { type: 'security', status: 'complete' },
+          { type: 'health', status: 'unsupported' },
+        ],
+      })
+    ).toBe('Issues reloaded: 1 issue.');
   });
 });
 

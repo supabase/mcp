@@ -14,6 +14,7 @@ import {
   issueTypeSchema,
   issuesResultSchema,
   readIssues,
+  type IssueCategory,
   type IssuesResult,
   type IssueType,
 } from '../issues.js';
@@ -464,12 +465,36 @@ export function getDebuggingTools({
             connection: { readOnly, scopedProjectId: projectId ?? null },
           },
         };
+        const unavailable = page.checks
+          .filter((check) => check.status === 'unavailable')
+          .map((check) => check.type);
+        const one = unavailable.length === 1;
+        // A count of 0 from checks that all failed would read as a clean
+        // project, so that is an error instead.
+        if (
+          unavailable.length > 0 &&
+          !page.checks.some((check) => check.status === 'complete')
+        ) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Could not read the project's issues: the ${joinChecks(unavailable)} ${one ? 'check is' : 'checks are'} unavailable. This does not mean the project has no issues.`,
+              },
+            ],
+          };
+        }
         const count = `${page.total} ${page.total === 1 ? 'issue' : 'issues'}`;
+        const partial =
+          unavailable.length > 0
+            ? ` Partial: the ${joinChecks(unavailable)} ${one ? 'check' : 'checks'} could not be read, so ${one ? 'its' : 'their'} issues are not counted.`
+            : '';
         return {
           content: [
             {
               type: 'text',
-              text: `Opened the issues view for the user. It lists ${count}. To read the issues yourself, use get_issues.`,
+              text: `Opened the issues view for the user. It lists ${count}.${partial} To read the issues yourself, use get_issues.`,
             },
           ],
           _meta: { [VIEW_DATA_META_KEY]: viewData },
@@ -509,6 +534,13 @@ export function getDebuggingTools({
       },
     }),
   };
+}
+
+/** "health", "security and health", "security, performance and health". */
+function joinChecks(types: IssueCategory[]) {
+  return types.length > 1
+    ? `${types.slice(0, -1).join(', ')} and ${types.at(-1)}`
+    : (types[0] ?? '');
 }
 
 /** Decodes a cursor, turning a bad one into an error the caller can act on. */

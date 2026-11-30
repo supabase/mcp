@@ -864,6 +864,65 @@ describe('ShowIssues', () => {
       expect(view.range()).toBe('1–5 of 21');
     });
 
+    it('returns an error, not 0 issues, when no check could be read after a populated load', async () => {
+      manyIssues();
+      callTool.mockResolvedValue(
+        page({
+          rows: [],
+          total: 0,
+          checks: [
+            { type: 'security', status: 'unavailable', reason: 'Bad Gateway' },
+            {
+              type: 'performance',
+              status: 'unavailable',
+              reason: 'Bad Gateway',
+            },
+            { type: 'health', status: 'unavailable', reason: 'Bad Gateway' },
+          ],
+        })
+      );
+      renderView();
+      expect(inView().getAllByRole('checkbox')).toHaveLength(5);
+
+      await expect(callViewTool()).resolves.toEqual({
+        content: [
+          {
+            type: 'text',
+            text: 'Issues could not be reloaded: the security, performance and health checks are unavailable. This does not mean the project has no issues.',
+          },
+        ],
+        isError: true,
+      });
+      expect(
+        inView().getByText('Health checks could not be read: Bad Gateway')
+      ).not.toBeNull();
+    });
+
+    it('labels the counts partial when some checks could not be read', async () => {
+      manyIssues();
+      callTool.mockResolvedValue(
+        page({
+          rows: issues(1, 2),
+          total: 2,
+          checks: [
+            { type: 'security', status: 'complete' },
+            { type: 'performance', status: 'complete' },
+            { type: 'health', status: 'unavailable', reason: 'Bad Gateway' },
+          ],
+        })
+      );
+      renderView();
+
+      await expect(callViewTool()).resolves.toEqual({
+        content: [
+          {
+            type: 'text',
+            text: 'Issues reloaded: 2 issues, was 23. Partial: the health check could not be read, so its issues are not counted.',
+          },
+        ],
+      });
+    });
+
     it('returns the failure, which the list shows too', async () => {
       manyIssues();
       callTool.mockRejectedValue(new Error('Forbidden'));

@@ -4,6 +4,7 @@
  * and this is the opposite, a view tool the model calls.
  */
 import type { McpViewTool } from '../../shared/use-mcp-view';
+import type { IssueCategory, IssueCheck } from './issues-schema';
 import type { IssuesView } from './use-issues';
 
 export const REFRESH_TOOL_NAME = 'refresh_issues_view';
@@ -18,8 +19,15 @@ export const REFRESH_TOOL_DESCRIPTION =
 export const CANNOT_RELOAD_MESSAGE =
   "This issues view can't reload. Call show_issues to open a new one.";
 
-/** How many issues the list had before a reload and after, where known. */
-export type ReloadResult = { before?: number; after?: number };
+/**
+ * How many issues the list had before a reload and after, where known, and
+ * the reloaded page's checks.
+ */
+export type ReloadResult = {
+  before?: number;
+  after?: number;
+  checks?: IssueCheck[];
+};
 
 /** Reloads the list from the first page; rejects with why it failed. */
 export type Reload = () => Promise<ReloadResult>;
@@ -27,8 +35,19 @@ export type Reload = () => Promise<ReloadResult>;
 const issueCount = (count: number) =>
   `${count} ${count === 1 ? 'issue' : 'issues'}`;
 
+/** "health", "security and health", "security, performance and health". */
+function joinChecks(types: IssueCategory[]) {
+  return types.length > 1
+    ? `${types.slice(0, -1).join(', ')} and ${types.at(-1)}`
+    : (types[0] ?? '');
+}
+
+/** Why no issue count is given when none of the checks could be read. */
+export const noChecksReadMessage = (unavailable: IssueCategory[]) =>
+  `Issues could not be reloaded: the ${joinChecks(unavailable)} ${unavailable.length === 1 ? 'check is' : 'checks are'} unavailable. This does not mean the project has no issues.`;
+
 /** "Issues reloaded: 21 issues, was 23.", or as much of it as is known. */
-export function reloadSummary({ before, after }: ReloadResult) {
+function countSummary(before: number | undefined, after: number | undefined) {
   if (after === undefined) {
     return before === undefined
       ? 'Issues reloaded.'
@@ -37,6 +56,23 @@ export function reloadSummary({ before, after }: ReloadResult) {
   return before === undefined
     ? `Issues reloaded: ${issueCount(after)}.`
     : `Issues reloaded: ${issueCount(after)}, was ${before}.`;
+}
+
+/**
+ * The counts, labelled partial when some checks could not be read. Throws
+ * `noChecksReadMessage` when none could: a count of 0 would read as a clean
+ * project.
+ */
+export function reloadSummary({ before, after, checks = [] }: ReloadResult) {
+  const unavailable = checks
+    .filter((check) => check.status === 'unavailable')
+    .map((check) => check.type);
+  if (unavailable.length === 0) return countSummary(before, after);
+  if (!checks.some((check) => check.status === 'complete')) {
+    throw new Error(noChecksReadMessage(unavailable));
+  }
+  const one = unavailable.length === 1;
+  return `${countSummary(before, after)} Partial: the ${joinChecks(unavailable)} ${one ? 'check' : 'checks'} could not be read, so ${one ? 'its' : 'their'} issues are not counted.`;
 }
 
 /**
