@@ -326,38 +326,47 @@ describe('tools', () => {
       ),
       status: 'UNKNOWN',
       next_steps: [
-        expect.stringContaining('get_publishable_keys'),
+        expect.stringMatching(/get_project_url.+get_publishable_keys/),
         expect.stringContaining('deploy_edge_function'),
       ],
     });
   });
 
-  test('create project omits next steps when their tools are not enabled', async () => {
-    const { callTool } = await setup({ features: ['account'] });
+  test.each([
+    { features: ['account'], nextSteps: undefined },
+    {
+      features: ['account', 'functions'],
+      nextSteps: [expect.stringContaining('deploy_edge_function')],
+    },
+  ])(
+    'create project with features $features only lists next steps for enabled tools',
+    async ({ features, nextSteps }) => {
+      const { callTool } = await setup({ features });
 
-    const freeOrg = await createOrganization({
-      name: 'Free Org',
-      plan: 'free',
-      allowed_release_channels: ['ga'],
-    });
+      const freeOrg = await createOrganization({
+        name: 'Free Org',
+        plan: 'free',
+        allowed_release_channels: ['ga'],
+      });
 
-    const { confirmation_id } = await callTool({
-      name: 'confirm_cost',
-      arguments: { type: 'project', recurrence: 'monthly', amount: 0 },
-    });
+      const { confirmation_id } = await callTool({
+        name: 'confirm_cost',
+        arguments: { type: 'project', recurrence: 'monthly', amount: 0 },
+      });
 
-    const result = await callTool({
-      name: 'create_project',
-      arguments: {
-        name: 'New Project',
-        region: 'us-east-1',
-        organization_id: freeOrg.id,
-        confirm_cost_id: confirmation_id,
-      },
-    });
+      const result = await callTool({
+        name: 'create_project',
+        arguments: {
+          name: 'New Project',
+          region: 'us-east-1',
+          organization_id: freeOrg.id,
+          confirm_cost_id: confirmation_id,
+        },
+      });
 
-    expect(result).not.toHaveProperty('next_steps');
-  });
+      expect(result.next_steps).toEqual(nextSteps);
+    }
+  );
 
   test('create project in read-only mode throws an error', async () => {
     const { errors, onToolCall } = captureToolErrors();
