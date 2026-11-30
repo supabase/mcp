@@ -16,7 +16,11 @@ import {
   type Server,
 } from '@modelcontextprotocol/server';
 import { resource, type Resource } from '@supabase/mcp-utils';
-import { isTextMimeType, toSkillResourceEntries } from './manifest.js';
+import {
+  isTextMimeType,
+  type SkillsManifest,
+  toSkillResourceEntries,
+} from './manifest.js';
 import type { SkillsProvider } from './provider.js';
 
 /** The cache fields `skills/list` and `skills/get` carry on 2026-07-28. */
@@ -32,14 +36,14 @@ type EraResult<T extends SkillsCacheFields> = Omit<T, keyof SkillsCacheFields> &
 /** The first revision of the modern era, whose cacheable results carry `ttlMs` / `cacheScope`. */
 const FIRST_MODERN_PROTOCOL_VERSION = '2026-07-28';
 
-/** Published Supabase skills do not vary by caller, so `cacheScope` is `public`. */
 function cacheFieldsFor(
   server: Server,
-  ttlMs: number
+  responseTtlMs: number,
+  cacheScope: SkillsProvider['cacheScope']
 ): Partial<SkillsCacheFields> {
   const version = server.getNegotiatedProtocolVersion();
   return version !== undefined && version >= FIRST_MODERN_PROTOCOL_VERSION
-    ? { ttlMs, cacheScope: 'public' }
+    ? { ttlMs: responseTtlMs, cacheScope }
     : {};
 }
 
@@ -96,7 +100,7 @@ export function installSupabaseSkills(
       const manifest = await provider.getManifest();
       return {
         skills: manifest.skills.map(toWireSkill),
-        ...cacheFieldsFor(server, provider.ttlMs),
+        ...cacheFieldsFor(server, provider.responseTtlMs, provider.cacheScope),
       };
     }
   );
@@ -115,52 +119,50 @@ export function installSupabaseSkills(
       }
       return {
         skill: toWireSkill(skill),
-        ...cacheFieldsFor(server, provider.ttlMs),
+        ...cacheFieldsFor(server, provider.responseTtlMs, provider.cacheScope),
       };
     }
   );
 }
 
 /**
- * Builds the `@supabase/mcp-utils` dynamic `resources` list: one entry per
- * file across every skill `provider` currently has cached, serving the bytes
- * `resources/read` needs for each `skill://` URI a skill's manifest points
- * at. Called fresh on every `resources/list` / `resources/read`, so it
- * reflects whatever `provider.getManifest()` currently has cached.
+ * Converts a resolved skills manifest into `@supabase/mcp-utils` resource
+ * entries so `resources/read` can serve each `skill://` file.
  */
+function toSkillResources(manifest: SkillsManifest): Resource[] {
+  return manifest.skills.flatMap((skill) =>
+    skill.files.map((file) =>
+      resource(file.uri, {
+        name: file.path,
+        mimeType: file.mimeType,
+        async read(uri: string) {
+          if (isTextMimeType(file.mimeType)) {
+            try {
+              return {
+                uri,
+                mimeType: file.mimeType,
+                text: new TextDecoder('utf-8', {
+                  ignoreBOM: true,
+                  fatal: true,
+                }).decode(file.bytes),
+              };
+            } catch {
+              // Fall back to base64 blob for invalid UTF-8 under a text MIME type.
+            }
+          }
+          return {
+            uri,
+            mimeType: file.mimeType,
+            blob: Buffer.from(file.bytes).toString('base64'),
+          };
+        },
+      })
+    )
+  );
+}
+
 export function getSkillsResources(
   provider: SkillsProvider
 ): () => Promise<Resource[]> {
-  return async () => {
-    const manifest = await provider.getManifest();
-    return manifest.skills.flatMap((skill) =>
-      skill.files.map((file) =>
-        resource(file.uri, {
-          name: file.path,
-          mimeType: file.mimeType,
-          async read(uri: string) {
-            if (isTextMimeType(file.mimeType)) {
-              try {
-                return {
-                  uri,
-                  mimeType: file.mimeType,
-                  text: new TextDecoder('utf-8', {
-                    ignoreBOM: true,
-                    fatal: true,
-                  }).decode(file.bytes),
-                };
-              } catch {
-                // Fall back to base64 blob for invalid UTF-8 under a text MIME type.
-              }
-            }
-            return {
-              uri,
-              mimeType: file.mimeType,
-              blob: Buffer.from(file.bytes).toString('base64'),
-            };
-          },
-        })
-      )
-    );
-  };
+  return async () => toSkillResources(await provider.getManifest());
 }

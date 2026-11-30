@@ -8,16 +8,32 @@ import {
   SKILL_LIMITS,
   SkillFrontmatterSchema,
 } from '@modelcontextprotocol/core/ext/skills';
+import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import { extract as extractTar } from 'tar-stream';
 import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
 import { z } from 'zod/v4';
 import {
   AGENT_SKILLS_INDEX_URL,
+  DEFAULT_SKILLS_FETCH_TIMEOUT_MS,
   SKILL_MANIFEST_FILENAME,
   SKILL_URI_SCHEME,
 } from './constants.js';
 
 const SHA256_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
+const SAFE_LOG_SKILL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const MAX_SKILLS_FETCH_TIMEOUT_MS = 2_147_483_647;
+
+export function assertValidFetchTimeoutMs(timeoutMs: number): void {
+  if (
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 0 ||
+    timeoutMs > MAX_SKILLS_FETCH_TIMEOUT_MS
+  ) {
+    throw new RangeError(
+      `fetchTimeoutMs must be an integer between 0 and ${MAX_SKILLS_FETCH_TIMEOUT_MS}, got ${timeoutMs}`
+    );
+  }
+}
 
 const skillIndexEntrySchema = z.object({
   name: z.string(),
@@ -68,6 +84,8 @@ export type FetchSkillsManifestOptions = {
   /** Injectable for tests; defaults to the global `fetch`. */
   fetchImpl?: typeof fetch;
   userAgent?: string;
+  /** Per-request timeout in milliseconds; `0` disables the timeout. Defaults to {@linkcode DEFAULT_SKILLS_FETCH_TIMEOUT_MS}. */
+  fetchTimeoutMs?: number;
 };
 
 /** Builds a `skill://` resource entry list from a skill's unpacked files. */
@@ -197,49 +215,97 @@ export function parseSkillFrontmatter(markdown: string): SkillFrontmatter {
   }
   const doc = parseDocument(rest.slice(0, close.index));
   if (doc.errors.length > 0) {
-    throw doc.errors[0];
+    throw new Error('SKILL.md frontmatter is not valid YAML');
   }
   assertSafeYamlNode(doc.contents);
   const parsed: unknown = doc.toJS({ maxAliasCount: 0 });
   assertJsonCompatible(parsed);
-  return SkillFrontmatterSchema.parse(parsed);
+  const result = SkillFrontmatterSchema.safeParse(parsed);
+  if (!result.success) {
+    throw new Error('SKILL.md frontmatter failed schema validation');
+  }
+  return result.data;
+}
+
+function createFetchInit(
+  userAgent?: string,
+  fetchTimeoutMs?: number
+): RequestInit {
+  return {
+    headers: userAgent ? { 'User-Agent': userAgent } : undefined,
+    signal:
+      fetchTimeoutMs && fetchTimeoutMs > 0
+        ? AbortSignal.timeout(fetchTimeoutMs)
+        : undefined,
+  };
+}
+
+function rethrowFetchError(error: unknown, label: string): never {
+  if (
+    (error instanceof DOMException && error.name === 'TimeoutError') ||
+    (error instanceof Error && error.name === 'TimeoutError')
+  ) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InternalError,
+      `${label} timed out`
+    );
+  }
+  throw new Error(`${label} failed`);
 }
 
 async function fetchJson(
   url: string,
   fetchImpl: typeof fetch,
-  userAgent?: string
+  userAgent?: string,
+  fetchTimeoutMs?: number
 ): Promise<unknown> {
-  const response = await fetchImpl(url, {
-    headers: userAgent ? { 'User-Agent': userAgent } : undefined,
-  });
-  if (!response.ok) {
-    throw new Error(
-      `failed to fetch ${url}: ${response.status} ${response.statusText}`
-    );
+  let response: Response;
+  try {
+    response = await fetchImpl(url, createFetchInit(userAgent, fetchTimeoutMs));
+  } catch (error) {
+    rethrowFetchError(error, 'skills index fetch');
   }
-  return response.json();
+  if (!response.ok) {
+    throw new Error(`failed to fetch skills index: HTTP ${response.status}`);
+  }
+  try {
+    return await response.json();
+  } catch (error) {
+    rethrowFetchError(error, 'skills index fetch');
+  }
 }
 
 async function downloadTarball(
   entry: SkillIndexEntry,
   fetchImpl: typeof fetch,
-  userAgent?: string
+  userAgent?: string,
+  fetchTimeoutMs?: number
 ): Promise<Buffer> {
-  const response = await fetchImpl(entry.url, {
-    headers: userAgent ? { 'User-Agent': userAgent } : undefined,
-  });
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      entry.url,
+      createFetchInit(userAgent, fetchTimeoutMs)
+    );
+  } catch (error) {
+    rethrowFetchError(error, 'skill archive download');
+  }
   if (!response.ok) {
     throw new Error(
-      `failed to download skill archive "${entry.name}": ${response.status} ${response.statusText}`
+      `failed to download skill archive: HTTP ${response.status}`
     );
   }
 
-  const buffer = Buffer.from(await response.arrayBuffer());
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(await response.arrayBuffer());
+  } catch (error) {
+    rethrowFetchError(error, 'skill archive download');
+  }
   const actualDigest = sha256(buffer);
   if (actualDigest !== entry.digest) {
     throw new Error(
-      `digest mismatch for skill archive "${entry.name}": expected ${entry.digest}, got ${actualDigest}`
+      `digest mismatch for skill archive: expected ${entry.digest}, got ${actualDigest}`
     );
   }
 
@@ -310,15 +376,18 @@ function buildSkill(
   // whole tarball in memory, not a spec-mandated rejection; the SDK's own
   // skill catalog drops skills over these limits the same way. A future
   // revision could stream/paginate large skills instead of skipping them.
+  const logName = SAFE_LOG_SKILL_NAME.test(entry.name)
+    ? entry.name
+    : '<invalid>';
   if (files.length > SKILL_LIMITS.files) {
     console.error(
-      `[skills] skipping skill "${entry.name}": ${files.length} files exceeds the ${SKILL_LIMITS.files}-file practical limit this server enforces (SEP-2640 permits larger skills; hosts are not required to reject them)`
+      `[skills] skipping skill "${logName}": ${files.length} files exceeds the ${SKILL_LIMITS.files}-file practical limit this server enforces (SEP-2640 permits larger skills; hosts are not required to reject them)`
     );
     return undefined;
   }
   if (totalBytes > SKILL_LIMITS.bytes) {
     console.error(
-      `[skills] skipping skill "${entry.name}": ${totalBytes} bytes exceeds the ${SKILL_LIMITS.bytes}-byte practical limit this server enforces (SEP-2640 permits larger skills; hosts are not required to reject them)`
+      `[skills] skipping skill "${logName}": ${totalBytes} bytes exceeds the ${SKILL_LIMITS.bytes}-byte practical limit this server enforces (SEP-2640 permits larger skills; hosts are not required to reject them)`
     );
     return undefined;
   }
@@ -327,7 +396,7 @@ function buildSkill(
   const manifestFile = files.find((file) => file.uri === manifestUri);
   if (!manifestFile) {
     throw new Error(
-      `skill "${entry.name}" archive does not contain a ${SKILL_MANIFEST_FILENAME} file`
+      `skill archive does not contain a ${SKILL_MANIFEST_FILENAME} file`
     );
   }
 
@@ -337,7 +406,7 @@ function buildSkill(
   const frontmatter = parseSkillFrontmatter(markdown);
   if (frontmatter.name !== entry.name) {
     throw new Error(
-      `skill index name "${entry.name}" does not match SKILL.md frontmatter name "${frontmatter.name}"`
+      'skill index name does not match SKILL.md frontmatter name'
     );
   }
 
@@ -363,14 +432,24 @@ export async function fetchSkillsManifest(
     fetchImpl = fetch,
     userAgent,
   } = options;
+  const fetchTimeoutMs =
+    options.fetchTimeoutMs === undefined
+      ? DEFAULT_SKILLS_FETCH_TIMEOUT_MS
+      : options.fetchTimeoutMs;
+  assertValidFetchTimeoutMs(fetchTimeoutMs);
 
   const index = skillsIndexSchema.parse(
-    await fetchJson(indexUrl, fetchImpl, userAgent)
+    await fetchJson(indexUrl, fetchImpl, userAgent, fetchTimeoutMs)
   );
 
   const built = await Promise.all(
     index.skills.map(async (entry) => {
-      const tarball = await downloadTarball(entry, fetchImpl, userAgent);
+      const tarball = await downloadTarball(
+        entry,
+        fetchImpl,
+        userAgent,
+        fetchTimeoutMs
+      );
       const unpacked = await unpackTarball(tarball);
       return buildSkill(entry, unpacked);
     })

@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { SKILL_LIMITS } from '@modelcontextprotocol/core/ext/skills';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_SKILLS_INDEX_URL } from './constants.js';
-import { fetchSkillsManifest, parseSkillFrontmatter } from './manifest.js';
+import {
+  fetchSkillsManifest,
+  MAX_SKILLS_FETCH_TIMEOUT_MS,
+  parseSkillFrontmatter,
+} from './manifest.js';
 import { buildTarball, createFakeFetch, sha256 } from './test-helpers.js';
 
 const INDEX_URL = AGENT_SKILLS_INDEX_URL;
@@ -148,7 +152,7 @@ describe('fetchSkillsManifest', () => {
     });
 
     await expect(fetchSkillsManifest({ fetchImpl })).rejects.toThrow(
-      /alpha.*beta/
+      /does not match SKILL\.md frontmatter name/
     );
   });
 
@@ -253,6 +257,91 @@ describe('fetchSkillsManifest', () => {
         );
       }
     );
+  });
+
+  it('accepts fetchTimeoutMs at the 32-bit timer max', async () => {
+    const fetchImpl = createFakeFetch({
+      [INDEX_URL]: () => jsonResponse({ skills: [] }),
+    });
+
+    const manifest = await fetchSkillsManifest({
+      fetchImpl,
+      fetchTimeoutMs: MAX_SKILLS_FETCH_TIMEOUT_MS,
+    });
+    expect(manifest.skills).toEqual([]);
+  });
+
+  it.each([
+    MAX_SKILLS_FETCH_TIMEOUT_MS + 1,
+    4_294_967_296,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    null,
+  ])('rejects invalid fetchTimeoutMs %s', async (fetchTimeoutMs) => {
+    const fetchImpl = createFakeFetch({
+      [INDEX_URL]: () => jsonResponse({ skills: [] }),
+    });
+
+    await expect(
+      fetchSkillsManifest({
+        fetchImpl,
+        fetchTimeoutMs: fetchTimeoutMs as unknown as number,
+      })
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('aborts stalled discovery index and archive fetches when fetchTimeoutMs elapses', async () => {
+    const hangUntilAborted = (init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) {
+          return;
+        }
+        if (signal.aborted) {
+          reject(signal.reason ?? new Error('aborted'));
+          return;
+        }
+        signal.addEventListener(
+          'abort',
+          () => reject(signal.reason ?? new Error('aborted')),
+          { once: true }
+        );
+      });
+
+    await expect(
+      fetchSkillsManifest({
+        fetchImpl: ((_input, init) => hangUntilAborted(init)) as typeof fetch,
+        fetchTimeoutMs: 25,
+      })
+    ).rejects.toThrow();
+
+    const archiveUrl = 'https://example.com/stalled.tar.gz';
+    await expect(
+      fetchSkillsManifest({
+        fetchImpl: ((input, init) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url === INDEX_URL) {
+            return Promise.resolve(
+              jsonResponse({
+                skills: [
+                  {
+                    name: 'alpha',
+                    type: 'archive',
+                    description: 'Alpha',
+                    url: archiveUrl,
+                    digest: `sha256:${'0'.repeat(64)}`,
+                  },
+                ],
+              })
+            );
+          }
+          return hangUntilAborted(init);
+        }) as typeof fetch,
+        fetchTimeoutMs: 25,
+      })
+    ).rejects.toThrow();
   });
 });
 

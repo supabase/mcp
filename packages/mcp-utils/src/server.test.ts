@@ -1,6 +1,10 @@
 import { Client } from '@modelcontextprotocol/client';
 import type { CallToolRequestParams } from '@modelcontextprotocol/client';
-import type { Server } from '@modelcontextprotocol/server';
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  type Server,
+} from '@modelcontextprotocol/server';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
 
@@ -550,5 +554,101 @@ describe('resources helper', () => {
       'my-scheme:///schemas',
       'my-scheme:///schemas/{schema}',
     ]);
+  });
+});
+
+describe('legacy resource error compatibility', () => {
+  test('preserves legacy isError envelope when a resource reader throws ProtocolError on 2025-11-25', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '1.0.0',
+      resources: [
+        resource('test://broken', {
+          name: 'broken',
+          read: async () => {
+            throw new ProtocolError(
+              ProtocolErrorCode.InternalError,
+              'reader failed'
+            );
+          },
+        }),
+      ],
+    });
+
+    const { client } = await setup({ server });
+    const raw = await client.request(
+      { method: 'resources/read', params: { uri: 'test://broken' } },
+      z.object({
+        isError: z.boolean().optional(),
+        content: z.array(z.object({ type: z.string(), text: z.string() })),
+      })
+    );
+
+    expect(raw.isError).toBe(true);
+    expect(JSON.parse(raw.content[0]?.text ?? '{}')).toMatchObject({
+      error: {
+        name: 'ProtocolError',
+        message: expect.stringContaining('reader failed'),
+      },
+    });
+  });
+
+  test('preserves legacy isError envelope when dynamic resource resolver throws ProtocolError on 2025-11-25', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '1.0.0',
+      resources: async () => {
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          'resolver failed'
+        );
+      },
+    });
+
+    const { client } = await setup({ server });
+    const raw = await client.request(
+      { method: 'resources/read', params: { uri: 'test://anything' } },
+      z.object({
+        isError: z.boolean().optional(),
+        content: z.array(z.object({ type: z.string(), text: z.string() })),
+      })
+    );
+
+    expect(raw.isError).toBe(true);
+    expect(JSON.parse(raw.content[0]?.text ?? '{}')).toMatchObject({
+      error: {
+        name: 'ProtocolError',
+        message: expect.stringContaining('resolver failed'),
+      },
+    });
+  });
+
+  test('preserves legacy Invalid URL isError envelope for malformed URI on 2025-11-25', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '1.0.0',
+      resources: [
+        resource('test://ok', {
+          name: 'ok',
+          read: async () => [],
+        }),
+      ],
+    });
+    const { client } = await setup({ server });
+    const raw = await client.request(
+      { method: 'resources/read', params: { uri: 'not a valid uri' } },
+      z.object({
+        isError: z.boolean().optional(),
+        content: z.array(z.object({ type: z.string(), text: z.string() })),
+      })
+    );
+
+    expect(raw.isError).toBe(true);
+    expect(JSON.parse(raw.content[0]?.text ?? '{}')).toMatchObject({
+      error: {
+        name: 'TypeError',
+        message: expect.stringContaining('Invalid URL'),
+      },
+    });
   });
 });

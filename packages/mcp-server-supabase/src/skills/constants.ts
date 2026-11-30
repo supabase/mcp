@@ -13,6 +13,9 @@ export const AGENT_SKILLS_INDEX_URL =
  */
 export const DEFAULT_SKILLS_TTL_MS = 5 * 60 * 1000;
 
+/** Default per-request timeout for fetching the skills index and archives. */
+export const DEFAULT_SKILLS_FETCH_TIMEOUT_MS = 10_000;
+
 /**
  * Scheme of the skill resource URIs this server mints
  * (`skill://<name>/<path>`), as SEP-2640 recommends. SDK 2.4.0 no longer

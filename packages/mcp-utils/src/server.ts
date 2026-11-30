@@ -1,4 +1,9 @@
-import { isCallToolResult, Server } from '@modelcontextprotocol/server';
+import {
+  isCallToolResult,
+  ProtocolError,
+  ProtocolErrorCode,
+  Server,
+} from '@modelcontextprotocol/server';
 import type {
   CallToolResult,
   ClientCapabilities,
@@ -292,7 +297,8 @@ export type McpServerOptions<Bucket extends string = never, Fact = never> = {
   resources?:
     | (Resource<string, unknown> | ResourceTemplate<string, unknown>)[]
     | ((
-        ctx?: ServerContext
+        ctx?: ServerContext,
+        uri?: string
       ) =>
         | (Resource<string, unknown> | ResourceTemplate<string, unknown>)[]
         | Promise<
@@ -377,13 +383,13 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
     }
   );
 
-  async function getResources(ctx?: ServerContext) {
+  async function getResources(ctx?: ServerContext, uri?: string) {
     if (!options.resources) {
       throw new Error('resources not available');
     }
 
     return typeof options.resources === 'function'
-      ? await options.resources(ctx)
+      ? await options.resources(ctx, uri)
       : options.resources;
   }
 
@@ -482,10 +488,52 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
       'resources/read',
       (request, ctx): Promise<ReadResourceResult> =>
         observed('resources/read', async () => {
-          try {
-            const allResources = await getResources(ctx);
-            const { uri } = request.params;
+          const protocolVersion = server.getNegotiatedProtocolVersion();
+          const isModernProtocol =
+            protocolVersion !== undefined && protocolVersion >= '2026-07-28';
+          const toLegacyErrorResult = (error: unknown) =>
+            ({
+              // Preserve the existing resource error payload despite the SDK result type.
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({ error: enumerateError(error) }),
+                },
+              ],
+            }) as unknown as ReadResourceResult;
 
+          const { uri } = request.params;
+          let allResources: Awaited<ReturnType<typeof getResources>>;
+          if (!isModernProtocol) {
+            try {
+              allResources = await getResources(ctx, uri);
+            } catch (error) {
+              return toLegacyErrorResult(error);
+            }
+          } else {
+            try {
+              try {
+                assertValidUri(uri);
+              } catch (error) {
+                throw new ProtocolError(
+                  ProtocolErrorCode.InvalidParams,
+                  error instanceof Error ? error.message : String(error)
+                );
+              }
+              allResources = await getResources(ctx, uri);
+            } catch (error) {
+              if (error instanceof ProtocolError) {
+                throw error;
+              }
+              throw new ProtocolError(
+                ProtocolErrorCode.InternalError,
+                error instanceof Error ? error.message : String(error)
+              );
+            }
+          }
+
+          try {
             const resources = allResources.filter(
               (resource) => 'uri' in resource
             );
@@ -515,7 +563,12 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
             const templateMatch = matchUriTemplate(uri, resourceTemplateUris);
 
             if (!templateMatch) {
-              throw new Error('resource not found');
+              throw isModernProtocol
+                ? new ProtocolError(
+                    ProtocolErrorCode.InvalidParams,
+                    'resource not found'
+                  )
+                : new Error('resource not found');
             }
 
             const resourceTemplate = resourceTemplates.find(
@@ -523,7 +576,12 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
             );
 
             if (!resourceTemplate) {
-              throw new Error('resource not found');
+              throw isModernProtocol
+                ? new ProtocolError(
+                    ProtocolErrorCode.InvalidParams,
+                    'resource not found'
+                  )
+                : new Error('resource not found');
             }
 
             const result = await resourceTemplate.read(
@@ -537,16 +595,16 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
               contents,
             };
           } catch (error) {
-            // Preserve the existing resource error payload despite the SDK result type.
-            return {
-              isError: true,
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify({ error: enumerateError(error) }),
-                },
-              ],
-            } as unknown as ReadResourceResult;
+            if (isModernProtocol) {
+              throw error instanceof ProtocolError
+                ? error
+                : new ProtocolError(
+                    ProtocolErrorCode.InternalError,
+                    error instanceof Error ? error.message : String(error)
+                  );
+            }
+
+            return toLegacyErrorResult(error);
           }
         })
     );

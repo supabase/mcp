@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { MAX_SKILLS_FETCH_TIMEOUT_MS } from './manifest.js';
 import {
   clearSharedSkillsProviders,
   createSkillsProvider,
@@ -111,7 +112,9 @@ describe('createSkillsProvider', () => {
 
     const provider = createSkillsProvider({ ttlMs: 60_000, fetchImpl });
 
-    await expect(provider.getManifest()).rejects.toThrow('network error');
+    await expect(provider.getManifest()).rejects.toThrow(
+      'skills index fetch failed'
+    );
     await expect(provider.getManifest()).resolves.toEqual(
       expect.objectContaining({ skills: [] })
     );
@@ -130,6 +133,79 @@ describe('createSkillsProvider', () => {
       expect(() => createSkillsProvider({ ttlMs })).toThrow(RangeError);
     }
   );
+
+  it('defaults responseTtlMs to ttlMs and cacheScope to public', () => {
+    const { fetchImpl } = createCountingFetch();
+    const provider = createSkillsProvider({ ttlMs: 60_000, fetchImpl });
+    expect(provider.responseTtlMs).toBe(60_000);
+    expect(provider.cacheScope).toBe('public');
+  });
+
+  it('supports independent responseTtlMs and cacheScope while caching by ttlMs', async () => {
+    const { fetchImpl, calls } = createCountingFetch();
+    const provider = createSkillsProvider({
+      ttlMs: 300_000,
+      responseTtlMs: 0,
+      cacheScope: 'private',
+      fetchImpl,
+    });
+
+    expect(provider.ttlMs).toBe(300_000);
+    expect(provider.responseTtlMs).toBe(0);
+    expect(provider.cacheScope).toBe('private');
+
+    await provider.getManifest();
+    await provider.getManifest();
+    expect(calls()).toBe(1);
+  });
+
+  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, null])(
+    'rejects invalid responseTtlMs %s',
+    (responseTtlMs) => {
+      expect(() =>
+        createSkillsProvider({
+          responseTtlMs: responseTtlMs as unknown as number,
+        })
+      ).toThrow(RangeError);
+    }
+  );
+
+  it.each(['shared', '', null])(
+    'rejects invalid cacheScope %s',
+    (cacheScope) => {
+      expect(() =>
+        createSkillsProvider({
+          cacheScope: cacheScope as unknown as 'public',
+        })
+      ).toThrow(RangeError);
+    }
+  );
+
+  it.each([0, MAX_SKILLS_FETCH_TIMEOUT_MS])(
+    'accepts valid fetchTimeoutMs %s',
+    (fetchTimeoutMs) => {
+      const { fetchImpl } = createCountingFetch();
+      expect(() =>
+        createSkillsProvider({ fetchTimeoutMs, fetchImpl })
+      ).not.toThrow();
+    }
+  );
+
+  it.each([
+    MAX_SKILLS_FETCH_TIMEOUT_MS + 1,
+    4_294_967_296,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    null,
+  ])('rejects invalid fetchTimeoutMs %s', (fetchTimeoutMs) => {
+    expect(() =>
+      createSkillsProvider({
+        fetchTimeoutMs: fetchTimeoutMs as unknown as number,
+      })
+    ).toThrow(RangeError);
+  });
 });
 
 describe('getSharedSkillsProvider', () => {
@@ -187,5 +263,86 @@ describe('getSharedSkillsProvider', () => {
       getSharedSkillsProvider({ ttlMs: i });
     }
     expect(getSharedSkillsProvider({ ttlMs: 0 })).not.toBe(first);
+  });
+
+  it('keys shared providers by cacheScope and responseTtlMs', () => {
+    const base = getSharedSkillsProvider({ ttlMs: 60_000 });
+    const explicitDefaults = getSharedSkillsProvider({
+      ttlMs: 60_000,
+      responseTtlMs: 60_000,
+      cacheScope: 'public',
+    });
+    const privateScope = getSharedSkillsProvider({
+      ttlMs: 60_000,
+      cacheScope: 'private',
+    });
+    const zeroResponseTtl = getSharedSkillsProvider({
+      ttlMs: 60_000,
+      responseTtlMs: 0,
+    });
+
+    expect(base).toBe(explicitDefaults);
+    expect(base).not.toBe(privateScope);
+    expect(base).not.toBe(zeroResponseTtl);
+    expect(privateScope).not.toBe(zeroResponseTtl);
+  });
+
+  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, null])(
+    'rejects invalid responseTtlMs %s on cold cache',
+    (responseTtlMs) => {
+      expect(() =>
+        getSharedSkillsProvider({
+          responseTtlMs: responseTtlMs as unknown as number,
+        })
+      ).toThrow(RangeError);
+    }
+  );
+
+  it.each(['shared', '', null])(
+    'rejects invalid cacheScope %s on cold cache',
+    (cacheScope) => {
+      expect(() =>
+        getSharedSkillsProvider({
+          cacheScope: cacheScope as unknown as 'public',
+        })
+      ).toThrow(RangeError);
+    }
+  );
+
+  it('rejects null responseTtlMs and cacheScope on a warm cache', () => {
+    getSharedSkillsProvider({});
+    expect(() =>
+      getSharedSkillsProvider({
+        responseTtlMs: null as unknown as number,
+      })
+    ).toThrow(RangeError);
+    expect(() =>
+      getSharedSkillsProvider({
+        cacheScope: null as unknown as 'public',
+      })
+    ).toThrow(RangeError);
+  });
+
+  it.each([0, MAX_SKILLS_FETCH_TIMEOUT_MS])(
+    'accepts valid fetchTimeoutMs %s',
+    (fetchTimeoutMs) => {
+      expect(() => getSharedSkillsProvider({ fetchTimeoutMs })).not.toThrow();
+    }
+  );
+
+  it.each([
+    MAX_SKILLS_FETCH_TIMEOUT_MS + 1,
+    4_294_967_296,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    null,
+  ])('rejects invalid fetchTimeoutMs %s', (fetchTimeoutMs) => {
+    expect(() =>
+      getSharedSkillsProvider({
+        fetchTimeoutMs: fetchTimeoutMs as unknown as number,
+      })
+    ).toThrow(RangeError);
   });
 });
