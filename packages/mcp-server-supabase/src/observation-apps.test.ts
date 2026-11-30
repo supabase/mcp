@@ -6,6 +6,7 @@ import {
   EXTENSION_ID,
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server';
+import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   DASHBOARD_URL_META_KEY,
@@ -20,6 +21,7 @@ import type {
   RequestObserver,
 } from './index.js';
 import type { SupabasePlatform } from './platform/types.js';
+import { API_URL } from '../test/mocks.js';
 import { callModernTool, createServerHarness } from '../test/server-harness.js';
 
 const APPS_CAPABILITIES: ClientCapabilities = {
@@ -158,6 +160,7 @@ async function setupObserved(
     experimentalApps?: boolean;
     capabilities?: ClientCapabilities;
     platform?: SupabasePlatform;
+    useApiPlatform?: boolean;
     elicitation?: boolean;
   } = {}
 ) {
@@ -175,15 +178,24 @@ async function setupObserved(
     };
   };
 
-  const { platform, project } = options.platform
+  if (options.useApiPlatform) {
+    harness.reset();
+  }
+
+  const { platform, project } = options.useApiPlatform
     ? {
-        platform: options.platform,
+        platform: undefined,
         project: { id: 'proj_secret_id', organization_id: 'org_secret_id' },
       }
-    : createTestPlatform();
+    : options.platform
+      ? {
+          platform: options.platform,
+          project: { id: 'proj_secret_id', organization_id: 'org_secret_id' },
+        }
+      : createTestPlatform();
 
   const { client } = await harness.setupModern({
-    platform,
+    ...(platform && { platform }),
     experimentalApps: options.experimentalApps ?? true,
     clientCapabilities: options.capabilities ?? APPS_CAPABILITIES,
     observer,
@@ -277,10 +289,14 @@ describe('MCP Apps backend telemetry observation', () => {
     const viewData = opened._meta?.[VIEW_DATA_META_KEY] as ShowIssuesViewData;
     expect(viewData.page.next_cursor).toBeTruthy();
 
-    await callModernTool(client, {
+    const refreshed = await callModernTool(client, {
       name: 'app_paginate_issues',
       arguments: { project_id: project.id, type: 'all' },
     });
+    if (isInputRequiredResult(refreshed)) throw new Error('expected result');
+    expect(refreshed._meta?.[DASHBOARD_URL_META_KEY]).toBeDefined();
+    expect(refreshed._meta?.[VIEW_INSTANCE_ID_META_KEY]).toBeUndefined();
+
     await callModernTool(client, {
       name: 'app_paginate_issues',
       arguments: {
@@ -289,9 +305,17 @@ describe('MCP Apps backend telemetry observation', () => {
         cursor: viewData.page.next_cursor!,
       },
     });
+    await callModernTool(client, {
+      name: 'app_paginate_issues',
+      arguments: {
+        project_id: project.id,
+        type: 'all',
+        cursor: '',
+      },
+    });
 
     const paginateCalls = toolCalls(attempts).slice(1);
-    expect(paginateCalls).toHaveLength(2);
+    expect(paginateCalls).toHaveLength(3);
 
     expect(paginateCalls[0]?.facts).toEqual([
       {
@@ -314,6 +338,14 @@ describe('MCP Apps backend telemetry observation', () => {
     ]);
 
     expect(paginateCalls[1]?.facts).toEqual([
+      {
+        kind: 'mcp_apps_tool_call',
+        view: 'issues',
+        apps_enabled: true,
+      },
+    ]);
+
+    expect(paginateCalls[2]?.facts).toEqual([
       {
         kind: 'mcp_apps_tool_call',
         view: 'issues',
@@ -438,46 +470,253 @@ describe('MCP Apps backend telemetry observation', () => {
     expect(toolCalls(weirdAttempts)[0]?.facts).toEqual([]);
   });
 
-  test('omits view_instance_id and records apps_enabled=false when experimentalApps is off', async () => {
+  test('records unavailable health check on get_advisors while keeping legacy wire result stripped', async () => {
     const { client, attempts, project } = await setupObserved({
-      experimentalApps: false,
+      useApiPlatform: true,
     });
-
-    const { tools } = await client.listTools();
-    const names = tools.map((t) => t.name);
-    expect(names).not.toContain('show_issues');
-    expect(names).not.toContain('app_paginate_issues');
+    harness.mockServer!.use(
+      http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
+        HttpResponse.json({
+          data: {
+            type: 'project_advisors',
+            attributes: {
+              lints: [
+                {
+                  name: 'advisor_check_unavailable',
+                  title: 'Advisor check unavailable',
+                  level: 'WARN',
+                  description: 'Health check temporarily unavailable',
+                  detail: 'Health check temporarily unavailable',
+                  categories: ['HEALTH'],
+                },
+              ],
+            },
+          },
+        })
+      )
+    );
 
     const result = await callModernTool(client, {
-      name: 'create_branch',
-      arguments: { project_id: project.id, name: 'SECRET_BRANCH_NAME' },
+      name: 'get_advisors',
+      arguments: { project_id: project.id, type: 'health' },
     });
     if (isInputRequiredResult(result)) throw new Error('expected result');
+    expect(result.isError).toBeUndefined();
+    const textPart = result.content[0];
+    if (textPart?.type !== 'text') throw new Error('expected text');
+    expect(textPart.text).not.toContain('advisor_check_unavailable');
+    expect(toolCalls(attempts)[0]?.facts).toContainEqual({
+      kind: 'mcp_apps_issues',
+      total_count: 0,
+      error_count: 0,
+      warning_count: 0,
+      info_count: 0,
+      security_count: 0,
+      performance_count: 0,
+      health_count: 0,
+      unavailable_checks: ['health'],
+    });
+  });
+  test.each(['security', 'performance'] as const)(
+    'records opt-in unavailable %s marker on get_advisors while keeping legacy wire result stripped',
+    async (type) => {
+      const getAdvisors = vi.fn(
+        async (
+          _projectId: string,
+          options?: { includeUnavailable?: boolean }
+        ) => ({
+          lints: options?.includeUnavailable
+            ? [
+                {
+                  name: 'project_not_active',
+                  title: 'Project is not active',
+                  description: 'The project is inactive.',
+                  detail: 'The project is inactive.',
+                  level: 'ERROR',
+                },
+              ]
+            : [],
+        })
+      );
+      const platform: SupabasePlatform = {
+        debugging: {
+          async getLogs() {
+            return [];
+          },
+          getSecurityAdvisors: getAdvisors,
+          getPerformanceAdvisors: getAdvisors,
+        },
+      };
+      const { client, attempts, project } = await setupObserved({ platform });
+
+      const result = await callModernTool(client, {
+        name: 'get_advisors',
+        arguments: { project_id: project.id, type },
+      });
+      if (isInputRequiredResult(result)) throw new Error('expected result');
+      expect(result.isError).toBeUndefined();
+      const textPart = result.content[0];
+      if (textPart?.type !== 'text') throw new Error('expected text');
+      expect(JSON.parse(textPart.text)).toEqual({ result: { lints: [] } });
+      expect(toolCalls(attempts)[0]?.facts).toContainEqual({
+        kind: 'mcp_apps_issues',
+        total_count: 0,
+        error_count: 0,
+        warning_count: 0,
+        info_count: 0,
+        security_count: 0,
+        performance_count: 0,
+        health_count: 0,
+        unavailable_checks: [type],
+      });
+    }
+  );
+
+  test('omits view_instance_id when show_issues throws an error', async () => {
+    const { platform } = createTestPlatform({
+      healthError: Object.assign(new Error('Unauthorized'), { status: 401 }),
+    });
+    const { client, attempts, project } = await setupObserved({ platform });
+
+    const result = await callModernTool(client, {
+      name: 'show_issues',
+      arguments: { project_id: project.id },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected result');
+    expect(result.isError).toBe(true);
     expect(result._meta?.[VIEW_INSTANCE_ID_META_KEY]).toBeUndefined();
-    expect(result._meta?.[DASHBOARD_URL_META_KEY]).toBeUndefined();
     expect(toolCalls(attempts)[0]?.facts).toContainEqual({
       kind: 'mcp_apps_tool_call',
-      view: 'create_branch',
-      apps_enabled: false,
+      view: 'issues',
+      apps_enabled: true,
       trigger: 'agent',
     });
   });
 
-  test('keeps telemetry facts payload-free', async () => {
+  test('omits view_instance_id on direct isError CallToolResult from confirmation resume', async () => {
+    const { client, attempts, project } = await setupObserved({
+      capabilities: {
+        ...APPS_CAPABILITIES,
+        elicitation: { form: {} },
+      },
+      elicitation: true,
+    });
+
+    const first = await callModernTool(client, {
+      name: 'create_project',
+      arguments: {
+        name: 'my-app',
+        region: 'us-east-1',
+        organization_id: project.organization_id,
+      },
+    });
+    if (!isInputRequiredResult(first)) {
+      throw new Error('expected input_required');
+    }
+
+    const resumed = await callModernTool(client, {
+      name: 'create_project',
+      arguments: {
+        name: 'different-app',
+        region: 'us-east-1',
+        organization_id: project.organization_id,
+      },
+      requestState: first.requestState,
+      inputResponses: { confirm_cost: { action: 'accept', content: {} } },
+    });
+    if (isInputRequiredResult(resumed)) throw new Error('expected result');
+    expect(resumed.isError).toBe(true);
+    expect(resumed._meta?.[VIEW_INSTANCE_ID_META_KEY]).toBeUndefined();
+    expect(toolCalls(attempts)[1]?.facts).toContainEqual({
+      kind: 'mcp_apps_tool_call',
+      view: 'create_project',
+      apps_enabled: true,
+      trigger: 'agent',
+    });
+  });
+
+  test('omits view_instance_id and records apps_enabled=false when experimentalApps is off or client lacks apps capability', async () => {
+    for (const options of [
+      { experimentalApps: false, capabilities: APPS_CAPABILITIES },
+      { experimentalApps: true, capabilities: {} as ClientCapabilities },
+    ]) {
+      const { client, attempts, project } = await setupObserved(options);
+
+      const { tools } = await client.listTools();
+      const names = tools.map((t) => t.name);
+      expect(names).not.toContain('show_issues');
+      expect(names).not.toContain('app_paginate_issues');
+
+      const confirmResult = await callModernTool(client, {
+        name: 'confirm_cost',
+        arguments: { type: 'branch', recurrence: 'hourly', amount: 0.01344 },
+      });
+      if (isInputRequiredResult(confirmResult))
+        throw new Error('expected result');
+      const confirmText = confirmResult.content[0];
+      if (confirmText?.type !== 'text') throw new Error('expected text');
+      const { confirmation_id: confirmCostId } = JSON.parse(
+        confirmText.text
+      ) as { confirmation_id: string };
+
+      const result = await callModernTool(client, {
+        name: 'create_branch',
+        arguments: {
+          project_id: project.id,
+          name: 'SECRET_BRANCH_NAME',
+          confirm_cost_id: confirmCostId,
+        },
+      });
+      if (isInputRequiredResult(result)) throw new Error('expected result');
+      expect(result.isError).toBeUndefined();
+      expect(result._meta?.[VIEW_INSTANCE_ID_META_KEY]).toBeUndefined();
+      expect(result._meta?.[DASHBOARD_URL_META_KEY]).toBeUndefined();
+      expect(toolCalls(attempts)[1]?.facts).toContainEqual({
+        kind: 'mcp_apps_tool_call',
+        view: 'create_branch',
+        apps_enabled: false,
+        trigger: 'agent',
+      });
+      await harness.close();
+    }
+  });
+
+  test('keeps telemetry facts payload-free across completed operations', async () => {
     const { client, attempts, project } = await setupObserved();
 
-    await callModernTool(client, {
+    const confirmResult = await callModernTool(client, {
+      name: 'confirm_cost',
+      arguments: { type: 'branch', recurrence: 'hourly', amount: 0.01344 },
+    });
+    if (isInputRequiredResult(confirmResult))
+      throw new Error('expected result');
+    const confirmText = confirmResult.content[0];
+    if (confirmText?.type !== 'text') throw new Error('expected text');
+    const { confirmation_id: confirmCostId } = JSON.parse(confirmText.text) as {
+      confirmation_id: string;
+    };
+
+    const issuesView = await callModernTool(client, {
       name: 'show_issues',
       arguments: { project_id: project.id },
     });
-    await callModernTool(client, {
+    const issuesText = await callModernTool(client, {
       name: 'get_issues',
       arguments: { project_id: project.id },
     });
-    await callModernTool(client, {
+    const branch = await callModernTool(client, {
       name: 'create_branch',
-      arguments: { project_id: project.id, name: 'SECRET_BRANCH_NAME' },
+      arguments: {
+        project_id: project.id,
+        name: 'SECRET_BRANCH_NAME',
+        confirm_cost_id: confirmCostId,
+      },
     });
+
+    for (const r of [issuesView, issuesText, branch]) {
+      if (isInputRequiredResult(r)) throw new Error('expected result');
+      expect(r.isError).toBeUndefined();
+    }
 
     const serialized = JSON.stringify(attempts.flatMap((a) => a.facts));
     for (const sensitive of [

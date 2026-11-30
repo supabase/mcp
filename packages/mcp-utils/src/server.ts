@@ -1,4 +1,8 @@
-import { isCallToolResult, Server } from '@modelcontextprotocol/server';
+import {
+  isCallToolResult,
+  isInputRequiredResult,
+  Server,
+} from '@modelcontextprotocol/server';
 import type {
   CallToolResult,
   ClientCapabilities,
@@ -80,7 +84,10 @@ export type Tool<
   /** MCP `_meta` merged onto `tools/call` results for this tool. */
   resultMeta?:
     | Record<string, unknown>
-    | (() => Record<string, unknown> | undefined);
+    | ((
+        result: z.infer<OutputSchema> | CallToolResult,
+        ctx: ServerContext
+      ) => Record<string, unknown> | undefined);
   /**
    * Executes the tool. `ctx` is the SDK's per-request `ServerContext`
    * (elicitation, multi-round-trip `requestState`, HTTP info, etc.) — most
@@ -690,7 +697,10 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
 
         const resultMeta =
           typeof tool.resultMeta === 'function'
-            ? tool.resultMeta()
+            ? tool.resultMeta(
+                result as Record<string, unknown> | CallToolResult,
+                ctx
+              )
             : tool.resultMeta;
 
         // A direct CallToolResult is already shaped for the wire; pass it
@@ -730,14 +740,6 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
   }
 
   return server;
-}
-
-function isInputRequiredResult(value: unknown): value is InputRequiredResult {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { resultType?: unknown }).resultType === 'input_required'
-  );
 }
 
 function enumerateError(error: unknown) {

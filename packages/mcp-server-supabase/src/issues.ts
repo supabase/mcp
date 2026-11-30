@@ -105,6 +105,39 @@ export function summarizeIssuesTelemetry(
   };
 }
 
+export const HIDDEN_HEALTH_ADVISOR_RESULT_NAMES: ReadonlySet<string> = new Set([
+  'project_not_active',
+  'advisor_check_unavailable',
+]);
+
+function isHiddenHealthAdvisorItem(item: unknown): boolean {
+  return (
+    typeof item === 'object' &&
+    item !== null &&
+    'name' in item &&
+    typeof item.name === 'string' &&
+    HIDDEN_HEALTH_ADVISOR_RESULT_NAMES.has(item.name)
+  );
+}
+
+export function stripHiddenHealthAdvisorResults(result: unknown): unknown {
+  if (Array.isArray(result)) {
+    return result.filter((item) => !isHiddenHealthAdvisorItem(item));
+  }
+  if (
+    typeof result === 'object' &&
+    result !== null &&
+    'lints' in result &&
+    Array.isArray(result.lints)
+  ) {
+    return {
+      ...result,
+      lints: result.lints.filter((item) => !isHiddenHealthAdvisorItem(item)),
+    };
+  }
+  return result;
+}
+
 const lintSchema = z.object({
   name: z.string().min(1),
   title: z.string(),
@@ -155,9 +188,8 @@ export function normalizeIssues(
         : z.object({ lints: z.unknown() }).parse(result).lints
     );
   const issues = new Map<string, Issue>();
-  const unavailable = lints.filter(
-    ({ name }) =>
-      name === 'advisor_check_unavailable' || name === 'project_not_active'
+  const unavailable = lints.filter(({ name }) =>
+    HIDDEN_HEALTH_ADVISOR_RESULT_NAMES.has(name)
   );
   for (const lint of lints) {
     if (unavailable.includes(lint)) continue;

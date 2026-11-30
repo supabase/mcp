@@ -1,7 +1,10 @@
+import { RESOURCE_URI_META_KEY } from '@modelcontextprotocol/ext-apps/server';
 import {
   CLIENT_INFO_META_KEY,
   createRequestStateCodec,
   type Implementation,
+  isCallToolResult,
+  isInputRequiredResult,
   isSpecType,
   type Server,
   type ServerContext,
@@ -594,19 +597,22 @@ function buildSupabaseMcpServer(
           // Keep view-only tools callable during rollback drain for open views and cached tool lists.
           next = { ...next, hidden: true };
         }
-        if (tool._meta?.ui) {
+        if (tool._meta?.ui || getToolUiResourceUri(tool._meta) !== undefined) {
           const view = getMcpAppViewForUri(getToolUiResourceUri(tool._meta));
           const originalResultMeta = next.resultMeta;
-          let viewInstanceId: string | undefined;
+          const viewInstanceIds =
+            showApps && view ? new WeakMap<ServerContext, string>() : undefined;
 
           if (supportsApps) {
             next = {
               ...next,
-              resultMeta: () => {
+              resultMeta: (result, callCtx) => {
                 const base =
                   typeof originalResultMeta === 'function'
-                    ? originalResultMeta()
+                    ? originalResultMeta(result, callCtx)
                     : originalResultMeta;
+                const viewInstanceId = viewInstanceIds?.get(callCtx);
+                viewInstanceIds?.delete(callCtx);
                 return {
                   ...base,
                   [DASHBOARD_URL_META_KEY]: dashboardUrl,
@@ -621,10 +627,16 @@ function buildSupabaseMcpServer(
             next = {
               ...next,
               execute: async (args, callCtx, observation) => {
+                let viewInstanceId: string | undefined;
                 try {
                   const result = await tool.execute(args, callCtx, observation);
-                  if (showApps && !isInputRequiredResult(result)) {
+                  if (
+                    viewInstanceIds &&
+                    !isInputRequiredResult(result) &&
+                    !(isCallToolResult(result) && result.isError)
+                  ) {
                     viewInstanceId = crypto.randomUUID();
+                    viewInstanceIds.set(callCtx, viewInstanceId);
                   }
                   return result;
                 } finally {
@@ -640,7 +652,11 @@ function buildSupabaseMcpServer(
             };
           }
           if (!showApps) {
-            const { ui: _, ...meta } = next._meta!;
+            const {
+              ui: _ui,
+              [RESOURCE_URI_META_KEY]: _uri,
+              ...meta
+            } = next._meta ?? {};
             next = {
               ...next,
               _meta: Object.keys(meta).length > 0 ? meta : undefined,
@@ -665,16 +681,8 @@ function isNonEmpty<T>(items: readonly T[]): items is readonly [T, ...T[]] {
 
 function getToolUiResourceUri(meta: Record<string, unknown> | undefined) {
   const ui = meta?.ui;
-  return typeof ui === 'object' && ui !== null && 'resourceUri' in ui
-    ? ui.resourceUri
-    : undefined;
-}
-
-function isInputRequiredResult(value: unknown): boolean {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'resultType' in value &&
-    value.resultType === 'input_required'
-  );
+  if (typeof ui === 'object' && ui !== null && 'resourceUri' in ui) {
+    return ui.resourceUri;
+  }
+  return meta?.[RESOURCE_URI_META_KEY];
 }

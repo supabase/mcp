@@ -18,6 +18,7 @@ import {
   issuesResultSchema,
   normalizeIssues,
   readIssues,
+  stripHiddenHealthAdvisorResults,
   summarizeIssuesTelemetry,
   type IssueCategory,
   type IssuesResult,
@@ -541,12 +542,12 @@ export function getDebuggingTools({
           kind: 'mcp_apps_tool_call',
           view: 'issues',
           apps_enabled: true,
-          ...(cursor ? {} : { trigger: 'ui_refresh' }),
+          ...(cursor === undefined ? { trigger: 'ui_refresh' } : {}),
         });
         // Reject a bad cursor before reading any advisors.
         const after = cursor ? decodeCursorForTool(cursor, type) : undefined;
         const result = await readIssues(debugging, project_id, type);
-        if (!cursor) {
+        if (cursor === undefined) {
           observation?.record({
             kind: 'mcp_apps_issues',
             ...summarizeIssuesTelemetry(result),
@@ -571,7 +572,7 @@ export function getDebuggingTools({
           throw new ToolCallerError(
             'Health advisors are not supported by this platform'
           );
-        const result = await adapter(project_id);
+        const result = await adapter(project_id, { includeUnavailable: true });
         try {
           observation?.record({
             kind: 'mcp_apps_issues',
@@ -580,7 +581,9 @@ export function getDebuggingTools({
         } catch {
           // Ignore unrecognised advisor shapes so telemetry never fails the tool call.
         }
-        return { result: groupAdvisorsResult(result) };
+        return {
+          result: groupAdvisorsResult(stripHiddenHealthAdvisorResults(result)),
+        };
       },
     }),
   };

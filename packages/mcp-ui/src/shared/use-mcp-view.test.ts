@@ -284,8 +284,8 @@ describe('useMcpView', () => {
     expect(sdk.app.updateModelContext).toHaveBeenCalledWith(params);
   });
 
-  it('reads viewInstanceId from tool result _meta when present', () => {
-    const { result } = view();
+  it('updates and clears viewInstanceId across host tool results', () => {
+    const { result, rerender } = view();
     expect(result.current.viewInstanceId).toBeUndefined();
 
     deliver({
@@ -293,5 +293,31 @@ describe('useMcpView', () => {
       _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
     });
     expect(result.current.viewInstanceId).toBe('inst-123');
+
+    rerender();
+    expect(result.current.viewInstanceId).toBe('inst-123');
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 'inst-456' },
+    });
+    expect(result.current.viewInstanceId).toBe('inst-456');
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+    });
+    expect(result.current.viewInstanceId).toBeUndefined();
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 'inst-789' },
+    });
+    expect(result.current.viewInstanceId).toBe('inst-789');
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 42 },
+    });
+    expect(result.current.viewInstanceId).toBeUndefined();
   });
 });
