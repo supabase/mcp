@@ -4220,7 +4220,7 @@ export interface components {
                 categories: ("PERFORMANCE" | "SECURITY" | "HEALTH")[];
                 description: string;
                 detail: string;
-                remediation: string;
+                remediation_url: string;
                 metadata?: {
                     schema?: string;
                     name?: string;
