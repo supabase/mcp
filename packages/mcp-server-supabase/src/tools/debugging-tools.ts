@@ -27,7 +27,6 @@ import {
 import { resolveLogWindow } from '../logs.js';
 import {
   logsServiceSchema,
-  type AccountOperations,
   type DebuggingOperations,
   type LogsDialect,
 } from '../platform/types.js';
@@ -46,8 +45,6 @@ export const DEFAULT_LOGS_DIALECT: LogsDialect = 'clickhouse';
 
 type DebuggingToolsOptions = {
   debugging: DebuggingOperations;
-  /** Reads project facts for the issues view's prompt context. */
-  account?: AccountOperations;
   projectId?: string;
   readOnly?: boolean;
 };
@@ -376,7 +373,6 @@ export type PaginateIssuesToolDef =
 
 export function getDebuggingTools({
   debugging,
-  account,
   projectId,
   readOnly = false,
 }: DebuggingToolsOptions) {
@@ -453,13 +449,7 @@ export function getDebuggingTools({
         : legacyShowIssuesInputSchema,
       inject: { project_id },
       execute: async ({ project_id, type }): Promise<CallToolResult> => {
-        const [result, project] = await Promise.all([
-          readIssues(debugging, project_id, 'all'),
-          // The prompt context is optional: the view still works without it.
-          account
-            ?.getProject(project_id)
-            .catch(() => undefined),
-        ]);
+        const result = await readIssues(debugging, project_id, 'all');
         const now = new Date();
         const page = pageIssues(result, {
           type,
@@ -470,9 +460,7 @@ export function getDebuggingTools({
           page,
           opened: { at: now.getTime(), project: project_id },
           context: {
-            project: project
-              ? { id: project.id, ref: project.ref, name: project.name }
-              : { id: project_id },
+            project: { id: project_id },
             connection: { readOnly, scopedProjectId: projectId ?? null },
           },
         };

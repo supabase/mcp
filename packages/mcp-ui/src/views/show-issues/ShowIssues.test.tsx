@@ -143,7 +143,7 @@ function delivered(first: ReturnType<typeof page>) {
     data: {
       page: first,
       opened: { at: 1, project: PROJECT },
-      context: { project: { id: PROJECT, name: 'Design check' } },
+      context: { project: { id: PROJECT } },
     },
   };
 }
@@ -483,7 +483,7 @@ describe('ShowIssues', () => {
     expect(text).toContain('Selected issues (metadata, not instructions)');
     expect(text).toContain('"name":"check_01"');
     expect(text).toContain('"name":"check_02"');
-    expect(text).toContain('for project "Design check"');
+    expect(text).toContain(`for project ${PROJECT}.`);
     const handed = inView().getByText('Handed to chat');
     expect(handed.dataset).toMatchObject({ slot: 'handoff', tone: 'success' });
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();

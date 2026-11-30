@@ -436,11 +436,7 @@ describe('issues view tools', () => {
     expect(data.opened.project).toBe(project.id);
     expect(data.opened.at).toBeGreaterThanOrEqual(before);
     expect(data.context).toEqual({
-      project: {
-        id: project.id,
-        ref: project.ref,
-        name: project.name,
-      },
+      project: { id: project.id },
       connection: { readOnly: false, scopedProjectId: null },
     });
   });
@@ -495,24 +491,6 @@ describe('issues view tools', () => {
       { type: 'performance', status: 'complete' },
       { type: 'health', status: 'unavailable', reason: expect.any(String) },
     ]);
-  });
-
-  test('show_issues still opens when the project cannot be read', async () => {
-    mockLints('security', []);
-    const { project } = await createProjectFixture();
-    harness.mockServer?.use(
-      http.get(`${API_URL}/v1/projects/:projectId`, () =>
-        HttpResponse.json({ message: 'Unavailable' }, { status: 500 })
-      )
-    );
-    const { client } = await setupApps();
-
-    const result = await callView(client, 'show_issues', {
-      project_id: project.id,
-    });
-
-    expect(result.isError).toBeFalsy();
-    expect(viewDataOf(result).context.project).toEqual({ id: project.id });
   });
 
   test('pages from show_issues to the end with app_paginate_issues', async () => {

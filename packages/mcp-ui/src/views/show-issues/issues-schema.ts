@@ -68,8 +68,6 @@ const pageSchema = z.object({
 
 const projectSchema = z.object({
   id: z.string(),
-  ref: optional(z.string()),
-  name: optional(z.string()),
 });
 
 const contextSchema = z.object({

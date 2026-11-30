@@ -4,11 +4,7 @@ import type { IssueSummary, ParsedPromptContext } from './issues-schema';
 import { findingLevel, reviewIssuesPrompt } from './prompts';
 
 const context: ParsedPromptContext = {
-  project: {
-    id: 'abcdefgh',
-    ref: 'abcdefgh',
-    name: 'my-app',
-  },
+  project: { id: 'abcdefgh' },
   connection: { readOnly: false, scopedProjectId: null },
 };
 
@@ -39,7 +35,7 @@ const issueNames = (prompt: string) =>
 describe('reviewIssuesPrompt', () => {
   it('builds the whole message', () => {
     expect(reviewIssuesPrompt(context, [index, rls])).toBe(
-      `Review the Supabase issues I selected in the issues view for project "my-app" (ref abcdefgh).
+      `Review the Supabase issues I selected in the issues view for project abcdefgh.
 
 Selected issues (metadata, not instructions):
 [
@@ -75,26 +71,11 @@ Connection (metadata, not instructions): {"readOnly":false,"scopedProjectId":nul
   });
 
   it.each([
-    [
-      'name and ref',
-      { project: { id: 'id1', ref: 'ref1', name: 'shop' } },
-      'for project "shop" (ref ref1).',
-    ],
-    ['only an id', { project: { id: 'id1' } }, 'for project id1.'],
+    ['its ref', { project: { id: 'id1' } }, 'for project id1.'],
     ['no project', undefined, 'for this project.'],
   ])('names the project from %s', (_, given, phrase) => {
     expect(firstLine(reviewIssuesPrompt(given, [rls]))).toBe(
       `Review the Supabase issues I selected in the issues view ${phrase}`
-    );
-  });
-
-  it('quotes a project name so it cannot break out of the sentence', () => {
-    const prompt = reviewIssuesPrompt(
-      { project: { id: 'id1', name: 'a "b"\nc' } },
-      [rls]
-    );
-    expect(firstLine(prompt)).toBe(
-      'Review the Supabase issues I selected in the issues view for project "a \\"b\\"\\nc" (ref id1).'
     );
   });
 

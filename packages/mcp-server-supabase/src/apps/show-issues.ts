@@ -12,14 +12,11 @@ export type { IssueSummary, IssuesPage } from '../issues-page.js';
 
 /**
  * Project and connection facts that the view puts in the messages it sends
- * the assistant. When the project cannot be read, `project` carries its id
- * alone.
+ * the assistant.
  */
 export type PromptContext = {
   project: {
     id: string;
-    ref?: string;
-    name?: string;
   };
   connection: {
     readOnly: boolean;

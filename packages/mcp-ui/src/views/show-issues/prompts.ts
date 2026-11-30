@@ -32,12 +32,7 @@ function byReviewOrder(a: IssueSummary, b: IssueSummary) {
 /** "for project …" as far as the context knows the project. */
 function projectPhrase(context: ParsedPromptContext | undefined) {
   const project = context?.project;
-  if (!project) return 'for this project';
-  const ref = project.ref ?? project.id;
-  // The name is user-chosen: quoting it keeps quotes and newlines inside it.
-  return project.name
-    ? `for project ${JSON.stringify(project.name)} (ref ${ref})`
-    : `for project ${ref}`;
+  return project ? `for project ${project.id}` : 'for this project';
 }
 
 /** The message for the "Review selected" button. */

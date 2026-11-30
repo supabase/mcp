@@ -382,7 +382,6 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
           tools,
           getDebuggingTools({
             debugging,
-            account,
             projectId,
             readOnly,
           })

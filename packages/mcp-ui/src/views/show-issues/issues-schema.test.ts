@@ -41,7 +41,7 @@ const viewData: ShowIssuesViewData = {
   page,
   opened: { at: 1764079320000, project: 'abcdefghijklmnopqrst' },
   context: {
-    project: { id: 'abcdefghijklmnopqrst', name: 'Design check' },
+    project: { id: 'abcdefghijklmnopqrst' },
     connection: { readOnly: true, scopedProjectId: null },
   },
 };
@@ -162,20 +162,6 @@ describe('parseViewData', () => {
     });
     expect(data.opened).toBeUndefined();
     expect(data.context).toBeUndefined();
-  });
-
-  it('keeps the parts of the context it can read', () => {
-    const { data } = parseViewData({
-      page,
-      context: {
-        project: { id: 'p', ref: 'r', name: 7 },
-        connection: { readOnly: false, scopedProjectId: 'p' },
-      },
-    });
-    expect(data.context).toEqual({
-      project: { id: 'p', ref: 'r' },
-      connection: { readOnly: false, scopedProjectId: 'p' },
-    });
   });
 
   it.each([
