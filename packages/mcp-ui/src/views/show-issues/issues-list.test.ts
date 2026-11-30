@@ -86,7 +86,6 @@ describe('issues list machine', () => {
       delivered(
         page(issues(0, 2), null, {
           total: 2,
-          read_at: 't1',
           checks: [{ type: 'health', status: 'unavailable' }],
         }),
         1
@@ -96,9 +95,7 @@ describe('issues list machine', () => {
       status: 'ready',
       items: issues(0, 2),
       total: 2,
-      counts: undefined,
       checks: [{ type: 'health', status: 'unavailable' }],
-      readAt: 't1',
       dropped: 1,
       tail: { status: 'end' },
     });
@@ -169,24 +166,15 @@ describe('issues list machine', () => {
       expect(issuesListTransition(start, { type: 'more' })).toBeNull();
     });
 
-    it('appends the next page, without repeats, with the newest counts', () => {
+    it('appends the next page, without repeats, with the newest total', () => {
       const { state } = run(
         withMore,
         { type: 'more' },
-        loaded(
-          1,
-          page([issue(19), ...issues(20, 25)], null, {
-            total: 25,
-            counts: { all: 25, security: 25, performance: 0, health: 0 },
-            read_at: 't2',
-          }),
-          2
-        )
+        loaded(1, page([issue(19), ...issues(20, 25)], null, { total: 25 }), 2)
       );
       const listing = ready(state.listing);
       expect(listing.items).toEqual(issues(0, 25));
       expect(listing.total).toBe(25);
-      expect(listing.counts?.all).toBe(25);
       expect(listing.dropped).toBe(2);
       expect(listing.tail).toEqual({ status: 'end' });
     });
@@ -201,18 +189,17 @@ describe('issues list machine', () => {
       expect(ready(state.listing).items).toHaveLength(21);
     });
 
-    it('keeps the first read time and totals a later page leaves out', () => {
+    it('keeps a total a later page leaves out', () => {
       const delivered20 = run(
         start,
-        delivered(page(issues(0, 20), 'c1', { total: 30, read_at: 't1' }), 1)
+        delivered(page(issues(0, 20), 'c1', { total: 30 }), 1)
       ).state;
       const { state } = run(
         delivered20,
         { type: 'more' },
-        loaded(1, page(issues(20, 30), null, { read_at: 't2' }), 1)
+        loaded(1, page(issues(20, 30), null), 1)
       );
       const listing = ready(state.listing);
-      expect(listing.readAt).toBe('t1');
       expect(listing.total).toBe(30);
       expect(listing.dropped).toBe(2);
     });

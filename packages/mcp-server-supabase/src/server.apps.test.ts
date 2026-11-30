@@ -424,14 +424,12 @@ describe('issues view tools', () => {
         },
       ],
       total: 2,
-      counts: { all: 2, security: 2, performance: 0, health: 0 },
       checks: [
         { type: 'security', status: 'complete' },
         { type: 'performance', status: 'complete' },
         { type: 'health', status: 'complete' },
       ],
       next_cursor: null,
-      read_at: expect.any(String),
     });
     expect(data.opened.project).toBe(project.id);
     expect(data.opened.at).toBeGreaterThanOrEqual(before);
@@ -441,8 +439,15 @@ describe('issues view tools', () => {
     });
   });
 
-  test('show_issues counts the requested type and reports the connection scope', async () => {
+  test('show_issues reads only the requested type and reports the connection scope', async () => {
     mockLints('performance', [{ name: 'slow', level: 'WARN' }]);
+    const read: string[] = [];
+    harness.mockServer?.events.on('request:start', ({ request }) => {
+      const advisor = new URL(request.url).pathname.match(
+        /\/advisors\/(security|performance|run)$/
+      )?.[1];
+      if (advisor) read.push(advisor);
+    });
     const { project } = await createProjectFixture();
     const { client } = await setupApps({
       projectId: project.id,
@@ -454,14 +459,12 @@ describe('issues view tools', () => {
     expect(textOf(result)).toBe(
       'Opened the issues view for the user. It lists 0 issues. To read the issues yourself, use get_issues.'
     );
+    expect(read).toEqual(['security']);
     const data = viewDataOf(result);
     expect(data.page.total).toBe(0);
-    expect(data.page.counts).toEqual({
-      all: 1,
-      security: 0,
-      performance: 1,
-      health: 0,
-    });
+    expect(data.page.checks).toEqual([
+      { type: 'security', status: 'complete' },
+    ]);
     expect(data.context.connection).toEqual({
       readOnly: true,
       scopedProjectId: project.id,
@@ -630,7 +633,8 @@ describe('issues view tools', () => {
 
     const health = await pageOf('health');
     expect(health).toMatchObject({ issues: [], total: 0, next_cursor: null });
-    expect(health.checks).toEqual(checks);
+    // A filtered page reads, and reports, only its own category.
+    expect(health.checks).toEqual([checks[2]]);
 
     const all = await pageOf('all');
     expect(all.issues.map(({ id }) => id)).toEqual(['only_check']);

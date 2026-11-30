@@ -449,12 +449,12 @@ export function getDebuggingTools({
         : legacyShowIssuesInputSchema,
       inject: { project_id },
       execute: async ({ project_id, type }): Promise<CallToolResult> => {
-        const result = await readIssues(debugging, project_id, 'all');
+        // Read only the advisors for `type`.
+        const result = await readIssues(debugging, project_id, type);
         const now = new Date();
         const page = pageIssues(result, {
           type,
           limit: ISSUES_PAGE_DEFAULT_LIMIT,
-          readAt: now,
         });
         const viewData: ShowIssuesViewData = {
           page,
@@ -485,8 +485,8 @@ export function getDebuggingTools({
       execute: async ({ project_id, type, cursor, limit }) => {
         // Reject a bad cursor before reading any advisors.
         const after = cursor ? decodeCursorForTool(cursor, type) : undefined;
-        const result = await readIssues(debugging, project_id, 'all');
-        return pageIssues(result, { type, after, limit, readAt: new Date() });
+        const result = await readIssues(debugging, project_id, type);
+        return pageIssues(result, { type, after, limit });
       },
     }),
     get_advisors: injectableTool({

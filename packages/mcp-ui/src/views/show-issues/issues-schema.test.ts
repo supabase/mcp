@@ -28,13 +28,11 @@ const index = {
 const page: IssuesPage = {
   issues: [rls, index],
   total: 23,
-  counts: { all: 23, security: 10, performance: 12, health: 1 },
   checks: [
     { type: 'security', status: 'complete' },
     { type: 'health', status: 'unavailable', reason: 'Timed out' },
   ],
   next_cursor: 'abc',
-  read_at: '2026-11-25T14:02:00.000Z',
 };
 
 const viewData: ShowIssuesViewData = {
@@ -63,10 +61,8 @@ describe('parseIssuesPage', () => {
       parseIssuesPage({
         issues: [],
         total: '23',
-        counts: { all: 1 },
         checks: 'none',
         next_cursor: 42,
-        read_at: 0,
       })
     ).toEqual({
       page: { issues: [], checks: [], next_cursor: null },
@@ -74,16 +70,14 @@ describe('parseIssuesPage', () => {
     });
   });
 
-  it('ignores extra fields on the page, rows, counts and checks', () => {
+  it('ignores extra fields on the page, rows and checks', () => {
     const { page: parsed } = parseIssuesPage({
       ...page,
       issues: [{ ...rls, description: 'New field' }],
-      counts: { ...page.counts, info: 4 },
       checks: [{ type: 'security', status: 'complete', at: 1 }],
       version: 2,
     });
     expect(parsed.issues).toEqual([rls]);
-    expect(parsed.counts).toEqual(page.counts);
     expect(parsed.checks).toEqual([{ type: 'security', status: 'complete' }]);
     expect(parsed).not.toHaveProperty('version');
   });

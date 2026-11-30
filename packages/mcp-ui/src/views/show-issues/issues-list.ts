@@ -9,7 +9,6 @@ import type { InvalidCursorCode } from '@supabase/mcp-server-supabase/show-issue
 import type { Transition } from '../../shared/use-machine';
 import {
   type IssueCheck,
-  type IssueCounts,
   type IssueSummary,
   issueKey,
   type ParsedIssuesPage,
@@ -52,10 +51,7 @@ export type Listing =
       /** Everything loaded so far, in order, without repeats. */
       items: IssueSummary[];
       total?: number;
-      counts?: IssueCounts;
       checks: IssueCheck[];
-      /** When the first page was read: the oldest data on screen. */
-      readAt?: string;
       /** Rows the parser could not read, across all pages. */
       dropped: number;
       tail: Tail;
@@ -152,9 +148,7 @@ function firstPage(
     status: 'ready',
     items: appendNew([], page.issues),
     total: page.total,
-    counts: page.counts,
     checks: page.checks,
-    readAt: page.read_at,
     dropped,
     tail: tailOf(page, canFetch),
   };
@@ -222,9 +216,8 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
           listing: {
             ...listing,
             items: appendNew(listing.items, page.issues),
-            // The newest counts win; the server sends them on every page.
+            // The newest total wins; the server sends it on every page.
             total: page.total ?? listing.total,
-            counts: page.counts ?? listing.counts,
             checks: page.checks,
             dropped: listing.dropped + event.dropped,
             tail: tailOf(page, true),

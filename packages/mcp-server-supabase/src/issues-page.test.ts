@@ -15,7 +15,6 @@ import {
   type SortKey,
 } from './issues-page.js';
 
-const readAt = new Date('2026-11-25T12:00:00.000Z');
 const limit = ISSUES_PAGE_DEFAULT_LIMIT;
 
 function issue(
@@ -58,7 +57,7 @@ function pageAll(
   const pages: IssuesPage[] = [];
   let after: SortKey | undefined;
   do {
-    const page = pageIssues(read(pages.length), { ...options, after, readAt });
+    const page = pageIssues(read(pages.length), { ...options, after });
     pages.push(page);
     after = page.next_cursor
       ? decodeIssuesCursor(page.next_cursor, options.type ?? 'all')
@@ -81,7 +80,7 @@ describe('pageIssues', () => {
         // Code-unit order: upper case sorts before lower case.
         issue('Z_sec', 'security', 'warning'),
       ]),
-      { limit, readAt }
+      { limit }
     );
 
     expect(ids(page)).toEqual([
@@ -102,11 +101,10 @@ describe('pageIssues', () => {
     });
     expect(page.total).toBe(7);
     expect(page.next_cursor).toBeNull();
-    expect(page.read_at).toBe('2026-11-25T12:00:00.000Z');
     expect(page.checks).toEqual(complete);
   });
 
-  test('counts cover the whole project and total covers the requested type', () => {
+  test('total covers the requested type', () => {
     const issues = [
       issue('s1', 'security', 'critical'),
       issue('s2', 'security', 'warning'),
@@ -115,20 +113,10 @@ describe('pageIssues', () => {
       issue('h1', 'health', 'info'),
     ];
 
-    const page = pageIssues(result(issues), {
-      type: 'performance',
-      limit,
-      readAt,
-    });
+    const page = pageIssues(result(issues), { type: 'performance', limit });
 
     expect(ids(page)).toEqual(['performance:p1']);
     expect(page.total).toBe(1);
-    expect(page.counts).toEqual({
-      all: 3,
-      security: 2,
-      performance: 1,
-      health: 0,
-    });
   });
 
   test('keeps unavailable and unsupported checks', () => {
@@ -144,7 +132,7 @@ describe('pageIssues', () => {
 
     const page = pageIssues(
       { issues: [issue('s1', 'security', 'warning')], checks },
-      { limit, readAt }
+      { limit }
     );
 
     expect(page.checks).toEqual(checks);
@@ -158,7 +146,7 @@ describe('pageIssues', () => {
         i % 2 ? 'warning' : 'critical'
       )
     );
-    const expected = ids(pageIssues(result(issues), { limit: 50, readAt }));
+    const expected = ids(pageIssues(result(issues), { limit: 50 }));
 
     const pages = pageAll(() => result(issues), { limit: 10 });
 
@@ -189,22 +177,20 @@ describe('pageIssues', () => {
       issue('b', 'security', 'warning'),
     ];
 
-    const page = pageIssues(result(issues), { limit: 2, readAt });
+    const page = pageIssues(result(issues), { limit: 2 });
 
     expect(page.issues).toHaveLength(2);
     expect(page.next_cursor).toBeNull();
   });
 
   test('an empty project has one empty page', () => {
-    const page = pageIssues(result([]), { limit, readAt });
+    const page = pageIssues(result([]), { limit });
 
     expect(page).toEqual({
       issues: [],
       total: 0,
-      counts: { all: 0, security: 0, performance: 0, health: 0 },
       checks: complete,
       next_cursor: null,
-      read_at: '2026-11-25T12:00:00.000Z',
     });
   });
 });

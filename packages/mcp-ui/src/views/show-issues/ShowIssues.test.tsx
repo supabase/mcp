@@ -124,15 +124,8 @@ function page({
   return {
     issues: rows,
     ...(total !== undefined && { total }),
-    counts: {
-      all: total ?? 0,
-      security: total ?? 0,
-      performance: 0,
-      health: 0,
-    },
     checks,
     next_cursor,
-    read_at: '2026-11-25T14:02:00Z',
   };
 }
 

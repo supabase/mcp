@@ -1,6 +1,6 @@
 /**
  * Pages a project's issues for views. Pure: it knows nothing about tools or
- * HTTP, and the caller passes in the time the issues were read.
+ * HTTP.
  *
  * Paging uses a keyset cursor: the sort key of the last row on a page.
  */
@@ -33,15 +33,8 @@ export const issueSummarySchema = z.object({
 export const issuesPageSchema = z.object({
   issues: z.array(issueSummarySchema),
   total: z.number().int().nonnegative(),
-  counts: z.object({
-    all: z.number().int().nonnegative(),
-    security: z.number().int().nonnegative(),
-    performance: z.number().int().nonnegative(),
-    health: z.number().int().nonnegative(),
-  }),
   checks: issuesResultSchema.shape.checks,
   next_cursor: z.string().nullable(),
-  read_at: z.string(),
 });
 
 export type IssueSummary = z.infer<typeof issueSummarySchema>;
@@ -142,24 +135,19 @@ export type PageIssuesOptions = {
   after?: SortKey;
   /** Page size. The caller validates it. */
   limit: number;
-  /** When `result` was read. */
-  readAt: Date;
 };
 
 /**
- * Cuts one page out of a whole project's issues. `counts` always covers the
- * whole project; `total` counts the issues that match `type`. `after` is a
- * key from `decodeIssuesCursor`.
+ * Cuts one page out of a project's issues. `total` counts the issues that
+ * match `type`. `after` is a key from `decodeIssuesCursor`.
  */
 export function pageIssues(
   result: IssuesResult,
-  { type = 'all', after, limit, readAt }: PageIssuesOptions
+  { type = 'all', after, limit }: PageIssuesOptions
 ): IssuesPage {
   const all = result.issues
     .flatMap((issue) => toSummary(issue) ?? [])
     .sort((a, b) => compareKeys(keyOf(a), keyOf(b)));
-  const counts = { all: all.length, security: 0, performance: 0, health: 0 };
-  for (const issue of all) counts[issue.category] += 1;
 
   const matching =
     type === 'all' ? all : all.filter((issue) => issue.category === type);
@@ -172,12 +160,10 @@ export function pageIssues(
   return {
     issues,
     total: matching.length,
-    counts,
     checks: result.checks,
     next_cursor:
       last && remaining.length > limit
         ? encodeIssuesCursor(type, keyOf(last))
         : null,
-    read_at: readAt.toISOString(),
   };
 }

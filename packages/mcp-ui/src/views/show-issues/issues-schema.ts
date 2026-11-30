@@ -16,7 +16,6 @@ import { z } from 'zod';
 export type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 export type IssueCategory = IssueSummary['category'];
 export type IssueType = 'all' | IssueCategory;
-export type IssueCounts = IssuesPage['counts'];
 export type IssueCheck = IssuesPage['checks'][number];
 
 /** A row's identity: its category and check id. */
@@ -53,17 +52,8 @@ const pageSchema = z.object({
   // Rows are read one by one below, so one bad row doesn't fail the page.
   issues: z.array(z.unknown()),
   total: optional(count),
-  counts: optional(
-    z.object({
-      all: count,
-      security: count,
-      performance: count,
-      health: count,
-    })
-  ),
   checks: z.array(z.unknown()).catch([]),
   next_cursor: z.string().nullable().catch(null),
-  read_at: optional(z.string()),
 });
 
 const projectSchema = z.object({
@@ -91,11 +81,9 @@ export type ParsedIssuesPage = {
   issues: IssueSummary[];
   /** Issues that match the page's `type`. Absent rather than guessed. */
   total?: number;
-  counts?: IssueCounts;
   checks: IssueCheck[];
   /** `null` on the last page. */
   next_cursor: string | null;
-  read_at?: string;
 };
 
 /** The prompt context as the view reads it: the project id at least. */
@@ -178,12 +166,6 @@ export type SchemaChecks = [
   Assert<Mutual<z.output<typeof categorySchema>, IssueCategory>>,
   Assert<IssuesPage extends ParsedIssuesPage ? true : false>,
   Assert<Required<ParsedIssuesPage> extends IssuesPage ? true : false>,
-  Assert<
-    Mutual<
-      NonNullable<z.output<typeof pageSchema>['counts']>,
-      IssuesPage['counts']
-    >
-  >,
   Assert<PromptContext extends ParsedPromptContext ? true : false>,
   Assert<Required<ParsedPromptContext> extends PromptContext ? true : false>,
   Assert<
