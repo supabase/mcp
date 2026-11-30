@@ -339,7 +339,7 @@ export interface paths {
         };
         /**
          * Get Warehouse Flight SQL connection details
-         * @description Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: Databow. See the [Databow installation guide](https://docs.columnar.tech/databow/installation/) for setup instructions, then connect with `databow --driver flightsql --uri 'grpc+tls://<host>:443' --username postgres --password '<password>'`.
+         * @description Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: `usql -W 'flightsql://postgres@<host>:443?tls=enabled'`.
          *
          *     This endpoint is currently in its **Alpha** stage.
          */
@@ -939,28 +939,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v2/projects/{ref}/environments/{environment}/deploy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Deploy an environment to its branches
-         * @description Starts a run on every branch that uses the environment: the default branch for `production`, every other branch for `development`. Runs are asynchronous. Poll each one with `GET /v1/projects/{project_ref}/actions/{workflow_run_id}`. A branch is skipped and listed with a `skipped_reason` when it is scheduled for deletion, not healthy (for example paused) or has no GitHub connection.
-         *
-         *     This endpoint is currently in its **Beta** stage.
-         */
-        post: operations["v2-deploy-environment"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v2/organizations/{slug}/roles": {
         parameters: {
             query?: never;
@@ -988,11 +966,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Lists pending organization invitations
-         * @description Returns a cursor-paginated list of invitations that have been sent but not yet accepted. Invitation links stop working 24 hours after `invited_at` (see `expires_at`), but an expired invitation stays listed and still blocks re-inviting the same email with the same SSO requirement until it is deleted. To resend, delete it first and create it again with the same `require_sso` value as the original request; revoking an invitation to the owner role requires an owner.
-         */
-        get: operations["v2-list-organization-invitations"];
+        get?: never;
         put?: never;
         /**
          * Creates organization invitations
@@ -1471,7 +1445,7 @@ export interface components {
         APIErrorObject: {
             id?: string;
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
+            code: "bad_request" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
             message: string;
             description?: string;
             links?: {
@@ -4238,82 +4212,6 @@ export interface components {
                 };
             };
         };
-        V2DeployEnvironmentResponse_Output: {
-            error?: {
-                id?: string;
-                /** @enum {string} */
-                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
-                message: string;
-                description?: string;
-                links?: {
-                    [key: string]: {
-                        href: string;
-                        rel?: string;
-                        title?: string;
-                        type?: string;
-                        describedby?: string;
-                        meta?: {
-                            [key: string]: unknown;
-                        };
-                    };
-                };
-                meta?: {
-                    [key: string]: unknown;
-                };
-                issues?: {
-                    id?: string;
-                    code: string;
-                    message: string;
-                    description?: string;
-                    links?: {
-                        [key: string]: {
-                            href: string;
-                            rel?: string;
-                            title?: string;
-                            type?: string;
-                            describedby?: string;
-                            meta?: {
-                                [key: string]: unknown;
-                            };
-                        };
-                    };
-                    meta: {
-                        /**
-                         * Format: uuid
-                         * @description ID of the branch.
-                         */
-                        branch_id: string;
-                        /** @description Ref of the project backing the branch. */
-                        project_ref: string;
-                    };
-                }[];
-            };
-            data: {
-                /**
-                 * @description Resource type.
-                 * @enum {string}
-                 */
-                type: "environment_deployment";
-                attributes: {
-                    /**
-                     * Format: uuid
-                     * @description ID of the branch.
-                     */
-                    branch_id: string;
-                    /** @description Ref of the project backing the branch. */
-                    project_ref: string;
-                    /** @description Name of the branch. */
-                    branch_name: string;
-                    /** @description ID of the run started on the branch. Poll it with `GET /v1/projects/{project_ref}/actions/{workflow_run_id}`. */
-                    workflow_run_id?: string;
-                    /**
-                     * @description Why no run was started: the branch is scheduled for deletion, its project is not `ACTIVE_HEALTHY` (for example paused) or it has no GitHub connection (the project is not connected to a repository or the branch tracks no git branch).
-                     * @enum {string}
-                     */
-                    skipped_reason?: "deletion_scheduled" | "project_not_healthy" | "no_git_connection";
-                };
-            }[];
-        };
         V2ListRolesResponse_Output: {
             data: {
                 /**
@@ -4329,78 +4227,6 @@ export interface components {
                     name: string;
                 };
             }[];
-        };
-        V2ListInvitationsResponse_Output: {
-            data: {
-                /**
-                 * @description Resource type.
-                 * @enum {string}
-                 */
-                type: "organization_invitation";
-                /**
-                 * @description Invitation id
-                 * @example 1024
-                 */
-                id: string;
-                attributes: {
-                    /**
-                     * Format: email
-                     * @description Email address of the invitation recipient.
-                     * @example hello@example.com
-                     */
-                    email: string;
-                    /**
-                     * @description Role the invitee will receive. For project-scoped invitations this is the base role name. Null if the role no longer exists.
-                     * @example developer
-                     * @enum {string|null}
-                     */
-                    role: "owner" | "administrator" | "developer" | "read-only" | "no-access" | null;
-                    /** @description Projects the role is scoped to. Empty array for org-wide invitations. */
-                    projects: {
-                        /**
-                         * @description Project ref
-                         * @example abcjuqabhgwjjutfvtpa
-                         */
-                        ref: string;
-                        /** @description Project name */
-                        name: string;
-                    }[];
-                    /** @description Whether the invitation is bound to an SSO provider, so it can only be accepted by an SSO account from that provider. Pending invitations are unique per email and SSO binding; to re-create one, send the same `require_sso` value as the original request. */
-                    require_sso: boolean;
-                    /**
-                     * @description When the invitation was created (ISO 8601).
-                     * @example 2026-09-04T18:23:40.324Z
-                     */
-                    invited_at: string;
-                    /**
-                     * @description When the invitation link stops working (ISO 8601), 24 hours after `invited_at`. The invitation remains listed after this until it is deleted.
-                     * @example 2026-09-05T18:23:40.324Z
-                     */
-                    expires_at: string;
-                };
-            }[];
-            links: {
-                /**
-                 * @description URL path to the first page if available.
-                 * @example /v2/organizations/my-org/members/invitations?page[size]=10
-                 */
-                first?: string | null;
-                /**
-                 * @description URL path to the previous page.
-                 * @example /v2/organizations/my-org/members/invitations?page[size]=10&page[before]=019adf7d-4513-74c5-bb9a-f1bc0f7a95d7
-                 */
-                prev: string | null;
-                /**
-                 * @description URL path to the next page.
-                 * @example /v2/organizations/my-org/members/invitations?page[size]=10&page[after]=019adf7d-4513-7062-b292-78b86cc470a4
-                 */
-                next: string | null;
-                /**
-                 * @description URL path to the last page if available.
-                 * @example /v2/organizations/my-org/members/invitations?page[size]=10&page[after]=019adf7d-4513-71ba-b264-21900edb4295
-                 */
-                last?: string | null;
-            };
         };
         V2CreateInvitationsRequest: {
             data: {
@@ -4443,7 +4269,7 @@ export interface components {
             error?: {
                 id?: string;
                 /** @enum {string} */
-                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
+                code: "bad_request" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
                 message: string;
                 description?: string;
                 links?: {
@@ -8584,75 +8410,6 @@ export interface operations {
             };
         };
     };
-    "v2-deploy-environment": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project ref */
-                ref: string;
-                /** @description Environment of the project. The default branch uses `production`, every other branch `development`. */
-                environment: "production" | "development";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["V2DeployEnvironmentResponse_Output"];
-                };
-            };
-            /** @description Not the root project */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-            /** @description Forbidden action */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-            /** @description Rate limit exceeded */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-            /** @description Failed to start a run on any branch */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-        };
-    };
     "v2-list-organization-roles": {
         parameters: {
             query?: never;
@@ -8675,89 +8432,6 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-            /** @description Forbidden action */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-            /** @description Rate limit exceeded */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-        };
-    };
-    "v2-list-organization-invitations": {
-        parameters: {
-            query?: {
-                page?: {
-                    /**
-                     * @description Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.
-                     * @example 1024
-                     */
-                    before?: string;
-                    /**
-                     * @description Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.
-                     * @example 1024
-                     */
-                    after?: string;
-                    /**
-                     * @description Up to how many records to return.
-                     *
-                     *     Minimum: 1. Maximum: 100.
-                     * @default 20
-                     * @example 10
-                     */
-                    size?: string;
-                };
-                filter?: {
-                    /** Format: email */
-                    email?: string;
-                };
-            };
-            header?: never;
-            path: {
-                /** @description Organization slug */
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["V2ListInvitationsResponse_Output"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
-            402: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8836,15 +8510,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description An invitation with the same SSO requirement is already pending for one of the emails, or the user is already a member. Delete the pending invitation to resend it; revoking an invitation to the owner role requires an owner. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
             /** @description Rate limit exceeded */
             429: {
                 headers: {
@@ -8900,15 +8565,6 @@ export interface operations {
             };
             /** @description Forbidden action */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseBody"];
-                };
-            };
-            /** @description No pending invitation exists for one of the emails. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
