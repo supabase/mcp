@@ -839,6 +839,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/projects/{ref}/analytics/traces/{trace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get spans for a trace
+         * @description Returns the spans of a distributed trace that belong to this project. Returns an empty list if nothing matches.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-get-trace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/projects/{ref}/environments/{environment}/variables": {
         parameters: {
             query?: never;
@@ -4140,6 +4162,37 @@ export interface components {
                 };
             }[];
         };
+        ListSpansResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "span";
+                id: string;
+                attributes: {
+                    /** @description Parent span ID, or null for a root span or when the parent is not visible */
+                    parent_span_id: string | null;
+                    service_name: string;
+                    span_name: string;
+                    /** @description internal, client, server, producer or consumer */
+                    span_kind: string;
+                    /** @description unset, ok or error */
+                    status_code: string;
+                    /** @description Span start, ISO 8601 UTC */
+                    start_time: string;
+                    /** @description Span duration in nanoseconds */
+                    duration_ns: number;
+                };
+            }[];
+            meta: {
+                /**
+                 * @description Spans that are untagged or sampled are missing
+                 * @enum {boolean}
+                 */
+                partial: true;
+            };
+        };
         V2ListEnvironmentVariablesResponse_Output: {
             data: {
                 /**
@@ -7095,7 +7148,7 @@ export interface operations {
                     /** @description Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param. */
                     after?: string;
                     /**
-                     * @description Up to how many records to return.
+                     * @description String-encoded number specifying up to how many records to return. Default: 20.
                      *
                      *     Minimum: 1. Maximum: 100.
                      * @default 20
@@ -8176,6 +8229,57 @@ export interface operations {
             };
         };
     };
+    "v2-get-trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ref */
+                ref: string;
+                /** @description Trace ID (W3C Trace Context, 32 lowercase hex characters) */
+                trace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSpansResponse_Output"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
     "v2-list-environment-variables": {
         parameters: {
             query?: never;
@@ -8717,7 +8821,7 @@ export interface operations {
                      */
                     after?: string;
                     /**
-                     * @description Up to how many records to return.
+                     * @description String-encoded number specifying up to how many records to return. Default: 20.
                      *
                      *     Minimum: 1. Maximum: 100.
                      * @default 20
@@ -8942,7 +9046,7 @@ export interface operations {
                      */
                     after?: string;
                     /**
-                     * @description Up to how many records to return.
+                     * @description String-encoded number specifying up to how many records to return. Default: 20.
                      *
                      *     Minimum: 1. Maximum: 100.
                      * @default 20
@@ -9149,7 +9253,7 @@ export interface operations {
                     /** @description Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param. */
                     after?: string;
                     /**
-                     * @description Up to how many records to return.
+                     * @description String-encoded number specifying up to how many records to return. Default: 20.
                      *
                      *     Minimum: 1. Maximum: 100.
                      * @default 20
@@ -9223,7 +9327,7 @@ export interface operations {
                      */
                     after?: string;
                     /**
-                     * @description Up to how many records to return.
+                     * @description String-encoded number specifying up to how many records to return. Default: 20.
                      *
                      *     Minimum: 1. Maximum: 100.
                      * @default 20
