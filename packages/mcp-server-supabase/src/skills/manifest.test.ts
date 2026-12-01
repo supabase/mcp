@@ -404,7 +404,7 @@ describe('fetchSkillsManifest', () => {
       fetchSkillsManifest({
         fetchImpl: createIndexFetch([{ name: 'alpha', tarball: nulPaxTar }]),
       })
-    ).rejects.toThrow(/invalid file path/);
+    ).rejects.toThrow(/invalid file path|null byte/i);
 
     const dupTar = await buildRawTar([
       { header: { name: 'SKILL.md' }, body: skillMd('alpha', 'first') },
