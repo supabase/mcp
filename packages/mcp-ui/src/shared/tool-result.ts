@@ -1,4 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/client';
+import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 
 const FALLBACK_ERROR = 'The tool call failed.';
 
@@ -84,4 +85,33 @@ export const VIEW_INSTANCE_ID_META_KEY = 'supabase.com/viewInstanceId';
 export function readViewInstanceId(result: CallToolResult): string | undefined {
   const value = result._meta?.[VIEW_INSTANCE_ID_META_KEY];
   return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * The `_meta` key carrying the PostHog config views send product events to.
+ * `TELEMETRY_META_KEY` in mcp-server-supabase `src/apps/index.ts`.
+ */
+export const TELEMETRY_META_KEY =
+  'supabase.com/telemetry' satisfies McpAppsTelemetry.MetaKey;
+
+/**
+ * The telemetry config from a tool result's `_meta`, or `undefined` unless it
+ * has a non-empty `posthogKey` and an `https:` `posthogHost` (kept as its
+ * origin). Absent whenever the embedder didn't configure telemetry.
+ */
+export function readTelemetryConfig(
+  result: CallToolResult
+): McpAppsTelemetry.Config | undefined {
+  const value = result._meta?.[TELEMETRY_META_KEY];
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { posthogHost, posthogKey } = value as Record<string, unknown>;
+  if (typeof posthogKey !== 'string' || !posthogKey) return undefined;
+  if (typeof posthogHost !== 'string') return undefined;
+  try {
+    const url = new URL(posthogHost);
+    if (url.protocol !== 'https:') return undefined;
+    return { posthogHost: url.origin, posthogKey };
+  } catch {
+    return undefined;
+  }
 }

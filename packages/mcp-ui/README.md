@@ -26,6 +26,22 @@ A view gives the tools the model can call to `useMcpView`'s `tools`: a function 
 
 `show-issues` registers `refresh_issues_view`. It reloads the list as Refresh does and returns one line, such as "Issues reloaded: 21 issues, was 23." It has no `app_` prefix: that marks a server tool only the view calls, and a view tool is the opposite, a tool the model calls.
 
+### Telemetry
+
+Off unless the embedder passes `appsTelemetry: { posthogHost, posthogKey }` to `createSupabaseMcpServer` (the CLI reads `SUPABASE_MCP_POSTHOG_KEY` and `SUPABASE_MCP_POSTHOG_HOST`, both required; the library never reads the environment). The key is a PostHog project key, which is public and can only write events. The host must be `https:`. The server then sends the config in each view tool result's `_meta['supabase.com/telemetry']`, next to the view instance ID, and adds the host to the views' CSP `connectDomains`, which is otherwise empty.
+
+`src/shared/telemetry.ts` sends events straight to PostHog's capture endpoint with `fetch`, fire-and-forget: a failure never reaches the view. Each event is keyed on the server-minted view instance ID (so it joins the server's logs), creates no person profile, skips GeoIP, and carries the view, the host (`claude`, `chatgpt` or `other`, plus its reported name and version) and only the properties its type enumerates:
+
+| Event | Properties |
+| --- | --- |
+| `mcp_app_view_mounted` | `display_mode`. Once per view instance |
+| `mcp_app_link_opened` | `destination`: `studio`, `docs` or `other`, never the URL |
+| `mcp_app_issue_selected` | the issue's lint name, category, severity and affected count, whether it is now selected, the selection size |
+| `mcp_app_followup_sent` | `action`, `outcome` (`sent`, `refused` or `invalid`), the number of issues and their lint names |
+| `mcp_app_view_refreshed` | `trigger` (`user` for Refresh, `agent` for `refresh_issues_view`) and `outcome`, once the reload settles. Paging sends nothing |
+
+No prompt, SQL, table or schema name, issue title or detail, project ref or URL is sent. `useMcpView`'s `track` is a no-op without the config or a view instance ID.
+
 ## Develop a view
 
 Views render in [MCP Inspector](https://github.com/modelcontextprotocol/inspector), a full MCP Apps host. From the repo root, in two terminals:

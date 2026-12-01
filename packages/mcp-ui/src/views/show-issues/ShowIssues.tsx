@@ -1,4 +1,5 @@
 import '../../shared/button.css';
+import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import type { ReactNode } from 'react';
 import { useAnnouncement } from '../../shared/Announcer';
 import { RefreshIcon, SpinnerIcon } from '../../shared/icons';
@@ -40,6 +41,7 @@ const plural = (count: number, noun: string) =>
  */
 export function ShowIssues() {
   const view = useMcpView<unknown>('supabase-show-issues', {
+    view: 'issues' satisfies McpAppsTelemetry.View,
     read: readViewData,
     // Read after each render, so `refresh_issues_view` acts on the issues
     // view as `useIssues` returns it below.

@@ -8,7 +8,11 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ToolCallError } from '../../shared/call-tool';
-import { MessageTooLongError } from '../../shared/send-message';
+import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
+import {
+  EmptyMessageError,
+  MessageTooLongError,
+} from '../../shared/send-message';
 import { useMachine } from '../../shared/use-machine';
 import type { McpView } from '../../shared/use-mcp-view';
 import { useSupersession } from '../../shared/use-supersession';
@@ -29,7 +33,12 @@ import {
 import { type ListModel, presentList } from './list-model';
 import { reviewIssuesPrompt } from './prompts';
 import { CANNOT_RELOAD_MESSAGE, type Reload } from './refresh-tool';
-import { type Selection, selectionContext } from './selection';
+import {
+  emptySelection,
+  issueKey,
+  type Selection,
+  selectionContext,
+} from './selection';
 import {
   initialViewState,
   type ViewEffect,
@@ -150,6 +159,7 @@ export function useIssues(view: McpView<unknown>): IssuesView {
     callTool,
     sendMessage,
     updateModelContext,
+    track,
   } = view;
 
   // Keyed on the data, not `toolCall`, which can be a new object each render.
@@ -217,6 +227,9 @@ export function useIssues(view: McpView<unknown>): IssuesView {
 
   // The first-page fetch in flight, if any, for a reload to wait on.
   const firstPage = useRef<Promise<PageOutcome | undefined>>(undefined);
+  // The selection as of the machine's last change, which a toggle reads
+  // right after it is sent (the rendered state can be a step behind).
+  const currentSelection = useRef<Selection>(emptySelection);
 
   /** Builds the prompt for `issues` and sends it as the user. */
   async function handOff(
@@ -227,10 +240,23 @@ export function useIssues(view: McpView<unknown>): IssuesView {
       send({ type: 'sendFailed', message: SEND_FAILED_MESSAGE });
       return;
     }
+    const followup = (outcome: 'sent' | 'refused' | 'invalid') =>
+      track('mcp_app_followup_sent', {
+        action: 'review_selected',
+        outcome,
+        selected_count: issues.length,
+        lint_names: [...new Set(issues.map((issue) => issue.id))],
+      });
     try {
       await sendMessage(reviewIssuesPrompt(context, issues));
+      followup('sent');
       send({ type: 'sent' });
     } catch (err) {
+      followup(
+        err instanceof MessageTooLongError || err instanceof EmptyMessageError
+          ? 'invalid'
+          : 'refused'
+      );
       send({
         type: 'sendFailed',
         message:
@@ -265,6 +291,7 @@ export function useIssues(view: McpView<unknown>): IssuesView {
         // Best effort: the selection is also in the Review message, and a
         // failed update has nothing the user could do about it.
         case 'shareSelection':
+          currentSelection.current = effect.selection;
           updateModelContext?.(selectionContext(effect.selection)).catch(
             () => {}
           );
@@ -332,14 +359,26 @@ export function useIssues(view: McpView<unknown>): IssuesView {
 
   const { listing } = state.list;
 
-  const startOver = () => {
+  /**
+   * Reloads from the first page. Tracked once the refresh's fetch settles,
+   * and not at all when a first-page load already in flight makes the
+   * machine refuse the refresh, or when it is refused once the view retires.
+   */
+  const startOver = (trigger: McpAppsTelemetry.RefreshTrigger) => {
     setPage(0);
-    send({ type: 'list', event: { type: 'refresh' } });
+    if (!send({ type: 'list', event: { type: 'refresh' } })) return;
+    void firstPage.current?.then((outcome) => {
+      if (!outcome) return;
+      track('mcp_app_view_refreshed', {
+        trigger,
+        outcome: outcome.type === 'pageLoaded' ? 'success' : 'error',
+      });
+    });
   };
 
   const reload: Reload = async () => {
     const before = listingCount(listing);
-    startOver();
+    startOver('agent');
     // The refresh's fetch, or the first-page fetch already in flight.
     const loading = firstPage.current;
     if (!loading) throw new Error('The issues view did not reload.');
@@ -360,7 +399,7 @@ export function useIssues(view: McpView<unknown>): IssuesView {
   const opening = !delivered && openFailure === undefined;
   const server: ServerAccess =
     callTool && (scope || opening)
-      ? { kind: 'tools', refresh: startOver, reload }
+      ? { kind: 'tools', refresh: () => startOver('user'), reload }
       : { kind: 'delivered' };
 
   const review: ReviewAction | undefined = sendMessage
@@ -381,7 +420,18 @@ export function useIssues(view: McpView<unknown>): IssuesView {
     next: () => setPage(list.page + 1),
     selecting: review && {
       selection: state.selection,
-      toggle: (issue) => send({ type: 'toggled', issue }),
+      toggle: (issue) => {
+        if (!send({ type: 'toggled', issue })) return;
+        const selection = currentSelection.current;
+        track('mcp_app_issue_selected', {
+          lint_name: issue.id,
+          category: issue.category,
+          severity: issue.severity,
+          affected_count: issue.affected_count,
+          selected_count: selection.size,
+          selected: selection.has(issueKey(issue)),
+        });
+      },
       clear: () => send({ type: 'cleared' }),
       review,
     },

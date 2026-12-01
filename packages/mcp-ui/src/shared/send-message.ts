@@ -24,6 +24,14 @@ export class MessageTooLongError extends Error {
   }
 }
 
+/** Thrown when a message is blank once tidied: there is nothing to send. */
+export class EmptyMessageError extends Error {
+  constructor() {
+    super('The message is empty.');
+    this.name = 'EmptyMessageError';
+  }
+}
+
 /** Collapses the runs of blank lines and of spaces or tabs that Claude refuses. */
 function tidyMessageText(text: string) {
   return text
@@ -37,13 +45,14 @@ export type SendMessage = (text: string) => Promise<void>;
 
 /**
  * Sends `text` as a user message, tidied to fit what Claude accepts. Throws
- * when the text is blank or too long (a `MessageTooLongError`; nothing is sent
- * then, since cutting what the user chose to send would mislead the
- * assistant), when the host returns an error result, and on transport errors.
+ * when the text is blank (an `EmptyMessageError`) or too long (a
+ * `MessageTooLongError`; nothing is sent then, since cutting what the user
+ * chose to send would mislead the assistant), when the host returns an error
+ * result, and on transport errors.
  */
 export async function sendMessage(app: App, text: string): Promise<void> {
   const tidy = tidyMessageText(text);
-  if (!tidy) throw new Error('The message is empty.');
+  if (!tidy) throw new EmptyMessageError();
   if (tidy.length > MESSAGE_MAX_CHARS) throw new MessageTooLongError();
   const result = await app.sendMessage({
     role: 'user',

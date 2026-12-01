@@ -2,8 +2,10 @@ import type { CallToolResult } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import {
   parseToolResult,
+  readTelemetryConfig,
   readToolError,
   readViewData,
+  TELEMETRY_META_KEY,
   VIEW_DATA_META_KEY,
 } from './tool-result';
 
@@ -101,5 +103,52 @@ describe('readViewData', () => {
     };
     expect(readViewData(r)).toBeUndefined();
     expect(readViewData(result('Opened the issues view.'))).toBeUndefined();
+  });
+});
+
+describe('readTelemetryConfig', () => {
+  const withMeta = (value: unknown): CallToolResult => ({
+    ...result('{}'),
+    _meta: { [TELEMETRY_META_KEY]: value },
+  });
+
+  it('reads an https host, as its origin, and a key', () => {
+    expect(
+      readTelemetryConfig(
+        withMeta({
+          posthogHost: 'https://us.i.posthog.com/',
+          posthogKey: 'phc_key',
+        })
+      )
+    ).toEqual({
+      posthogHost: 'https://us.i.posthog.com',
+      posthogKey: 'phc_key',
+    });
+  });
+
+  it.each([
+    ['no meta', undefined],
+    ['a string', 'https://us.i.posthog.com'],
+    ['null', null],
+    [
+      'an http host',
+      { posthogHost: 'http://us.i.posthog.com', posthogKey: 'k' },
+    ],
+    ['a garbage host', { posthogHost: 'nope', posthogKey: 'k' }],
+    ['a missing host', { posthogKey: 'k' }],
+    [
+      'an empty key',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: '' },
+    ],
+    [
+      'a numeric key',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: 1 },
+    ],
+  ])('is undefined for %s', (_, value) => {
+    expect(readTelemetryConfig(withMeta(value))).toBeUndefined();
+  });
+
+  it('is undefined without _meta', () => {
+    expect(readTelemetryConfig(result('{}'))).toBeUndefined();
   });
 });
