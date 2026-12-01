@@ -37,6 +37,7 @@ const PLATFORM_ZOD_VERSION = '4.4.3';
 // exactly, rather than left as a range, so this gate can't silently start
 // exercising a newer SDK release than the one the package actually targets.
 const SDK_VERSION = '2.4.0';
+const SDK_NODE_VERSION = '2.0.0';
 
 // TypeScript used to typecheck the packed `.d.ts` surface in the fixture.
 // Matches the minimum version the workspace itself develops against.
@@ -145,7 +146,7 @@ function writeFixtureProject(consumerDir, { supabase, utils }) {
       [UTILS_PACKAGE_NAME]: `file:${utils.tarballPath}`,
       '@modelcontextprotocol/server': SDK_VERSION,
       '@modelcontextprotocol/client': SDK_VERSION,
-      '@modelcontextprotocol/node': SDK_VERSION,
+      '@modelcontextprotocol/node': SDK_NODE_VERSION,
       zod: PLATFORM_ZOD_VERSION,
     },
     devDependencies: {
