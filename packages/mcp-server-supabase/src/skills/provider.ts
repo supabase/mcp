@@ -1,227 +1,123 @@
 import {
-  AGENT_SKILLS_INDEX_URL,
-  DEFAULT_SKILLS_FETCH_TIMEOUT_MS,
-  DEFAULT_SKILLS_TTL_MS,
-} from './constants.js';
-import {
   emitSkillsEvent,
-  sanitizeSkillsErrorMessage,
+  SkillsRefreshError,
   type SkillsEventHandler,
 } from './events.js';
-import {
-  assertValidFetchTimeoutMs,
-  fetchSkillsManifestWithStats,
-  type FetchSkillsManifestOptions,
-  type SkillsManifest,
-  type SupabaseSkill,
-} from './manifest.js';
+import { fetchSkills, type SupabaseSkill } from './manifest.js';
 
-export type SkillsProviderOptions = Omit<
-  FetchSkillsManifestOptions,
-  'previousSkills'
-> & {
-  /**
-   * How long a fetched manifest is served before the next call re-fetches
-   * it. Defaults to {@linkcode DEFAULT_SKILLS_TTL_MS}.
-   */
-  ttlMs?: number;
-  /** Injectable clock for tests. Defaults to `Date.now`. */
-  now?: () => number;
-  /** Pass a stable function reference to share the process-scoped cache via `getSharedSkillsProvider`. */
+/**
+ * Discovery index from the latest `supabase/agent-skills` GitHub release.
+ * Each entry names a `.tar.gz` archive and its sha256 digest.
+ */
+export const AGENT_SKILLS_INDEX_URL =
+  'https://github.com/supabase/agent-skills/releases/latest/download/index.json';
+
+/** How long fetched skills are served before a background refresh starts. */
+export const SKILLS_TTL_MS = 5 * 60 * 1000;
+
+export type SkillsProviderOptions = {
+  /** Discovery index URL. Defaults to {@linkcode AGENT_SKILLS_INDEX_URL}. */
+  indexUrl?: string;
+  /** Injectable for tests; a provider with a custom fetch is never shared. */
+  fetchImpl?: typeof fetch;
+  /** Refresh and skip events. A shared provider keeps the first handler it was created with. */
   onEvent?: SkillsEventHandler;
 };
 
-export type SkillsProvider = {
-  readonly ttlMs: number;
-  /**
-   * Returns the current skills manifest. Fresh hits return immediately;
-   * expired hits with `ttlMs > 0` return a stale manifest (`stale: true`)
-   * and trigger a single-flight background refresh, keeping the
-   * last-known-good manifest if it fails. `ttlMs: 0` awaits a fresh fetch.
-   */
-  getManifest(): Promise<SkillsManifest>;
-  /** Drops the cached manifest so the next `getManifest()` call re-fetches. */
-  invalidate(): void;
+export type SkillsManifest = {
+  skills: readonly SupabaseSkill[];
+  /** True while a background refresh is replacing an expired manifest. */
+  stale: boolean;
 };
 
-const MAX_SHARED_PROVIDERS = 32;
-
-export function assertValidTtlMs(ttlMs: number, name = 'ttlMs'): void {
-  if (!Number.isSafeInteger(ttlMs) || ttlMs < 0) {
-    throw new RangeError(
-      `${name} must be a non-negative safe integer, got ${ttlMs}`
-    );
-  }
-}
-
-function resolveProviderConfig(options: SkillsProviderOptions) {
-  const ttlMs =
-    options.ttlMs === undefined ? DEFAULT_SKILLS_TTL_MS : options.ttlMs;
-  assertValidTtlMs(ttlMs, 'ttlMs');
-
-  const fetchTimeoutMs =
-    options.fetchTimeoutMs === undefined
-      ? DEFAULT_SKILLS_FETCH_TIMEOUT_MS
-      : options.fetchTimeoutMs;
-  assertValidFetchTimeoutMs(fetchTimeoutMs);
-
-  return { ttlMs, fetchTimeoutMs };
-}
+export type SkillsProvider = {
+  getManifest(): Promise<SkillsManifest>;
+};
 
 /**
- * Caches fetched skills manifests in memory with TTL and stale-while-revalidate
- * so a busy server doesn't re-download and re-unpack every archive per call.
+ * In-memory stale-while-revalidate cache over {@linkcode fetchSkills}: the
+ * first call awaits a fetch, expired hits are served stale while one
+ * background refresh runs, and a failed refresh keeps the last good manifest.
  */
-export function createSkillsProvider(
-  options: SkillsProviderOptions = {}
-): SkillsProvider {
-  const { ttlMs, fetchTimeoutMs } = resolveProviderConfig(options);
-  const { now = Date.now, onEvent, ttlMs: _ttlMs, ...fetchOptions } = options;
-  let cached: { manifest: SkillsManifest; expiresAt: number } | undefined;
-  let inflight: Promise<SkillsManifest> | undefined;
-  let generation = 0;
+export function createSkillsProvider({
+  indexUrl = AGENT_SKILLS_INDEX_URL,
+  fetchImpl,
+  onEvent,
+}: SkillsProviderOptions = {}): SkillsProvider {
+  let cached:
+    | { skills: readonly SupabaseSkill[]; expiresAt: number }
+    | undefined;
+  let inflight: Promise<readonly SupabaseSkill[]> | undefined;
 
-  async function refresh(
-    myGeneration: number,
-    background: boolean,
-    previousSkills?: readonly SupabaseSkill[]
-  ): Promise<SkillsManifest> {
-    const startedAt = now();
-    try {
-      const { manifest, fetchedArchives, reusedArchives } =
-        await fetchSkillsManifestWithStats({
-          ...fetchOptions,
-          fetchTimeoutMs,
-          previousSkills,
+  function refresh(background: boolean) {
+    inflight ??= (async () => {
+      const startedAt = Date.now();
+      try {
+        const { skills, fetchedArchives, reusedArchives } = await fetchSkills({
+          indexUrl,
+          fetchImpl,
+          previous: cached?.skills,
           onEvent,
-          drainBeforeReject: background,
         });
-      const completedAt = now();
-      if (myGeneration === generation) {
-        cached = { manifest, expiresAt: completedAt + ttlMs };
+        cached = { skills, expiresAt: Date.now() + SKILLS_TTL_MS };
+        emitSkillsEvent(onEvent, {
+          type: 'refresh_succeeded',
+          background,
+          durationMs: Date.now() - startedAt,
+          skillCount: skills.length,
+          fetchedArchives,
+          reusedArchives,
+        });
+        return skills;
+      } catch (error) {
+        emitSkillsEvent(onEvent, {
+          type: 'refresh_failed',
+          background,
+          durationMs: Date.now() - startedAt,
+          message:
+            error instanceof SkillsRefreshError
+              ? error.message
+              : 'skills refresh failed',
+        });
+        throw error;
+      } finally {
+        inflight = undefined;
       }
-      emitSkillsEvent(onEvent, {
-        type: 'refresh_succeeded',
-        background,
-        durationMs: Math.max(0, completedAt - startedAt),
-        skillCount: manifest.skills.length,
-        fetchedArchives,
-        reusedArchives,
-      });
-      return manifest;
-    } catch (error) {
-      emitSkillsEvent(onEvent, {
-        type: 'refresh_failed',
-        background,
-        durationMs: Math.max(0, now() - startedAt),
-        message: sanitizeSkillsErrorMessage(error),
-      });
-      throw error;
-    }
-  }
-
-  function startRefresh(
-    background: boolean,
-    previousSkills?: readonly SupabaseSkill[]
-  ): Promise<SkillsManifest> {
-    if (!inflight) {
-      const myGeneration = generation;
-      const promise = refresh(myGeneration, background, previousSkills).finally(
-        () => {
-          if (inflight === promise) {
-            inflight = undefined;
-          }
-        }
-      );
-      inflight = promise;
-    }
+    })();
     return inflight;
   }
 
   return {
-    ttlMs,
     async getManifest() {
-      if (cached && ttlMs > 0) {
-        const { manifest, expiresAt } = cached;
-        if (expiresAt > now()) {
-          emitSkillsEvent(onEvent, {
-            type: 'cache_hit',
-            stale: false,
-            skillCount: manifest.skills.length,
-          });
-          return manifest;
-        }
-        const staleGeneration = generation;
-        emitSkillsEvent(onEvent, {
-          type: 'cache_hit',
-          stale: true,
-          skillCount: manifest.skills.length,
-        });
-        if (generation === staleGeneration && !inflight) {
-          void startRefresh(true, manifest.skills).catch(() => {
-            if (!onEvent) {
-              console.error('[skills] background refresh failed');
-            }
-          });
-        }
-        return { ...manifest, stale: true };
+      if (!cached) {
+        return { skills: await refresh(false), stale: false };
       }
-
-      return startRefresh(false, cached?.manifest.skills);
-    },
-    invalidate() {
-      generation++;
-      cached = undefined;
-      inflight = undefined;
+      const stale = cached.expiresAt <= Date.now();
+      if (stale) {
+        void refresh(true).catch(() => {});
+      }
+      return { skills: cached.skills, stale };
     },
   };
 }
 
 const sharedProviders = new Map<string, SkillsProvider>();
-const onEventIds = new WeakMap<SkillsEventHandler, number>();
-let nextOnEventId = 1;
-
-function getOnEventKey(onEvent: SkillsEventHandler | undefined): number {
-  if (!onEvent) return 0;
-  let id = onEventIds.get(onEvent);
-  if (id === undefined) {
-    id = nextOnEventId++;
-    onEventIds.set(onEvent, id);
-  }
-  return id;
-}
 
 /**
- * Returns a process-scoped {@linkcode SkillsProvider} keyed by its cache and
- * fetch options so stateless per-request servers share a single TTL cache.
- * Calls with injected `fetchImpl` or `now` return an isolated provider.
+ * Returns the process-wide provider for `indexUrl`, so servers created per
+ * request share one cache.
  */
 export function getSharedSkillsProvider(
   options: SkillsProviderOptions = {}
 ): SkillsProvider {
-  const { ttlMs, fetchTimeoutMs } = resolveProviderConfig(options);
-
-  if (options.fetchImpl !== undefined || options.now !== undefined) {
+  if (options.fetchImpl) {
     return createSkillsProvider(options);
   }
-
-  const key = JSON.stringify([
-    options.indexUrl ?? AGENT_SKILLS_INDEX_URL,
-    ttlMs,
-    fetchTimeoutMs,
-    options.userAgent ?? '',
-    getOnEventKey(options.onEvent),
-  ]);
-  let provider = sharedProviders.get(key);
+  const indexUrl = options.indexUrl ?? AGENT_SKILLS_INDEX_URL;
+  let provider = sharedProviders.get(indexUrl);
   if (!provider) {
-    if (sharedProviders.size >= MAX_SHARED_PROVIDERS) {
-      const oldestKey = sharedProviders.keys().next().value;
-      if (oldestKey !== undefined) {
-        sharedProviders.delete(oldestKey);
-      }
-    }
     provider = createSkillsProvider(options);
-    sharedProviders.set(key, provider);
+    sharedProviders.set(indexUrl, provider);
   }
   return provider;
 }

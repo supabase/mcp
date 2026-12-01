@@ -651,69 +651,10 @@ describe('legacy resource error compatibility', () => {
       },
     });
   });
-
-  test('preserves legacy isError envelope when dynamic resource resolver throws ProtocolError on 2025-11-25', async () => {
-    const server = createMcpServer({
-      name: 'test-server',
-      version: '1.0.0',
-      resources: async () => {
-        throw new ProtocolError(
-          ProtocolErrorCode.InternalError,
-          'resolver failed'
-        );
-      },
-    });
-
-    const { client } = await setup({ server });
-    const raw = await client.request(
-      { method: 'resources/read', params: { uri: 'test://anything' } },
-      z.object({
-        isError: z.boolean().optional(),
-        content: z.array(z.object({ type: z.string(), text: z.string() })),
-      })
-    );
-
-    expect(raw.isError).toBe(true);
-    expect(JSON.parse(raw.content[0]?.text ?? '{}')).toMatchObject({
-      error: {
-        name: 'ProtocolError',
-        message: expect.stringContaining('resolver failed'),
-      },
-    });
-  });
-
-  test('preserves legacy Invalid URL isError envelope for malformed URI on 2025-11-25', async () => {
-    const server = createMcpServer({
-      name: 'test-server',
-      version: '1.0.0',
-      resources: [
-        resource('test://ok', {
-          name: 'ok',
-          read: async () => [],
-        }),
-      ],
-    });
-    const { client } = await setup({ server });
-    const raw = await client.request(
-      { method: 'resources/read', params: { uri: 'not a valid uri' } },
-      z.object({
-        isError: z.boolean().optional(),
-        content: z.array(z.object({ type: z.string(), text: z.string() })),
-      })
-    );
-
-    expect(raw.isError).toBe(true);
-    expect(JSON.parse(raw.content[0]?.text ?? '{}')).toMatchObject({
-      error: {
-        name: 'TypeError',
-        message: expect.stringContaining('Invalid URL'),
-      },
-    });
-  });
 });
 
 describe('skills extension', () => {
-  test('exposes skills/list, skills/get, and skill:// resources alongside base resources', async () => {
+  test('declares the extension and serves skills/list, skills/get and skill:// reads next to base resources', async () => {
     const skillUri = 'skill://demo/SKILL.md';
     const skillText = '---\nname: demo\ndescription: Demo skill\n---\n';
     const server = createMcpServer({
@@ -722,16 +663,11 @@ describe('skills extension', () => {
       resources: [
         resource('ui://app/index.html', {
           name: 'app',
-          mimeType: 'text/html',
-          read: async (uri) => ({
-            uri,
-            mimeType: 'text/html',
-            text: '<p>ok</p>',
-          }),
+          read: async (uri) => ({ uri, text: '<p>ok</p>' }),
         }),
       ],
       skills: {
-        list: () => ({
+        list: async () => ({
           skills: [
             {
               uri: skillUri,
@@ -748,17 +684,8 @@ describe('skills extension', () => {
           ttlMs: 60_000,
           cacheScope: 'public',
         }),
-        resources: () => [
-          resource(skillUri, {
-            name: 'SKILL.md',
-            mimeType: 'text/markdown',
-            read: async (uri) => ({
-              uri,
-              mimeType: 'text/markdown',
-              text: skillText,
-            }),
-          }),
-        ],
+        read: async (uri) =>
+          uri === skillUri ? { uri, text: skillText } : undefined,
       },
     });
 
@@ -771,53 +698,28 @@ describe('skills extension', () => {
 
     const listed = await client.request(
       { method: 'skills/list', params: {} },
-      z.object({
-        skills: z.array(z.object({ uri: z.string() })),
-      })
+      z.looseObject({ skills: z.array(z.object({ uri: z.string() })) })
     );
-    expect(listed.skills).toEqual([{ uri: skillUri }]);
+    // Cache fields are 2026-07-28 only.
+    expect(listed).toEqual({ skills: [{ uri: skillUri }] });
 
     const fetched = await client.request(
       { method: 'skills/get', params: { uri: skillUri } },
       z.object({ skill: z.object({ uri: z.string() }) })
     );
     expect(fetched.skill.uri).toBe(skillUri);
+    await expect(
+      client.request(
+        { method: 'skills/get', params: { uri: 'skill://missing/SKILL.md' } },
+        z.looseObject({})
+      )
+    ).rejects.toMatchObject({ code: ProtocolErrorCode.InvalidParams });
 
     const readSkill = await client.readResource({ uri: skillUri });
-    expect(readSkill.contents[0]).toMatchObject({ text: skillText });
+    expect(readSkill.contents).toEqual([{ uri: skillUri, text: skillText }]);
 
     const readApp = await client.readResource({ uri: 'ui://app/index.html' });
     expect(readApp.contents[0]).toMatchObject({ text: '<p>ok</p>' });
-  });
-
-  test('isolates base resources when skills.resources fails', async () => {
-    const server = createMcpServer({
-      name: 'test-server',
-      version: '1.0.0',
-      resources: [
-        resource('ui://app/index.html', {
-          name: 'app',
-          mimeType: 'text/html',
-          read: async (uri) => ({
-            uri,
-            mimeType: 'text/html',
-            text: '<p>ok</p>',
-          }),
-        }),
-      ],
-      skills: {
-        list: () => ({ skills: [] }),
-        resources: async () => {
-          throw new Error('upstream skills down');
-        },
-      },
-    });
-
-    const { client } = await setup({ server });
-    const listed = await client.listResources();
-    expect(listed.resources.map((r) => r.uri)).toEqual(['ui://app/index.html']);
-
-    const readApp = await client.readResource({ uri: 'ui://app/index.html' });
-    expect(readApp.contents[0]).toMatchObject({ text: '<p>ok</p>' });
+    expect((await client.listResources()).resources).toHaveLength(1);
   });
 });

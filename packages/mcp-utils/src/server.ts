@@ -6,8 +6,6 @@ import {
   SKILLS_LIST_METHOD,
 } from '@modelcontextprotocol/core/ext/skills';
 import type {
-  GetSkillResult,
-  ListSkillsResult,
   Skill,
   SkillCacheScope,
 } from '@modelcontextprotocol/core/ext/skills';
@@ -73,22 +71,17 @@ export type ResourceTemplate<Uri extends string = string, Result = unknown> = {
   ): Promise<Result>;
 };
 
-export type SkillsCatalogResult = {
-  skills: Skill[];
-  ttlMs?: number;
-  cacheScope?: SkillCacheScope;
-};
-
 export type SkillsServerConfig = {
-  list: (
-    ctx?: ServerContext
-  ) => SkillsCatalogResult | Promise<SkillsCatalogResult>;
-  resources: (
-    ctx?: ServerContext,
-    uri?: string
-  ) => Resource<string, unknown>[] | Promise<Resource<string, unknown>[]>;
-  /** URI scheme prefix matched for skill resources. Defaults to `'skill:'`. */
-  scheme?: string;
+  /** Catalog for `skills/list` and `skills/get`; cache fields are only sent on 2026-07-28. */
+  list(): Promise<{
+    skills: Skill[];
+    ttlMs: number;
+    cacheScope: SkillCacheScope;
+  }>;
+  /** Contents of a `skill://` file, or `undefined` if it isn't served. */
+  read(
+    uri: string
+  ): Promise<ReadResourceResult['contents'][number] | undefined>;
 };
 
 export type Tool<
@@ -328,8 +321,7 @@ export type McpServerOptions<Bucket extends string = never, Fact = never> = {
   resources?:
     | (Resource<string, unknown> | ResourceTemplate<string, unknown>)[]
     | ((
-        ctx?: ServerContext,
-        uri?: string
+        ctx?: ServerContext
       ) =>
         | (Resource<string, unknown> | ResourceTemplate<string, unknown>)[]
         | Promise<
@@ -338,9 +330,9 @@ export type McpServerOptions<Bucket extends string = never, Fact = never> = {
 
   /**
    * Agent skills served via the MCP Skills extension
-   * (`io.modelcontextprotocol/skills`, SEP-2640). Automatically declares the
-   * extension capability, wires `skills/list` and `skills/get`, and merges
-   * `skill://` resources into `resources/list` and `resources/read`.
+   * (`io.modelcontextprotocol/skills`, SEP-2640). Declares the extension,
+   * wires `skills/list` and `skills/get`, and serves `skill://` files through
+   * `resources/read`.
    */
   skills?: SkillsServerConfig;
 
@@ -407,10 +399,11 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
 
   if (options.extensions || options.skills) {
     capabilities.extensions = {
-      ...(options.skills ? { [SKILLS_EXTENSION_ID]: {} } : {}),
+      ...(options.skills && { [SKILLS_EXTENSION_ID]: {} }),
       ...options.extensions,
     };
   }
+
   const server = new Server(
     {
       name: options.name,
@@ -424,31 +417,19 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
     }
   );
 
-  async function getResources(ctx?: ServerContext, uri?: string) {
-    const baseResources = options.resources
-      ? typeof options.resources === 'function'
-        ? await options.resources(ctx, uri)
-        : options.resources
-      : [];
+  const isModernProtocol = () =>
+    (server.getNegotiatedProtocolVersion() ?? '') >= '2026-07-28';
 
-    if (!options.skills) {
-      return baseResources;
-    }
+  // 2026-07-28 clients get JSON-RPC errors; older ones keep the result envelope.
+  const resourceNotFound = () =>
+    isModernProtocol()
+      ? new ProtocolError(ProtocolErrorCode.InvalidParams, 'resource not found')
+      : new Error('resource not found');
 
-    const skillScheme = (options.skills.scheme ?? 'skill:').toLowerCase();
-    if (uri !== undefined && !uri.toLowerCase().startsWith(skillScheme)) {
-      return baseResources;
-    }
-
-    if (uri === undefined) {
-      try {
-        return [...baseResources, ...(await options.skills.resources(ctx))];
-      } catch {
-        return baseResources;
-      }
-    }
-
-    return [...baseResources, ...(await options.skills.resources(ctx, uri))];
+  async function getResources(ctx?: ServerContext) {
+    return typeof options.resources === 'function'
+      ? await options.resources(ctx)
+      : (options.resources ?? []);
   }
 
   async function getTools(ctx?: ServerContext) {
@@ -546,52 +527,19 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
       'resources/read',
       (request, ctx): Promise<ReadResourceResult> =>
         observed('resources/read', async () => {
-          const protocolVersion = server.getNegotiatedProtocolVersion();
-          const isModernProtocol =
-            protocolVersion !== undefined && protocolVersion >= '2026-07-28';
-          const toLegacyErrorResult = (error: unknown) =>
-            ({
-              // Preserve the existing resource error payload despite the SDK result type.
-              isError: true,
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify({ error: enumerateError(error) }),
-                },
-              ],
-            }) as unknown as ReadResourceResult;
-
-          const { uri } = request.params;
-          let allResources: Awaited<ReturnType<typeof getResources>>;
-          if (!isModernProtocol) {
-            try {
-              allResources = await getResources(ctx, uri);
-            } catch (error) {
-              return toLegacyErrorResult(error);
-            }
-          } else {
-            try {
-              try {
-                assertValidUri(uri);
-              } catch (error) {
-                throw new ProtocolError(
-                  ProtocolErrorCode.InvalidParams,
-                  error instanceof Error ? error.message : String(error)
-                );
-              }
-              allResources = await getResources(ctx, uri);
-            } catch (error) {
-              if (error instanceof ProtocolError) {
-                throw error;
-              }
-              throw new ProtocolError(
-                ProtocolErrorCode.InternalError,
-                error instanceof Error ? error.message : String(error)
-              );
-            }
-          }
-
           try {
+            const { uri } = request.params;
+
+            if (options.skills && uri.startsWith('skill://')) {
+              const contents = await options.skills.read(uri);
+              if (!contents) {
+                throw resourceNotFound();
+              }
+              return { contents: [contents] };
+            }
+
+            const allResources = await getResources(ctx);
+
             const resources = allResources.filter(
               (resource) => 'uri' in resource
             );
@@ -621,12 +569,7 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
             const templateMatch = matchUriTemplate(uri, resourceTemplateUris);
 
             if (!templateMatch) {
-              throw isModernProtocol
-                ? new ProtocolError(
-                    ProtocolErrorCode.InvalidParams,
-                    'resource not found'
-                  )
-                : new Error('resource not found');
+              throw resourceNotFound();
             }
 
             const resourceTemplate = resourceTemplates.find(
@@ -634,12 +577,7 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
             );
 
             if (!resourceTemplate) {
-              throw isModernProtocol
-                ? new ProtocolError(
-                    ProtocolErrorCode.InvalidParams,
-                    'resource not found'
-                  )
-                : new Error('resource not found');
+              throw resourceNotFound();
             }
 
             const result = await resourceTemplate.read(
@@ -653,70 +591,55 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
               contents,
             };
           } catch (error) {
-            if (isModernProtocol) {
-              throw error instanceof ProtocolError
-                ? error
-                : new ProtocolError(
-                    ProtocolErrorCode.InternalError,
-                    error instanceof Error ? error.message : String(error)
-                  );
+            if (isModernProtocol()) {
+              throw error;
             }
 
-            return toLegacyErrorResult(error);
+            // Preserve the existing resource error payload despite the SDK result type.
+            return {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({ error: enumerateError(error) }),
+                },
+              ],
+            } as unknown as ReadResourceResult;
           }
         })
     );
   }
 
   if (options.skills) {
-    const skillsConfig = options.skills;
-    type SkillsCacheFields = Pick<ListSkillsResult, 'ttlMs' | 'cacheScope'>;
-    type EraResult<T extends SkillsCacheFields> = Omit<
-      T,
-      keyof SkillsCacheFields
-    > &
-      Partial<SkillsCacheFields>;
+    const { list } = options.skills;
 
-    const cacheFieldsFor = (
-      result: SkillsCatalogResult
-    ): Partial<SkillsCacheFields> => {
-      const version = server.getNegotiatedProtocolVersion();
-      return version !== undefined && version >= '2026-07-28'
-        ? {
-            ttlMs: result.ttlMs ?? 0,
-            cacheScope: result.cacheScope ?? 'private',
-          }
-        : {};
+    const listCatalog = async () => {
+      const { skills, ...cacheFields } = await list();
+      return { skills, cacheFields: isModernProtocol() ? cacheFields : {} };
     };
 
     server.setRequestHandler(
       SKILLS_LIST_METHOD,
       { params: ListSkillsRequestParamsSchema },
-      async (_params, ctx): Promise<EraResult<ListSkillsResult>> => {
-        const result = await skillsConfig.list(ctx);
-        return {
-          skills: result.skills,
-          ...cacheFieldsFor(result),
-        };
+      async () => {
+        const { skills, cacheFields } = await listCatalog();
+        return { skills, ...cacheFields };
       }
     );
 
     server.setRequestHandler(
       SKILLS_GET_METHOD,
       { params: GetSkillRequestParamsSchema },
-      async (params, ctx): Promise<EraResult<GetSkillResult>> => {
-        const result = await skillsConfig.list(ctx);
-        const skill = result.skills.find((entry) => entry.uri === params.uri);
+      async ({ uri }) => {
+        const { skills, cacheFields } = await listCatalog();
+        const skill = skills.find((entry) => entry.uri === uri);
         if (!skill) {
           throw new ProtocolError(
             ProtocolErrorCode.InvalidParams,
-            `Unknown skill URI: ${params.uri}`
+            `Unknown skill URI: ${uri}`
           );
         }
-        return {
-          skill,
-          ...cacheFieldsFor(result),
-        };
+        return { skill, ...cacheFields };
       }
     );
   }

@@ -43,11 +43,8 @@ export {
   CREATE_PROJECT_UI_URI,
   SHOW_ISSUES_UI_URI,
 } from './resources/app-resources.js';
+export type { SkillsEvent, SkillsEventHandler } from './skills/events.js';
 export type {
-  SkillsCacheScope,
-  SkillsEvent,
-  SkillsEventHandler,
   SkillsProvider,
   SkillsProviderOptions,
-  SkillsWireOptions,
-} from './skills/index.js';
+} from './skills/provider.js';
