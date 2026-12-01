@@ -2891,7 +2891,15 @@ export interface components {
          *       "clone": "RUNNING",
          *       "configure": "RUNNING",
          *       "migrate": "RUNNING",
-         *       "deploy": "CREATED"
+         *       "deploy": "CREATED",
+         *       "api_errors": [
+         *         {
+         *           "step": "configure",
+         *           "method": "PUT",
+         *           "path": "/v1/projects/abcdefghijklmnopqrst/config/auth",
+         *           "status_code": 503
+         *         }
+         *       ]
          *     } */
         UpdateRunStatusBody: {
             /** @enum {string} */
@@ -2908,6 +2916,15 @@ export interface components {
             seed?: "CREATED" | "DEAD" | "EXITED" | "PAUSED" | "REMOVING" | "RESTARTING" | "RUNNING";
             /** @enum {string} */
             deploy?: "CREATED" | "DEAD" | "EXITED" | "PAUSED" | "REMOVING" | "RESTARTING" | "RUNNING";
+            /** @description Management API errors of the run so far. For each step whose status is in the request, these replace its stored errors, or clear them if none are listed. Errors of a step without a status in the request are ignored. */
+            api_errors?: {
+                /** @enum {string} */
+                step: "clone" | "pull" | "health" | "configure" | "migrate" | "seed" | "deploy";
+                method: string;
+                path: string;
+                /** @description HTTP status code of the response, or 0 if the request timed out */
+                status_code: number;
+            }[];
         };
         UpdateRunStatusResponse_Output: {
             /** @enum {string} */
