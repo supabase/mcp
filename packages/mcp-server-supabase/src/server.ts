@@ -51,6 +51,7 @@ import {
   getSharedSkillsProvider,
   type SkillsProvider,
   type SkillsProviderOptions,
+  type SkillsWireOptions,
 } from './skills/index.js';
 import { viewOnlyToolSet, writeToolSet } from './tools/tool-schemas.js';
 import {
@@ -180,7 +181,11 @@ export type SupabaseMcpServerOptions = {
    * `resources/read`. Off by default — pass `{}` to enable with defaults, or
    * override `indexUrl` / `ttlMs` / `fetchImpl` for testing.
    */
-  skills?: SkillsProviderOptions | SkillsProvider;
+  skills?:
+    | ((SkillsProviderOptions & SkillsWireOptions) & {
+        provider?: SkillsProvider;
+      })
+    | SkillsProvider;
 };
 
 const DEFAULT_FEATURES: FeatureGroup[] = [
@@ -243,13 +248,20 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
     'User-Agent': `supabase-mcp/${version}`,
   });
 
-  const skillsProvider = skills
+  const skillsConfig = skills
     ? 'getManifest' in skills
-      ? skills
-      : getSharedSkillsProvider({
-          userAgent: `supabase-mcp/${version}`,
-          ...skills,
-        })
+      ? createSkillsServerConfig(skills)
+      : createSkillsServerConfig(
+          skills.provider ??
+            getSharedSkillsProvider({
+              userAgent: `supabase-mcp/${version}`,
+              ...skills,
+            }),
+          {
+            responseTtlMs: skills.responseTtlMs,
+            cacheScope: skills.cacheScope,
+          }
+        )
     : undefined;
 
   // Filter the default features based on the platform's capabilities
@@ -308,9 +320,7 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
             enabledFeatures,
           })
       : undefined,
-    skills: skillsProvider
-      ? createSkillsServerConfig(skillsProvider)
-      : undefined,
+    skills: skillsConfig,
     extensions: experimentalApps ? APPS_EXTENSIONS : undefined,
     async onInitialize(info) {
       handshakeClientInfo = info.clientInfo;

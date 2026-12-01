@@ -19,14 +19,17 @@ export type {
   SkillsManifest,
   SupabaseSkill,
 } from './manifest.js';
-export { createSkillsServerConfig } from './mcp.js';
+export {
+  createSkillsServerConfig,
+  type SkillsCacheScope,
+  type SkillsWireOptions,
+} from './mcp.js';
 export {
   clearSharedSkillsProviders,
   createSkillsProvider,
   getSharedSkillsProvider,
 } from './provider.js';
 export type {
-  SkillsCacheScope,
   SkillsProvider,
   SkillsProviderOptions,
 } from './provider.js';

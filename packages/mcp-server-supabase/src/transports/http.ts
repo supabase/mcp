@@ -14,11 +14,15 @@ export function createSupabaseMcpHandler(options: SupabaseMcpServerOptions) {
   const skills =
     options.skills &&
     !('getManifest' in options.skills) &&
+    !options.skills.provider &&
     (options.skills.fetchImpl !== undefined || options.skills.now !== undefined)
-      ? createSkillsProvider({
-          userAgent: `supabase-mcp/${version}`,
+      ? {
           ...options.skills,
-        })
+          provider: createSkillsProvider({
+            userAgent: `supabase-mcp/${version}`,
+            ...options.skills,
+          }),
+        }
       : options.skills;
   const serverOptions =
     skills === options.skills ? options : { ...options, skills };

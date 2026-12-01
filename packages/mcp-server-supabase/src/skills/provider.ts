@@ -16,8 +16,6 @@ import {
   type SupabaseSkill,
 } from './manifest.js';
 
-export type SkillsCacheScope = 'public' | 'private';
-
 export type SkillsProviderOptions = Omit<
   FetchSkillsManifestOptions,
   'previousSkills'
@@ -27,16 +25,6 @@ export type SkillsProviderOptions = Omit<
    * it. Defaults to {@linkcode DEFAULT_SKILLS_TTL_MS}.
    */
   ttlMs?: number;
-  /**
-   * Wire `ttlMs` advertised on 2026-07-28 `skills/list` and `skills/get`
-   * responses. Defaults to `ttlMs`.
-   */
-  responseTtlMs?: number;
-  /**
-   * Wire `cacheScope` advertised on 2026-07-28 `skills/list` and `skills/get`
-   * responses. Defaults to `'public'`.
-   */
-  cacheScope?: SkillsCacheScope;
   /** Injectable clock for tests. Defaults to `Date.now`. */
   now?: () => number;
   /** Pass a stable function reference to share the process-scoped cache via `getSharedSkillsProvider`. */
@@ -45,8 +33,6 @@ export type SkillsProviderOptions = Omit<
 
 export type SkillsProvider = {
   readonly ttlMs: number;
-  readonly responseTtlMs: number;
-  readonly cacheScope: SkillsCacheScope;
   /**
    * Returns the current skills manifest. Fresh hits return immediately;
    * expired hits with `ttlMs > 0` return a stale manifest (`stale: true`)
@@ -60,20 +46,10 @@ export type SkillsProvider = {
 
 const MAX_SHARED_PROVIDERS = 32;
 
-function assertValidTtlMs(ttlMs: number, name = 'ttlMs'): void {
+export function assertValidTtlMs(ttlMs: number, name = 'ttlMs'): void {
   if (!Number.isSafeInteger(ttlMs) || ttlMs < 0) {
     throw new RangeError(
       `${name} must be a non-negative safe integer, got ${ttlMs}`
-    );
-  }
-}
-
-function assertValidCacheScope(
-  cacheScope: unknown
-): asserts cacheScope is SkillsCacheScope {
-  if (cacheScope !== 'public' && cacheScope !== 'private') {
-    throw new RangeError(
-      `cacheScope must be 'public' or 'private', got ${String(cacheScope)}`
     );
   }
 }
@@ -83,21 +59,13 @@ function resolveProviderConfig(options: SkillsProviderOptions) {
     options.ttlMs === undefined ? DEFAULT_SKILLS_TTL_MS : options.ttlMs;
   assertValidTtlMs(ttlMs, 'ttlMs');
 
-  const responseTtlMs =
-    options.responseTtlMs === undefined ? ttlMs : options.responseTtlMs;
-  assertValidTtlMs(responseTtlMs, 'responseTtlMs');
-
-  const cacheScope =
-    options.cacheScope === undefined ? 'public' : options.cacheScope;
-  assertValidCacheScope(cacheScope);
-
   const fetchTimeoutMs =
     options.fetchTimeoutMs === undefined
       ? DEFAULT_SKILLS_FETCH_TIMEOUT_MS
       : options.fetchTimeoutMs;
   assertValidFetchTimeoutMs(fetchTimeoutMs);
 
-  return { ttlMs, responseTtlMs, cacheScope, fetchTimeoutMs };
+  return { ttlMs, fetchTimeoutMs };
 }
 
 /**
@@ -107,17 +75,8 @@ function resolveProviderConfig(options: SkillsProviderOptions) {
 export function createSkillsProvider(
   options: SkillsProviderOptions = {}
 ): SkillsProvider {
-  const { ttlMs, responseTtlMs, cacheScope, fetchTimeoutMs } =
-    resolveProviderConfig(options);
-  const {
-    now = Date.now,
-    onEvent,
-    ttlMs: _ttlMs,
-    responseTtlMs: _responseTtlMs,
-    cacheScope: _cacheScope,
-    ...fetchOptions
-  } = options;
-
+  const { ttlMs, fetchTimeoutMs } = resolveProviderConfig(options);
+  const { now = Date.now, onEvent, ttlMs: _ttlMs, ...fetchOptions } = options;
   let cached: { manifest: SkillsManifest; expiresAt: number } | undefined;
   let inflight: Promise<SkillsManifest> | undefined;
   let generation = 0;
@@ -181,8 +140,6 @@ export function createSkillsProvider(
 
   return {
     ttlMs,
-    responseTtlMs,
-    cacheScope,
     async getManifest() {
       if (cached && ttlMs > 0) {
         const { manifest, expiresAt } = cached;
@@ -242,8 +199,7 @@ function getOnEventKey(onEvent: SkillsEventHandler | undefined): number {
 export function getSharedSkillsProvider(
   options: SkillsProviderOptions = {}
 ): SkillsProvider {
-  const { ttlMs, responseTtlMs, cacheScope, fetchTimeoutMs } =
-    resolveProviderConfig(options);
+  const { ttlMs, fetchTimeoutMs } = resolveProviderConfig(options);
 
   if (options.fetchImpl !== undefined || options.now !== undefined) {
     return createSkillsProvider(options);
@@ -252,8 +208,6 @@ export function getSharedSkillsProvider(
   const key = JSON.stringify([
     options.indexUrl ?? AGENT_SKILLS_INDEX_URL,
     ttlMs,
-    responseTtlMs,
-    cacheScope,
     fetchTimeoutMs,
     options.userAgent ?? '',
     getOnEventKey(options.onEvent),

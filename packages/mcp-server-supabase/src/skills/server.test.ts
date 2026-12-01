@@ -19,7 +19,11 @@ import {
   getAppResources,
 } from '../resources/app-resources.js';
 import { AGENT_SKILLS_INDEX_URL, DEFAULT_SKILLS_TTL_MS } from './constants.js';
-import { clearSharedSkillsProviders } from './provider.js';
+import { createSkillsServerConfig } from './mcp.js';
+import {
+  clearSharedSkillsProviders,
+  createSkillsProvider,
+} from './provider.js';
 import {
   binaryResponse,
   buildTarball,
@@ -393,7 +397,7 @@ describe('skills verification, cache options, errors, and redaction', () => {
     ).toMatchObject({ uri: 'SKILL://alpha/SKILL.md', text: bomSkillMd });
   });
 
-  it('supports custom ttlMs, private cacheScope, and responseTtlMs 0 with server-side caching', async () => {
+  it('shares one manifest across cacheScope and responseTtlMs', async () => {
     const base = await skillsOptions({ ttlMs: 300_000 });
     let indexFetches = 0;
     const fetchSpy = vi
@@ -405,21 +409,47 @@ describe('skills verification, cache options, errors, and redaction', () => {
 
     clearSharedSkillsProviders();
     try {
-      const { client } = await harness.setupModern({
+      const { client: privateClient } = await harness.setupModern({
         skills: {
           ttlMs: 300_000,
           responseTtlMs: 0,
           cacheScope: 'private',
         },
       });
+      const { client: publicClient } = await harness.setupModern({
+        skills: {
+          ttlMs: 300_000,
+          responseTtlMs: 60_000,
+          cacheScope: 'public',
+        },
+      });
       for (const result of [
-        await rawRequest(client, SKILLS_LIST_METHOD),
-        await rawRequest(client, SKILLS_LIST_METHOD),
-        await rawRequest(client, SKILLS_GET_METHOD, { uri: SKILL_URI }),
+        await rawRequest(privateClient, SKILLS_LIST_METHOD),
+        await rawRequest(privateClient, SKILLS_GET_METHOD, { uri: SKILL_URI }),
       ]) {
         expect(result).toMatchObject({ ttlMs: 0, cacheScope: 'private' });
       }
+      expect(await rawRequest(publicClient, SKILLS_LIST_METHOD)).toMatchObject({
+        ttlMs: 60_000,
+        cacheScope: 'public',
+      });
       expect(indexFetches).toBe(1);
+
+      const provider = createSkillsProvider({ fetchImpl: base.fetchImpl });
+      for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, null]) {
+        expect(() =>
+          createSkillsServerConfig(provider, {
+            responseTtlMs: bad as unknown as number,
+          })
+        ).toThrow(RangeError);
+      }
+      for (const badScope of ['shared', '', null]) {
+        expect(() =>
+          createSkillsServerConfig(provider, {
+            cacheScope: badScope as unknown as 'public',
+          })
+        ).toThrow(RangeError);
+      }
     } finally {
       fetchSpy.mockRestore();
       clearSharedSkillsProviders();

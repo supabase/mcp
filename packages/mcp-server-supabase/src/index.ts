@@ -49,4 +49,5 @@ export type {
   SkillsEventHandler,
   SkillsProvider,
   SkillsProviderOptions,
+  SkillsWireOptions,
 } from './skills/index.js';

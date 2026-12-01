@@ -89,24 +89,16 @@ describe('createSkillsProvider', () => {
     expect(attempts).toBe(2);
   });
 
-  it('validates ttlMs, responseTtlMs, cacheScope, and fetchTimeoutMs and supports independent responseTtlMs', async () => {
+  it('validates ttlMs and fetchTimeoutMs', async () => {
     const { fetchImpl, calls } = createCountingFetch();
-    const defaults = createSkillsProvider({ ttlMs: 60_000, fetchImpl });
-    expect(defaults.responseTtlMs).toBe(60_000);
-    expect(defaults.cacheScope).toBe('public');
-
-    const independent = createSkillsProvider({
+    const provider = createSkillsProvider({
       ttlMs: 300_000,
-      responseTtlMs: 0,
-      cacheScope: 'private',
       fetchTimeoutMs: MAX_SKILLS_FETCH_TIMEOUT_MS,
       fetchImpl,
     });
-    expect(independent.ttlMs).toBe(300_000);
-    expect(independent.responseTtlMs).toBe(0);
-    expect(independent.cacheScope).toBe('private');
-    await independent.getManifest();
-    await independent.getManifest();
+    expect(provider.ttlMs).toBe(300_000);
+    await provider.getManifest();
+    await provider.getManifest();
     expect(calls()).toBe(1);
 
     expect(
@@ -116,9 +108,6 @@ describe('createSkillsProvider', () => {
     for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, null]) {
       const n = bad as unknown as number;
       expect(() => createSkillsProvider({ ttlMs: n })).toThrow(RangeError);
-      expect(() => createSkillsProvider({ responseTtlMs: n })).toThrow(
-        RangeError
-      );
       expect(() => createSkillsProvider({ fetchTimeoutMs: n })).toThrow(
         RangeError
       );
@@ -126,11 +115,6 @@ describe('createSkillsProvider', () => {
     expect(() =>
       createSkillsProvider({ fetchTimeoutMs: MAX_SKILLS_FETCH_TIMEOUT_MS + 1 })
     ).toThrow(RangeError);
-    for (const badScope of ['shared', '', null]) {
-      expect(() =>
-        createSkillsProvider({ cacheScope: badScope as unknown as 'public' })
-      ).toThrow(RangeError);
-    }
   });
 
   it('awaits a fresh fetch on every call when ttlMs is 0', async () => {
@@ -765,15 +749,9 @@ describe('getSharedSkillsProvider', () => {
     clearSharedSkillsProviders();
   });
 
-  it('keys providers by config and stable onEvent, isolates fetchImpl/now, and evicts oldest past 32', () => {
+  it('keys providers by fetch config and stable onEvent, isolates fetchImpl/now, and evicts oldest past 32', () => {
     const base = getSharedSkillsProvider({ ttlMs: 60_000 });
-    expect(base).toBe(
-      getSharedSkillsProvider({
-        ttlMs: 60_000,
-        responseTtlMs: 60_000,
-        cacheScope: 'public',
-      })
-    );
+    expect(base).toBe(getSharedSkillsProvider({ ttlMs: 60_000 }));
     expect(base).not.toBe(getSharedSkillsProvider({ ttlMs: 120_000 }));
     expect(base).not.toBe(
       getSharedSkillsProvider({
@@ -781,13 +759,6 @@ describe('getSharedSkillsProvider', () => {
         ttlMs: 60_000,
       })
     );
-    expect(base).not.toBe(
-      getSharedSkillsProvider({ ttlMs: 60_000, cacheScope: 'private' })
-    );
-    expect(base).not.toBe(
-      getSharedSkillsProvider({ ttlMs: 60_000, responseTtlMs: 0 })
-    );
-
     const { fetchImpl } = createCountingFetch();
     expect(getSharedSkillsProvider({ fetchImpl })).not.toBe(
       getSharedSkillsProvider({ fetchImpl })
@@ -817,12 +788,6 @@ describe('getSharedSkillsProvider', () => {
     getSharedSkillsProvider({});
     expect(() =>
       getSharedSkillsProvider({ ttlMs: null as unknown as number })
-    ).toThrow(RangeError);
-    expect(() =>
-      getSharedSkillsProvider({ responseTtlMs: null as unknown as number })
-    ).toThrow(RangeError);
-    expect(() =>
-      getSharedSkillsProvider({ cacheScope: null as unknown as 'public' })
     ).toThrow(RangeError);
     expect(() =>
       getSharedSkillsProvider({ fetchTimeoutMs: null as unknown as number })
