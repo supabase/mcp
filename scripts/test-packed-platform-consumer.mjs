@@ -36,7 +36,7 @@ const PLATFORM_ZOD_VERSION = '4.4.3';
 // The stable SDK release this repo is built against (see AI-1044). Pinned
 // exactly, rather than left as a range, so this gate can't silently start
 // exercising a newer SDK release than the one the package actually targets.
-const SDK_VERSION = '2.0.0';
+const SDK_VERSION = '2.4.0';
 
 // TypeScript used to typecheck the packed `.d.ts` surface in the fixture.
 // Matches the minimum version the workspace itself develops against.

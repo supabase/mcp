@@ -4,15 +4,24 @@ import {
   DEFAULT_SKILLS_TTL_MS,
 } from './constants.js';
 import {
+  emitSkillsEvent,
+  sanitizeSkillsErrorMessage,
+  type SkillsEventHandler,
+} from './events.js';
+import {
   assertValidFetchTimeoutMs,
-  fetchSkillsManifest,
+  fetchSkillsManifestWithStats,
   type FetchSkillsManifestOptions,
   type SkillsManifest,
+  type SupabaseSkill,
 } from './manifest.js';
 
 export type SkillsCacheScope = 'public' | 'private';
 
-export type SkillsProviderOptions = FetchSkillsManifestOptions & {
+export type SkillsProviderOptions = Omit<
+  FetchSkillsManifestOptions,
+  'previousSkills'
+> & {
   /**
    * How long a fetched manifest is served before the next call re-fetches
    * it. Defaults to {@linkcode DEFAULT_SKILLS_TTL_MS}.
@@ -30,6 +39,8 @@ export type SkillsProviderOptions = FetchSkillsManifestOptions & {
   cacheScope?: SkillsCacheScope;
   /** Injectable clock for tests. Defaults to `Date.now`. */
   now?: () => number;
+  /** Pass a stable function reference to share the process-scoped cache via `getSharedSkillsProvider`. */
+  onEvent?: SkillsEventHandler;
 };
 
 export type SkillsProvider = {
@@ -37,10 +48,10 @@ export type SkillsProvider = {
   readonly responseTtlMs: number;
   readonly cacheScope: SkillsCacheScope;
   /**
-   * Returns the current skills manifest, re-fetching (downloading, verifying,
-   * and unpacking every skill archive) only when the cached one is older
-   * than `ttlMs`. Concurrent calls during a refresh share the same in-flight
-   * fetch instead of triggering duplicate downloads.
+   * Returns the current skills manifest. Fresh hits return immediately;
+   * expired hits with `ttlMs > 0` return a stale manifest (`stale: true`)
+   * and trigger a single-flight background refresh, keeping the
+   * last-known-good manifest if it fails. `ttlMs: 0` awaits a fresh fetch.
    */
   getManifest(): Promise<SkillsManifest>;
   /** Drops the cached manifest so the next `getManifest()` call re-fetches. */
@@ -90,9 +101,8 @@ function resolveProviderConfig(options: SkillsProviderOptions) {
 }
 
 /**
- * Wraps {@linkcode fetchSkillsManifest} with an in-memory, time-to-live
- * cache, so a busy server doesn't re-download and re-unpack every skill
- * archive on every `skills/list` / `skills/get` / `resources/read` call.
+ * Caches fetched skills manifests in memory with TTL and stale-while-revalidate
+ * so a busy server doesn't re-download and re-unpack every archive per call.
  */
 export function createSkillsProvider(
   options: SkillsProviderOptions = {}
@@ -101,6 +111,7 @@ export function createSkillsProvider(
     resolveProviderConfig(options);
   const {
     now = Date.now,
+    onEvent,
     ttlMs: _ttlMs,
     responseTtlMs: _responseTtlMs,
     cacheScope: _cacheScope,
@@ -109,14 +120,63 @@ export function createSkillsProvider(
 
   let cached: { manifest: SkillsManifest; expiresAt: number } | undefined;
   let inflight: Promise<SkillsManifest> | undefined;
+  let generation = 0;
 
-  async function refresh(): Promise<SkillsManifest> {
-    const manifest = await fetchSkillsManifest({
-      ...fetchOptions,
-      fetchTimeoutMs,
-    });
-    cached = { manifest, expiresAt: now() + ttlMs };
-    return manifest;
+  async function refresh(
+    myGeneration: number,
+    background: boolean,
+    previousSkills?: readonly SupabaseSkill[]
+  ): Promise<SkillsManifest> {
+    const startedAt = now();
+    try {
+      const { manifest, fetchedArchives, reusedArchives } =
+        await fetchSkillsManifestWithStats({
+          ...fetchOptions,
+          fetchTimeoutMs,
+          previousSkills,
+          onEvent,
+          drainBeforeReject: background,
+        });
+      const completedAt = now();
+      if (myGeneration === generation) {
+        cached = { manifest, expiresAt: completedAt + ttlMs };
+      }
+      emitSkillsEvent(onEvent, {
+        type: 'refresh_succeeded',
+        background,
+        durationMs: Math.max(0, completedAt - startedAt),
+        skillCount: manifest.skills.length,
+        fetchedArchives,
+        reusedArchives,
+      });
+      return manifest;
+    } catch (error) {
+      emitSkillsEvent(onEvent, {
+        type: 'refresh_failed',
+        background,
+        durationMs: Math.max(0, now() - startedAt),
+        message: sanitizeSkillsErrorMessage(error),
+      });
+      throw error;
+    }
+  }
+
+  function startRefresh(
+    background: boolean,
+    previousSkills?: readonly SupabaseSkill[]
+  ): Promise<SkillsManifest> {
+    if (!inflight) {
+      const myGeneration = generation;
+      const promise = refresh(myGeneration, background, previousSkills).finally(
+        () => {
+          if (inflight === promise) {
+            inflight = undefined;
+          }
+        }
+      );
+      inflight = promise;
+    }
+    return inflight;
   }
 
   return {
@@ -124,25 +184,55 @@ export function createSkillsProvider(
     responseTtlMs,
     cacheScope,
     async getManifest() {
-      if (cached && cached.expiresAt > now()) {
-        return cached.manifest;
-      }
-
-      if (!inflight) {
-        inflight = refresh().finally(() => {
-          inflight = undefined;
+      if (cached && ttlMs > 0) {
+        const { manifest, expiresAt } = cached;
+        if (expiresAt > now()) {
+          emitSkillsEvent(onEvent, {
+            type: 'cache_hit',
+            stale: false,
+            skillCount: manifest.skills.length,
+          });
+          return manifest;
+        }
+        const staleGeneration = generation;
+        emitSkillsEvent(onEvent, {
+          type: 'cache_hit',
+          stale: true,
+          skillCount: manifest.skills.length,
         });
+        if (generation === staleGeneration && !inflight) {
+          void startRefresh(true, manifest.skills).catch(() => {
+            if (!onEvent) {
+              console.error('[skills] background refresh failed');
+            }
+          });
+        }
+        return { ...manifest, stale: true };
       }
 
-      return inflight;
+      return startRefresh(false, cached?.manifest.skills);
     },
     invalidate() {
+      generation++;
       cached = undefined;
+      inflight = undefined;
     },
   };
 }
 
 const sharedProviders = new Map<string, SkillsProvider>();
+const onEventIds = new WeakMap<SkillsEventHandler, number>();
+let nextOnEventId = 1;
+
+function getOnEventKey(onEvent: SkillsEventHandler | undefined): number {
+  if (!onEvent) return 0;
+  let id = onEventIds.get(onEvent);
+  if (id === undefined) {
+    id = nextOnEventId++;
+    onEventIds.set(onEvent, id);
+  }
+  return id;
+}
 
 /**
  * Returns a process-scoped {@linkcode SkillsProvider} keyed by its cache and
@@ -166,6 +256,7 @@ export function getSharedSkillsProvider(
     cacheScope,
     fetchTimeoutMs,
     options.userAgent ?? '',
+    getOnEventKey(options.onEvent),
   ]);
   let provider = sharedProviders.get(key);
   if (!provider) {

@@ -47,10 +47,8 @@ import {
 } from './tools/secret-tools.js';
 import { getStorageTools } from './tools/storage-tools.js';
 import {
+  createSkillsServerConfig,
   getSharedSkillsProvider,
-  getSkillsResources,
-  installSupabaseSkills,
-  SKILL_URI_SCHEME,
   type SkillsProvider,
   type SkillsProviderOptions,
 } from './skills/index.js';
@@ -70,14 +68,6 @@ function getRequestClientInfo(ctx: ServerContext | undefined) {
   if (!envelope || !(CLIENT_INFO_META_KEY in envelope)) return undefined;
   const client = envelope[CLIENT_INFO_META_KEY];
   return isSpecType.Implementation(client) ? client : undefined;
-}
-
-function isSkillUri(uri: string): boolean {
-  try {
-    return new URL(uri).protocol === SKILL_URI_SCHEME;
-  } catch {
-    return false;
-  }
 }
 
 export type SupabaseMcpServerOptions = {
@@ -261,7 +251,6 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
           ...skills,
         })
     : undefined;
-  const skillsResources = skillsProvider && getSkillsResources(skillsProvider);
 
   // Filter the default features based on the platform's capabilities
   const availableDefaultFeatures = DEFAULT_FEATURES.filter(
@@ -312,28 +301,16 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
     title: 'Supabase',
     version,
     instructions,
-    resources:
-      experimentalApps || skillsResources
-        ? async (ctx, uri) => {
-            const appResources = getResources({
-              apps: appsEnabled(experimentalApps, ctx),
-              enabledFeatures,
-            });
-            if (!skillsResources || (uri !== undefined && !isSkillUri(uri))) {
-              return appResources;
-            }
-            if (uri === undefined) {
-              try {
-                return [...appResources, ...(await skillsResources())];
-              } catch {
-                return appResources;
-              }
-            }
-            return [...appResources, ...(await skillsResources())];
-          }
-        : undefined,
-    // The skills extension is declared separately by `installSupabaseSkills`;
-    // `registerCapabilities` merges it into these `extensions`.
+    resources: experimentalApps
+      ? (ctx) =>
+          getResources({
+            apps: appsEnabled(experimentalApps, ctx),
+            enabledFeatures,
+          })
+      : undefined,
+    skills: skillsProvider
+      ? createSkillsServerConfig(skillsProvider)
+      : undefined,
     extensions: experimentalApps ? APPS_EXTENSIONS : undefined,
     async onInitialize(info) {
       handshakeClientInfo = info.clientInfo;
@@ -624,10 +601,6 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
       return tools;
     },
   });
-
-  if (skillsProvider) {
-    installSupabaseSkills(server, skillsProvider);
-  }
 
   return server;
 }

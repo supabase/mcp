@@ -1,4 +1,17 @@
 import {
+  GetSkillRequestParamsSchema,
+  ListSkillsRequestParamsSchema,
+  SKILLS_EXTENSION_ID,
+  SKILLS_GET_METHOD,
+  SKILLS_LIST_METHOD,
+} from '@modelcontextprotocol/core/ext/skills';
+import type {
+  GetSkillResult,
+  ListSkillsResult,
+  Skill,
+  SkillCacheScope,
+} from '@modelcontextprotocol/core/ext/skills';
+import {
   isCallToolResult,
   ProtocolError,
   ProtocolErrorCode,
@@ -58,6 +71,24 @@ export type ResourceTemplate<Uri extends string = string, Result = unknown> = {
       [Param in ExtractParams<Uri>]: string;
     }
   ): Promise<Result>;
+};
+
+export type SkillsCatalogResult = {
+  skills: Skill[];
+  ttlMs?: number;
+  cacheScope?: SkillCacheScope;
+};
+
+export type SkillsServerConfig = {
+  list: (
+    ctx?: ServerContext
+  ) => SkillsCatalogResult | Promise<SkillsCatalogResult>;
+  resources: (
+    ctx?: ServerContext,
+    uri?: string
+  ) => Resource<string, unknown>[] | Promise<Resource<string, unknown>[]>;
+  /** URI scheme prefix matched for skill resources. Defaults to `'skill:'`. */
+  scheme?: string;
 };
 
 export type Tool<
@@ -306,6 +337,14 @@ export type McpServerOptions<Bucket extends string = never, Fact = never> = {
           >);
 
   /**
+   * Agent skills served via the MCP Skills extension
+   * (`io.modelcontextprotocol/skills`, SEP-2640). Automatically declares the
+   * extension capability, wires `skills/list` and `skills/get`, and merges
+   * `skill://` resources into `resources/list` and `resources/read`.
+   */
+  skills?: SkillsServerConfig;
+
+  /**
    * Tools to be served by the server. These can be defined as a static object
    * or as a function that dynamically returns the object synchronously or
    * asynchronously.
@@ -358,7 +397,7 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
 ) {
   const capabilities: ServerCapabilities = {};
 
-  if (options.resources) {
+  if (options.resources || options.skills) {
     capabilities.resources = {};
   }
 
@@ -366,10 +405,12 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
     capabilities.tools = {};
   }
 
-  if (options.extensions) {
-    capabilities.extensions = options.extensions;
+  if (options.extensions || options.skills) {
+    capabilities.extensions = {
+      ...(options.skills ? { [SKILLS_EXTENSION_ID]: {} } : {}),
+      ...options.extensions,
+    };
   }
-
   const server = new Server(
     {
       name: options.name,
@@ -384,13 +425,30 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
   );
 
   async function getResources(ctx?: ServerContext, uri?: string) {
-    if (!options.resources) {
-      throw new Error('resources not available');
+    const baseResources = options.resources
+      ? typeof options.resources === 'function'
+        ? await options.resources(ctx, uri)
+        : options.resources
+      : [];
+
+    if (!options.skills) {
+      return baseResources;
     }
 
-    return typeof options.resources === 'function'
-      ? await options.resources(ctx, uri)
-      : options.resources;
+    const skillScheme = (options.skills.scheme ?? 'skill:').toLowerCase();
+    if (uri !== undefined && !uri.toLowerCase().startsWith(skillScheme)) {
+      return baseResources;
+    }
+
+    if (uri === undefined) {
+      try {
+        return [...baseResources, ...(await options.skills.resources(ctx))];
+      } catch {
+        return baseResources;
+      }
+    }
+
+    return [...baseResources, ...(await options.skills.resources(ctx, uri))];
   }
 
   async function getTools(ctx?: ServerContext) {
@@ -441,7 +499,7 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
     await options.onInitialize?.(initData);
   };
 
-  if (options.resources) {
+  if (options.resources || options.skills) {
     server.setRequestHandler(
       'resources/list',
       (_request, ctx): Promise<ListResourcesResult> =>
@@ -607,6 +665,59 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
             return toLegacyErrorResult(error);
           }
         })
+    );
+  }
+
+  if (options.skills) {
+    const skillsConfig = options.skills;
+    type SkillsCacheFields = Pick<ListSkillsResult, 'ttlMs' | 'cacheScope'>;
+    type EraResult<T extends SkillsCacheFields> = Omit<
+      T,
+      keyof SkillsCacheFields
+    > &
+      Partial<SkillsCacheFields>;
+
+    const cacheFieldsFor = (
+      result: SkillsCatalogResult
+    ): Partial<SkillsCacheFields> => {
+      const version = server.getNegotiatedProtocolVersion();
+      return version !== undefined && version >= '2026-07-28'
+        ? {
+            ttlMs: result.ttlMs ?? 0,
+            cacheScope: result.cacheScope ?? 'private',
+          }
+        : {};
+    };
+
+    server.setRequestHandler(
+      SKILLS_LIST_METHOD,
+      { params: ListSkillsRequestParamsSchema },
+      async (_params, ctx): Promise<EraResult<ListSkillsResult>> => {
+        const result = await skillsConfig.list(ctx);
+        return {
+          skills: result.skills,
+          ...cacheFieldsFor(result),
+        };
+      }
+    );
+
+    server.setRequestHandler(
+      SKILLS_GET_METHOD,
+      { params: GetSkillRequestParamsSchema },
+      async (params, ctx): Promise<EraResult<GetSkillResult>> => {
+        const result = await skillsConfig.list(ctx);
+        const skill = result.skills.find((entry) => entry.uri === params.uri);
+        if (!skill) {
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            `Unknown skill URI: ${params.uri}`
+          );
+        }
+        return {
+          skill,
+          ...cacheFieldsFor(result),
+        };
+      }
     );
   }
 

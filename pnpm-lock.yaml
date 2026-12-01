@@ -22,7 +22,7 @@ catalogs:
       specifier: ^2.0.0
       version: 2.0.0
     '@modelcontextprotocol/server':
-      specifier: ^2.0.0
+      specifier: ^2.4.0
       version: 2.4.0
     ai:
       specifier: ^6.0.100
@@ -126,9 +126,6 @@ importers:
       tar-stream:
         specifier: ^3.1.7
         version: 3.3.0(bare-buffer@3.7.3)
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
     devDependencies:
       '@ai-sdk/anthropic':
         specifier: 'catalog:'
@@ -265,6 +262,10 @@ importers:
         version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))
 
   packages/mcp-utils:
+    dependencies:
+      '@modelcontextprotocol/core':
+        specifier: 'catalog:'
+        version: 2.4.0
     devDependencies:
       '@modelcontextprotocol/client':
         specifier: 'catalog:'

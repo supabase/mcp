@@ -5,10 +5,13 @@ export {
   SKILL_URI_SCHEME,
 } from './constants.js';
 export {
+  sanitizeSkillsErrorMessage,
+  type SkillsEvent,
+  type SkillsEventHandler,
+} from './events.js';
+export {
   fetchSkillsManifest,
   isTextMimeType,
-  parseSkillFrontmatter,
-  toSkillResourceEntries,
 } from './manifest.js';
 export type {
   FetchSkillsManifestOptions,
@@ -16,10 +19,7 @@ export type {
   SkillsManifest,
   SupabaseSkill,
 } from './manifest.js';
-export {
-  getSkillsResources,
-  installSupabaseSkills,
-} from './mcp.js';
+export { createSkillsServerConfig } from './mcp.js';
 export {
   clearSharedSkillsProviders,
   createSkillsProvider,
