@@ -15,6 +15,7 @@ export type Transition<State, Event, Effect> = (
 /**
  * Like `useReducer`, but each transition also says what to do next. `run`
  * performs an effect and may `send` follow-up events (e.g. a fetch's result).
+ * `send` says whether the event was allowed.
  *
  * Transitions read the machine's current state synchronously, not the last
  * rendered one, so two events in quick succession (a double click) see each
@@ -26,8 +27,8 @@ export type Transition<State, Event, Effect> = (
 export function useMachine<State, Event, Effect>(
   transition: Transition<State, Event, Effect>,
   initial: State,
-  run: (effect: Effect, send: (event: Event) => void) => void
-): [State, (event: Event) => void] {
+  run: (effect: Effect, send: (event: Event) => boolean) => void
+): [State, (event: Event) => boolean] {
   const [state, setState] = useState(initial);
   const current = useRef(initial);
 
@@ -40,10 +41,11 @@ export function useMachine<State, Event, Effect>(
   const send = useCallback(
     (event: Event) => {
       const next = transition(current.current, event);
-      if (!next) return;
+      if (!next) return false;
       current.current = next.state;
       setState(next.state);
       for (const effect of next.effects ?? []) runner.current(effect, send);
+      return true;
     },
     [transition]
   );
