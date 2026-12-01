@@ -383,3 +383,37 @@ describe('isDestructiveSql', () => {
     expect(isDestructiveSql(withDollars)).toBe(true);
   });
 });
+
+describe('keyword directly before a quoted identifier', () => {
+  test.each([
+    'truncate"films"',
+    'truncate"public"."films"',
+    'select 1; truncate"films"',
+    'update"films" set id = 2',
+    'update"films"set id = 2',
+    'update "films"set id = 2',
+    'update films set"id" = 2',
+    'update"public"."films" set id = 2',
+    'update"films" as f set id = 2',
+    'update films as"f" set id = 2',
+    'update only"films" set id = 2',
+    'update"films" set bio = $$a; b$$',
+    'alter table"films" drop column x',
+    'alter table "films"drop column x',
+    'alter table films drop column"title"',
+    'alter table films drop"title"',
+    'explain analyze update"films" set id = 2',
+  ])('matches: %s', (sql) => {
+    expect(isDestructiveSql(sql)).toBe(true);
+  });
+
+  test.each([
+    'update"films" set id = 2 where id = 1',
+    'update"films" set bio = $$a; b$$ where id = 1',
+    'select "truncate"',
+    'select 1 as "drop"',
+    'insert into "update"(id) values (1)',
+  ])('does not match: %s', (sql) => {
+    expect(isDestructiveSql(sql)).toBe(false);
+  });
+});
