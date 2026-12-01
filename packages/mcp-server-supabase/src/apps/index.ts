@@ -17,6 +17,7 @@ import {
   CREATE_PROJECT_UI_URI,
   SHOW_ISSUES_UI_URI,
 } from '../resources/app-resources.js';
+import type { McpAppsTelemetry } from './telemetry.js';
 
 /**
  * Whether the server is handling a modern-era request whose envelope advertises
@@ -60,8 +61,15 @@ export const VIEW_DATA_META_KEY = 'supabase.com/view';
 /** Tool result `_meta` key with the server-minted view instance ID for telemetry joins. */
 export const VIEW_INSTANCE_ID_META_KEY = 'supabase.com/viewInstanceId';
 
+/**
+ * Tool result `_meta` key with the PostHog config a view sends its product
+ * events to. Only present when the embedder configured `appsTelemetry`.
+ */
+export const TELEMETRY_META_KEY =
+  'supabase.com/telemetry' satisfies McpAppsTelemetry.MetaKey;
+
 /** Canonical view names shared by backend logs and frontend events. */
-export type McpAppView = 'issues' | 'create_project' | 'create_branch';
+export type McpAppView = McpAppsTelemetry.View;
 
 export type McpAppTrigger = 'agent' | 'ui_refresh';
 
@@ -73,4 +81,26 @@ const MCP_APP_VIEW_BY_URI: Readonly<Record<string, McpAppView>> = {
 
 export function getMcpAppViewForUri(uri: unknown): McpAppView | undefined {
   return typeof uri === 'string' ? MCP_APP_VIEW_BY_URI[uri] : undefined;
+}
+
+/**
+ * The embedder's telemetry config if it is usable, else `undefined`: the key
+ * must be non-empty and the host an `https:` URL, kept as its origin. Bad
+ * config turns telemetry off rather than failing the server.
+ */
+export function normalizeAppsTelemetry(
+  config: Partial<McpAppsTelemetry.Config> | undefined
+): McpAppsTelemetry.Config | undefined {
+  const posthogKey = config?.posthogKey;
+  const posthogHost = config?.posthogHost;
+  if (typeof posthogKey !== 'string' || posthogKey.length === 0) return;
+  if (typeof posthogHost !== 'string') return;
+  let url: URL;
+  try {
+    url = new URL(posthogHost);
+  } catch {
+    return;
+  }
+  if (url.protocol !== 'https:') return;
+  return { posthogHost: url.origin, posthogKey };
 }

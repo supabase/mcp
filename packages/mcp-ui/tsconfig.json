@@ -6,6 +6,9 @@
     // Type-only imports of the server's schemas, from source: the server
     // bundles these views, so depending on its build would be a cycle.
     "paths": {
+      "@supabase/mcp-server-supabase/apps-telemetry": [
+        "../mcp-server-supabase/src/apps/telemetry.ts"
+      ],
       "@supabase/mcp-server-supabase/platform": [
         "../mcp-server-supabase/src/platform/index.ts"
       ],

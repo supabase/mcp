@@ -66,6 +66,20 @@ parameters on the MCP URL (CLI flags like `--features` don't apply). Set
   (the seeded parent project), so `project_id` is injected and dropped from
   tool inputs.
 
+## MCP Apps telemetry
+
+The views send no product events unless the server is given a PostHog
+config. For the CLI, including `pnpm dev:http` and `pnpm dev:mock`, set both
+of these (with only one set, telemetry stays off):
+
+```sh
+SUPABASE_MCP_POSTHOG_KEY=phc_... SUPABASE_MCP_POSTHOG_HOST=https://us.i.posthog.com pnpm dev:mock
+```
+
+The host must be an `https:` URL; anything else turns telemetry off. See
+[`packages/mcp-ui/README.md`](../../mcp-ui/README.md#telemetry) for what is
+sent.
+
 ## Seed data
 
 Orgs `acme` (pro plan, so a new project quotes $10/month and shows cost

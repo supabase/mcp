@@ -18,7 +18,11 @@ import type {
   ObservedTool,
   RequestObserver,
 } from './observation.js';
-import { APPS_EXTENSIONS, clientSupportsApps } from './apps/index.js';
+import {
+  APPS_EXTENSIONS,
+  clientSupportsApps,
+  normalizeAppsTelemetry,
+} from './apps/index.js';
 import { withAppView } from './apps/with-app-view.js';
 import { createContentApiClient } from './content-api/index.js';
 import type { SupabasePlatform } from './platform/types.js';
@@ -103,6 +107,22 @@ export type SupabaseMcpServerOptions = {
    * unless `experimentalApps` is also true.
    */
   openaiPluginExtensions?: boolean;
+
+  /**
+   * Product telemetry for MCP Apps views. When set, views send payload-free
+   * usage events (no prompts, SQL, schema names or project refs) straight to
+   * PostHog, and their CSP allows `posthogHost`. `posthogKey` is a PostHog
+   * project key, which is public and can only write events. Telemetry stays
+   * off if the key is empty or the host is not an `https:` URL. Has no effect
+   * unless `experimentalApps` is also true. The server never reads
+   * environment variables for this; the embedder passes it in.
+   */
+  appsTelemetry?: {
+    /** PostHog ingest origin, e.g. `https://us.i.posthog.com`. */
+    posthogHost: string;
+    /** PostHog project API key (public, write-only). */
+    posthogKey: string;
+  };
 
   /**
    * Features to enable.
@@ -236,6 +256,7 @@ function buildSupabaseMcpServer(
     elicitation,
   } = options;
   const dashboardUrl = rawDashboardUrl.replace(/\/+$/, '');
+  const appsTelemetry = normalizeAppsTelemetry(options.appsTelemetry);
 
   if (elicitation?.secretCollection) {
     assertValidConnectUrlTemplate(
@@ -309,6 +330,7 @@ function buildSupabaseMcpServer(
                   ? 'visible'
                   : 'hidden',
               enabledFeatures,
+              telemetry: appsTelemetry,
             });
           }
         : undefined,
@@ -593,6 +615,7 @@ function buildSupabaseMcpServer(
           appsEnabled: showApps,
           supportsApps,
           dashboardUrl,
+          telemetry: appsTelemetry,
         });
         if (next !== tool) {
           tools[name] = next;
