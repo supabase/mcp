@@ -11,11 +11,22 @@ import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { resource, type Resource } from '@supabase/mcp-utils';
 import createBranchHtml from '@supabase/mcp-ui/create-branch.html';
 import createProjectHtml from '@supabase/mcp-ui/create-project.html';
+import showIssuesHtml from '@supabase/mcp-ui/show-issues.html';
+import type { FeatureGroup } from '../types.js';
 
 export const CREATE_PROJECT_UI_URI = 'ui://supabase/create-project';
 export const CREATE_BRANCH_UI_URI = 'ui://supabase/create-branch';
+export const SHOW_ISSUES_UI_URI = 'ui://supabase/show-issues';
 
-const VIEW_META: { ui: McpUiResourceMeta } = {
+// Sent to every MCP Apps client, whether or not `openaiPluginExtensions` is
+// set. It only restates that the views render inline, which the view's own
+// handshake already declares, so it is safe for any host. The flag gates
+// nothing yet; it is reserved for opt-in OpenAI surfaces such as fullscreen.
+export const OPENAI_UI_META = {
+  availableDisplayModes: ['inline'],
+};
+
+const VIEW_META: { ui: McpUiResourceMeta; 'openai/ui': object } = {
   ui: {
     // Views are fully inlined and make no network requests.
     csp: { connectDomains: [], resourceDomains: [] },
@@ -24,6 +35,7 @@ const VIEW_META: { ui: McpUiResourceMeta } = {
     // Views let the user copy connection details.
     permissions: { clipboardWrite: {} },
   },
+  'openai/ui': OPENAI_UI_META,
 };
 
 function appResource(
@@ -47,19 +59,43 @@ function appResource(
   });
 }
 
-export function getAppResources(): Resource[] {
-  return [
-    appResource(
-      CREATE_PROJECT_UI_URI,
-      'Create project view',
-      'Live provisioning progress for the create_project tool.',
-      createProjectHtml
-    ),
-    appResource(
-      CREATE_BRANCH_UI_URI,
-      'Create branch view',
-      'Live setup progress for the create_branch tool.',
-      createBranchHtml
-    ),
+/**
+ * The views, each with the feature group of the tool it belongs to. With
+ * `enabledFeatures`, only the views of those groups, as with the tools.
+ */
+export function getAppResources(
+  enabledFeatures?: ReadonlySet<string>
+): Resource[] {
+  const views: [FeatureGroup, Resource][] = [
+    [
+      'account',
+      appResource(
+        CREATE_PROJECT_UI_URI,
+        'Create project view',
+        'Live provisioning progress for the create_project tool.',
+        createProjectHtml
+      ),
+    ],
+    [
+      'branching',
+      appResource(
+        CREATE_BRANCH_UI_URI,
+        'Create branch view',
+        'Live setup progress for the create_branch tool.',
+        createBranchHtml
+      ),
+    ],
+    [
+      'debugging',
+      appResource(
+        SHOW_ISSUES_UI_URI,
+        'Issues view',
+        "A project's security, performance and health issues for the show_issues tool.",
+        showIssuesHtml
+      ),
+    ],
   ];
+  return views.flatMap(([feature, view]) =>
+    !enabledFeatures || enabledFeatures.has(feature) ? [view] : []
+  );
 }

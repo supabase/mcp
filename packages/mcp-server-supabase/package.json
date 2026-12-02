@@ -51,6 +51,16 @@
       "types": "./dist/platform/api-platform.d.ts",
       "import": "./dist/platform/api-platform.js",
       "default": "./dist/platform/api-platform.cjs"
+    },
+    "./sql-confirmation": {
+      "import": {
+        "types": "./dist/sql-confirmation.d.ts",
+        "default": "./dist/sql-confirmation.js"
+      },
+      "default": {
+        "types": "./dist/sql-confirmation.d.cts",
+        "default": "./dist/sql-confirmation.cjs"
+      }
     }
   },
   "dependencies": {
@@ -71,7 +81,7 @@
     "@ai-sdk/mcp": "catalog:",
     "@electric-sql/pglite": "^0.2.17",
     "@modelcontextprotocol/client": "catalog:",
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/ext-apps": "^2.1.0",
     "@modelcontextprotocol/server": "catalog:",
     "@supabase/mcp-ui": "workspace:*",
     "@total-typescript/tsconfig": "^1.0.4",
