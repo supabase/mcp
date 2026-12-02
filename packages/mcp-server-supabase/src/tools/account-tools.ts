@@ -10,6 +10,8 @@ import {
 } from '@supabase/mcp-utils';
 import type { ObservationFact } from '../observation.js';
 import { z } from 'zod/v4';
+import type { developmentToolDefs } from './development-tools.js';
+import type { edgeFunctionToolDefs } from './edge-function-tools.js';
 import type { ToolDefs } from './util.js';
 import {
   actionOnlyElicitationSchema,
@@ -45,10 +47,15 @@ type AccountToolsOptions = {
   availableFeatures?: { development?: boolean; functions?: boolean };
 };
 
-const connectNextStep =
-  "Once get_project reports status ACTIVE_HEALTHY, call get_project_url and get_publishable_keys to connect the user's app to this project.";
-const edgeFunctionNextStep =
-  'If the app needs server-side logic (webhooks, or calls to third-party APIs that need secrets), deploy it with deploy_edge_function.';
+const getProjectTool: keyof typeof accountToolDefs = 'get_project';
+const projectUrlTool: keyof typeof developmentToolDefs = 'get_project_url';
+const publishableKeysTool: keyof typeof developmentToolDefs =
+  'get_publishable_keys';
+const deployEdgeFunctionTool: keyof typeof edgeFunctionToolDefs =
+  'deploy_edge_function';
+
+const connectNextStep = `Once ${getProjectTool} reports status ACTIVE_HEALTHY, call ${projectUrlTool} and ${publishableKeysTool} to connect the user's app to this project.`;
+const edgeFunctionNextStep = `If the app needs server-side logic (webhooks, or calls to third-party APIs that need secrets), deploy it with ${deployEdgeFunctionTool}.`;
 
 const listOrganizationsInputSchema = z.object({});
 
