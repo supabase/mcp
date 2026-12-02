@@ -11,9 +11,7 @@ import {
   isSpecType,
   type ServerContext,
 } from '@modelcontextprotocol/server';
-
-// First protocol revision with per-request _meta envelopes.
-const FIRST_MODERN_PROTOCOL_VERSION = '2026-07-28';
+import { MODERN_PROTOCOL_VERSION } from '../types.js';
 
 /**
  * Whether the server is handling a modern-era request whose envelope advertises
@@ -25,7 +23,7 @@ export function clientSupportsApps(
 ): boolean {
   if (
     negotiatedProtocolVersion === undefined ||
-    negotiatedProtocolVersion < FIRST_MODERN_PROTOCOL_VERSION
+    negotiatedProtocolVersion < MODERN_PROTOCOL_VERSION
   ) {
     return false;
   }

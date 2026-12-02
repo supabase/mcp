@@ -278,7 +278,6 @@ describe('stdio', () => {
         version: MCP_SERVER_VERSION,
       });
       expect(client.getServerCapabilities()).toEqual({
-        resources: {},
         tools: {},
       });
       const expectedToolContent = [

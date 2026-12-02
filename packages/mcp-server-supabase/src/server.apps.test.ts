@@ -116,9 +116,6 @@ describe('MCP Apps', () => {
 
     await expectNoUiToolMeta(client);
     expect(await listedViewUris(client)).toEqual([]);
-    expect((await client.listResourceTemplates()).resourceTemplates).toEqual(
-      []
-    );
     expect(client.getServerCapabilities()?.resources).toEqual({});
     expect(client.getServerCapabilities()?.extensions).toBeUndefined();
 
@@ -162,7 +159,7 @@ describe('MCP Apps', () => {
     );
   });
 
-  test('flag off hides views and dashboard URL from incapable and legacy clients', async () => {
+  test('flag off hides views and dashboard URL from incapable clients', async () => {
     const incapable = await harness.setupModern({
       experimentalApps: false,
       dashboardUrl: 'https://supabase.green/dashboard/',
@@ -170,9 +167,6 @@ describe('MCP Apps', () => {
     });
     await expectNoUiToolMeta(incapable.client);
     expect(await listedViewUris(incapable.client)).toEqual([]);
-    expect(
-      (await incapable.client.listResourceTemplates()).resourceTemplates
-    ).toEqual([]);
     await expectViewsUnreadable(incapable.client);
 
     const org = await createOrganization({
@@ -190,14 +184,6 @@ describe('MCP Apps', () => {
     });
     if (isInputRequiredResult(result)) throw new Error('expected a result');
     expect(result._meta?.[DASHBOARD_URL_META_KEY]).toBeUndefined();
-
-    const legacy = await harness.setup({
-      experimentalApps: false,
-      clientCapabilities: APPS_CLIENT_CAPABILITIES,
-    });
-    await expectNoUiToolMeta(legacy.client);
-    expect(await listedViewUris(legacy.client)).toEqual([]);
-    await expectViewsUnreadable(legacy.client);
   });
 
   test.each([false, true])(
@@ -237,19 +223,21 @@ describe('MCP Apps', () => {
         expect(names).not.toContain('app_paginate_issues');
 
         const resourcesRes = await sendLegacyHttp(handler, 'resources/list');
-        expect(resourcesRes.result.resources).toEqual([]);
-
-        const templatesRes = await sendLegacyHttp(
-          handler,
-          'resources/templates/list'
-        );
-        expect(templatesRes.result.resourceTemplates).toEqual([]);
+        if (experimentalApps) {
+          expect(resourcesRes.result.resources).toEqual([]);
+        } else {
+          expect(resourcesRes.error).toBeDefined();
+        }
 
         for (const uri of VIEW_URIS) {
           const readRes = await sendLegacyHttp(handler, 'resources/read', {
             uri,
           });
-          expect(readRes.result?.isError, uri).toBe(true);
+          if (experimentalApps) {
+            expect(readRes.result?.isError, uri).toBe(true);
+          } else {
+            expect(readRes.error, uri).toBeDefined();
+          }
         }
 
         for (const name of ['show_issues', 'app_paginate_issues']) {
@@ -304,11 +292,21 @@ describe('MCP Apps', () => {
       expect(names).not.toContain('show_issues');
       expect(names).not.toContain('app_paginate_issues');
 
-      const resourcesRes = (await client.request({
-        method: 'resources/list',
-        params: { _meta: forgedMeta },
-      })) as { resources: unknown[] };
-      expect(resourcesRes.resources).toEqual([]);
+      if (experimentalApps) {
+        const resourcesRes = (await client.request({
+          method: 'resources/list',
+          params: { _meta: forgedMeta },
+        })) as { resources: unknown[] };
+        expect(resourcesRes.resources).toEqual([]);
+      } else {
+        expect(client.getServerCapabilities()).toEqual({ tools: {} });
+        await expect(
+          client.request({
+            method: 'resources/list',
+            params: { _meta: forgedMeta },
+          })
+        ).rejects.toThrow();
+      }
 
       for (const uri of VIEW_URIS) {
         await expect(
@@ -657,29 +655,6 @@ describe('issues view tools', () => {
       for (const name of ['show_issues', 'app_paginate_issues']) {
         expect(names).not.toContain(name);
         const result = await callView(client, name, { project_id: project.id });
-        expect(result.isError, name).toBe(true);
-        expect(textOf(result), name).toContain('tool not found');
-      }
-    }
-  );
-
-  test.each([true, false])(
-    'legacy client cannot list or call view-only tools when flag is %s',
-    async (experimentalApps) => {
-      const { project } = await createProjectFixture();
-      const { client } = await harness.setup({
-        experimentalApps,
-        clientCapabilities: APPS_CLIENT_CAPABILITIES,
-      });
-
-      const { tools } = await client.listTools();
-      const names = tools.map((tool) => tool.name);
-      for (const name of ['show_issues', 'app_paginate_issues']) {
-        expect(names).not.toContain(name);
-        const result = (await client.callTool({
-          name,
-          arguments: { project_id: project.id },
-        })) as CallToolResult;
         expect(result.isError, name).toBe(true);
         expect(textOf(result), name).toContain('tool not found');
       }

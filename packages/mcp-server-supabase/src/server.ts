@@ -92,8 +92,11 @@ export type SupabaseMcpServerOptions = {
   readOnly?: boolean;
 
   /**
-   * Enables MCP Apps: interactive views for supported tools. Experimental, off
-   * by default.
+   * Advertises MCP Apps interactive views for supported tools. Experimental,
+   * off by default. On `createSupabaseMcpHandler`, setting `false` omits views
+   * and view-only tools from list responses while keeping them readable and
+   * callable for modern Apps-capable clients so open chats drain during
+   * rollback.
    */
   experimentalApps?: boolean;
 
@@ -201,10 +204,28 @@ If you are running in a web-only or remote environment without filesystem or she
 - Apply schema migrations carefully, as changes go directly to the remote project
 `.trim();
 
+type InternalServerOptions = {
+  drainAppResources?: boolean;
+};
+
 /**
  * Creates an MCP server for interacting with Supabase.
  */
 export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
+  return buildSupabaseMcpServer(options);
+}
+
+/** @internal Used by `createSupabaseMcpHandler` to keep `resources/read` alive during rollback drain. */
+export function createModernSupabaseMcpServer(
+  options: SupabaseMcpServerOptions
+) {
+  return buildSupabaseMcpServer(options, { drainAppResources: true });
+}
+
+function buildSupabaseMcpServer(
+  options: SupabaseMcpServerOptions,
+  internal: InternalServerOptions = {}
+) {
   const {
     platform,
     projectId,
@@ -277,16 +298,23 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
     title: 'Supabase',
     version,
     instructions,
-    resources: (ctx) => {
-      const supportsApps = clientSupportsApps(
-        ctx,
-        server.getNegotiatedProtocolVersion()
-      );
-      return getResources({
-        apps: !supportsApps ? 'none' : experimentalApps ? 'visible' : 'hidden',
-        enabledFeatures,
-      });
-    },
+    resources:
+      experimentalApps || internal.drainAppResources
+        ? (ctx) => {
+            const supportsApps = clientSupportsApps(
+              ctx,
+              server.getNegotiatedProtocolVersion()
+            );
+            return getResources({
+              apps: !supportsApps
+                ? 'none'
+                : experimentalApps
+                  ? 'visible'
+                  : 'hidden',
+              enabledFeatures,
+            });
+          }
+        : undefined,
     extensions: experimentalApps ? APPS_EXTENSIONS : undefined,
     async onInitialize(info) {
       handshakeClientInfo = info.clientInfo;
