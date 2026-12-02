@@ -76,11 +76,18 @@ FROM
   ) ON t.typtype = 'd'
   AND t.typbasetype = bt.oid
   LEFT JOIN (
+    -- Unique constraints are backed by a unique index, so this also covers
+    -- unique indexes created without a constraint. Partial and expression
+    -- indexes do not make the column unique.
     SELECT DISTINCT ON (table_id, ordinal_position)
-      conrelid AS table_id,
-      conkey[1] AS ordinal_position
-    FROM pg_catalog.pg_constraint
-    WHERE contype = 'u' AND cardinality(conkey) = 1
+      indrelid AS table_id,
+      indkey[0] AS ordinal_position
+    FROM pg_catalog.pg_index
+    WHERE indisunique
+      AND NOT indisprimary
+      AND indnkeyatts = 1
+      AND indkey[0] <> 0
+      AND indpred IS NULL
   ) AS uniques ON uniques.table_id = c.oid AND uniques.ordinal_position = a.attnum
   LEFT JOIN (
     -- We only select the first column check
