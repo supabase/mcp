@@ -306,7 +306,7 @@ export const debuggingToolDefs = {
   },
   show_issues: {
     description:
-      "Shows the user an interactive list of the project's security, performance, and health issues, where they can select issues to review with you. Use it when the user wants to see their issues. To read issues yourself, use get_issues.",
+      "Fetches and renders an interactive UI of the project's security, performance, and health issues so the user can inspect, filter, and select issues to fix with you. Prefer this over get_issues whenever surfacing or checking project issues for the user — no need to call get_issues first. Use get_issues only when you need raw JSON findings for your own reasoning without presenting a list to the user.",
     parameters: showIssuesInputSchema,
     outputSchema: showIssuesOutputSchema,
     annotations: {
