@@ -12,6 +12,7 @@ import {
   parseToolResult,
   readToolError,
   readViewInstanceId,
+  VIEW_INSTANCE_ID_META_KEY,
 } from './tool-result';
 import { useHostStyles } from './use-host-styles';
 import {
@@ -125,6 +126,7 @@ export function useMcpView<T>(
     'https://supabase.com/dashboard'
   );
   const [viewInstanceId, setViewInstanceId] = useState<string>();
+  const viewInstanceIdRef = useRef<string | undefined>(undefined);
 
   // `tools` as of the latest render: calls run its handlers, and a tool it
   // disables stays disabled.
@@ -153,7 +155,9 @@ export function useMcpView<T>(
         // DASHBOARD_URL_META_KEY in mcp-server-supabase `src/apps/index.ts`.
         const metaUrl = result._meta?.['supabase.com/dashboardUrl'];
         if (typeof metaUrl === 'string') setDashboardUrl(metaUrl);
-        setViewInstanceId(readViewInstanceId(result));
+        const nextViewInstanceId = readViewInstanceId(result);
+        viewInstanceIdRef.current = nextViewInstanceId;
+        setViewInstanceId(nextViewInstanceId);
         if (result.isError) {
           setToolCall({
             status: 'error',
@@ -210,7 +214,15 @@ export function useMcpView<T>(
     viewInstanceId,
     callTool:
       app && hostCapabilities.serverTools
-        ? (name, args) => callServerTool(app, name, args)
+        ? (name, args) =>
+            callServerTool(
+              app,
+              name,
+              args,
+              viewInstanceIdRef.current
+                ? { [VIEW_INSTANCE_ID_META_KEY]: viewInstanceIdRef.current }
+                : undefined
+            )
         : undefined,
     inputText: (key) => {
       const value = input?.[key];

@@ -1,10 +1,7 @@
-import { RESOURCE_URI_META_KEY } from '@modelcontextprotocol/ext-apps/server';
 import {
   CLIENT_INFO_META_KEY,
   createRequestStateCodec,
   type Implementation,
-  isCallToolResult,
-  isInputRequiredResult,
   isSpecType,
   type Server,
   type ServerContext,
@@ -21,13 +18,8 @@ import type {
   ObservedTool,
   RequestObserver,
 } from './observation.js';
-import {
-  APPS_EXTENSIONS,
-  clientSupportsApps,
-  DASHBOARD_URL_META_KEY,
-  getMcpAppViewForUri,
-  VIEW_INSTANCE_ID_META_KEY,
-} from './apps/index.js';
+import { APPS_EXTENSIONS, clientSupportsApps } from './apps/index.js';
+import { withAppView } from './apps/with-app-view.js';
 import { createContentApiClient } from './content-api/index.js';
 import type { SupabasePlatform } from './platform/types.js';
 import { getResources } from './resources/index.js';
@@ -597,72 +589,11 @@ function buildSupabaseMcpServer(
           // Keep view-only tools callable during rollback drain for open views and cached tool lists.
           next = { ...next, hidden: true };
         }
-        if (tool._meta?.ui || getToolUiResourceUri(tool._meta) !== undefined) {
-          const view = getMcpAppViewForUri(getToolUiResourceUri(tool._meta));
-          const originalResultMeta = next.resultMeta;
-          const viewInstanceIds =
-            showApps && view ? new WeakMap<ServerContext, string>() : undefined;
-
-          if (supportsApps) {
-            next = {
-              ...next,
-              resultMeta: (result, callCtx) => {
-                const base =
-                  typeof originalResultMeta === 'function'
-                    ? originalResultMeta(result, callCtx)
-                    : originalResultMeta;
-                const viewInstanceId = viewInstanceIds?.get(callCtx);
-                viewInstanceIds?.delete(callCtx);
-                return {
-                  ...base,
-                  [DASHBOARD_URL_META_KEY]: dashboardUrl,
-                  ...(viewInstanceId && {
-                    [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
-                  }),
-                };
-              },
-            };
-          }
-          if (view) {
-            next = {
-              ...next,
-              execute: async (args, callCtx, observation) => {
-                let viewInstanceId: string | undefined;
-                try {
-                  const result = await tool.execute(args, callCtx, observation);
-                  if (
-                    viewInstanceIds &&
-                    !isInputRequiredResult(result) &&
-                    !(isCallToolResult(result) && result.isError)
-                  ) {
-                    viewInstanceId = crypto.randomUUID();
-                    viewInstanceIds.set(callCtx, viewInstanceId);
-                  }
-                  return result;
-                } finally {
-                  observation?.record({
-                    kind: 'mcp_apps_tool_call',
-                    view,
-                    ...(viewInstanceId && { view_instance_id: viewInstanceId }),
-                    apps_enabled: showApps,
-                    trigger: 'agent',
-                  });
-                }
-              },
-            };
-          }
-          if (!showApps) {
-            const {
-              ui: _ui,
-              [RESOURCE_URI_META_KEY]: _uri,
-              ...meta
-            } = next._meta ?? {};
-            next = {
-              ...next,
-              _meta: Object.keys(meta).length > 0 ? meta : undefined,
-            };
-          }
-        }
+        next = withAppView(next, {
+          appsEnabled: showApps,
+          supportsApps,
+          dashboardUrl,
+        });
         if (next !== tool) {
           tools[name] = next;
         }
@@ -677,12 +608,4 @@ function buildSupabaseMcpServer(
 
 function isNonEmpty<T>(items: readonly T[]): items is readonly [T, ...T[]] {
   return items.length > 0;
-}
-
-function getToolUiResourceUri(meta: Record<string, unknown> | undefined) {
-  const ui = meta?.ui;
-  if (typeof ui === 'object' && ui !== null && 'resourceUri' in ui) {
-    return ui.resourceUri;
-  }
-  return meta?.[RESOURCE_URI_META_KEY];
 }

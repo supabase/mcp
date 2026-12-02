@@ -289,9 +289,11 @@ describe('MCP Apps backend telemetry observation', () => {
     const viewData = opened._meta?.[VIEW_DATA_META_KEY] as ShowIssuesViewData;
     expect(viewData.page.next_cursor).toBeTruthy();
 
+    const viewInstanceId = opened._meta?.[VIEW_INSTANCE_ID_META_KEY] as string;
     const refreshed = await callModernTool(client, {
       name: 'app_paginate_issues',
       arguments: { project_id: project.id, type: 'all' },
+      _meta: { [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId },
     });
     if (isInputRequiredResult(refreshed)) throw new Error('expected result');
     expect(refreshed._meta?.[DASHBOARD_URL_META_KEY]).toBeDefined();
@@ -304,6 +306,7 @@ describe('MCP Apps backend telemetry observation', () => {
         type: 'all',
         cursor: viewData.page.next_cursor!,
       },
+      _meta: { [VIEW_INSTANCE_ID_META_KEY]: 'not-a-uuid' },
     });
     await callModernTool(client, {
       name: 'app_paginate_issues',
@@ -321,6 +324,7 @@ describe('MCP Apps backend telemetry observation', () => {
       {
         kind: 'mcp_apps_tool_call',
         view: 'issues',
+        view_instance_id: viewInstanceId,
         apps_enabled: true,
         trigger: 'ui_refresh',
       },
@@ -470,73 +474,29 @@ describe('MCP Apps backend telemetry observation', () => {
     expect(toolCalls(weirdAttempts)[0]?.facts).toEqual([]);
   });
 
-  test('records unavailable health check on get_advisors while keeping legacy wire result stripped', async () => {
-    const { client, attempts, project } = await setupObserved({
-      useApiPlatform: true,
-    });
-    harness.mockServer!.use(
-      http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
-        HttpResponse.json({
-          data: {
-            type: 'project_advisors',
-            attributes: {
-              lints: [
-                {
-                  name: 'advisor_check_unavailable',
-                  title: 'Advisor check unavailable',
-                  level: 'WARN',
-                  description: 'Health check temporarily unavailable',
-                  detail: 'Health check temporarily unavailable',
-                  categories: ['HEALTH'],
-                },
-              ],
-            },
-          },
-        })
-      )
-    );
-
-    const result = await callModernTool(client, {
-      name: 'get_advisors',
-      arguments: { project_id: project.id, type: 'health' },
-    });
-    if (isInputRequiredResult(result)) throw new Error('expected result');
-    expect(result.isError).toBeUndefined();
-    const textPart = result.content[0];
-    if (textPart?.type !== 'text') throw new Error('expected text');
-    expect(textPart.text).not.toContain('advisor_check_unavailable');
-    expect(toolCalls(attempts)[0]?.facts).toContainEqual({
-      kind: 'mcp_apps_issues',
-      total_count: 0,
-      error_count: 0,
-      warning_count: 0,
-      info_count: 0,
-      security_count: 0,
-      performance_count: 0,
-      health_count: 0,
-      unavailable_checks: ['health'],
-    });
-  });
-  test.each(['security', 'performance'] as const)(
-    'records opt-in unavailable %s marker on get_advisors while keeping legacy wire result stripped',
+  test.each(['security', 'performance', 'health'] as const)(
+    'preserves thrown %s errors on get_advisors without includeUnavailable and records unavailable_checks',
     async (type) => {
       const getAdvisors = vi.fn(
         async (
           _projectId: string,
           options?: { includeUnavailable?: boolean }
-        ) => ({
-          lints: options?.includeUnavailable
-            ? [
-                {
-                  name: 'project_not_active',
-                  title: 'Project is not active',
-                  description: 'The project is inactive.',
-                  detail: 'The project is inactive.',
-                  level: 'ERROR',
-                },
-              ]
-            : [],
-        })
+        ) => {
+          if (!options?.includeUnavailable) {
+            throw new Error('Advisor query timed out');
+          }
+          return {
+            lints: [
+              {
+                name: 'advisor_check_unavailable',
+                title: 'Advisor check unavailable',
+                description: 'Timed out.',
+                detail: 'Timed out.',
+                level: 'WARN',
+              },
+            ],
+          };
+        }
       );
       const platform: SupabasePlatform = {
         debugging: {
@@ -545,6 +505,7 @@ describe('MCP Apps backend telemetry observation', () => {
           },
           getSecurityAdvisors: getAdvisors,
           getPerformanceAdvisors: getAdvisors,
+          getHealthAdvisors: getAdvisors,
         },
       };
       const { client, attempts, project } = await setupObserved({ platform });
@@ -554,21 +515,21 @@ describe('MCP Apps backend telemetry observation', () => {
         arguments: { project_id: project.id, type },
       });
       if (isInputRequiredResult(result)) throw new Error('expected result');
-      expect(result.isError).toBeUndefined();
-      const textPart = result.content[0];
-      if (textPart?.type !== 'text') throw new Error('expected text');
-      expect(JSON.parse(textPart.text)).toEqual({ result: { lints: [] } });
-      expect(toolCalls(attempts)[0]?.facts).toContainEqual({
-        kind: 'mcp_apps_issues',
-        total_count: 0,
-        error_count: 0,
-        warning_count: 0,
-        info_count: 0,
-        security_count: 0,
-        performance_count: 0,
-        health_count: 0,
-        unavailable_checks: [type],
-      });
+      expect(result.isError).toBe(true);
+      expect(getAdvisors).toHaveBeenCalledWith(project.id);
+      expect(toolCalls(attempts)[0]?.facts).toEqual([
+        {
+          kind: 'mcp_apps_issues',
+          total_count: 0,
+          error_count: 0,
+          warning_count: 0,
+          info_count: 0,
+          security_count: 0,
+          performance_count: 0,
+          health_count: 0,
+          unavailable_checks: [type],
+        },
+      ]);
     }
   );
 

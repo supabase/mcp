@@ -196,9 +196,9 @@ export async function runConsumer(createHandler = createSupabaseMcpHandler) {
     assert.equal(typeof first.requestState, 'string');
     assert.equal(creates, 0);
     assert.deepEqual(scopes[1].facts, [
-      createProjectAppFact,
       decision,
       issuance,
+      createProjectAppFact,
     ]);
     assert.equal(scopes[1].ends[0].result, 'input_required');
     const accepted = await resume(first);

@@ -249,13 +249,13 @@ function assertAttempt(
   const expectedFacts =
     name === 'create_project' || name === 'create_branch'
       ? [
+          ...facts,
           {
             kind: 'mcp_apps_tool_call',
             view: name,
             apps_enabled: false,
             trigger: 'agent',
           },
-          ...facts,
         ]
       : facts;
   expect(attempt).toEqual({

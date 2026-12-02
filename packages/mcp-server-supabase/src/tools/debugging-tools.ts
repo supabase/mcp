@@ -4,7 +4,10 @@ import type {
 } from '@modelcontextprotocol/server';
 import { ToolCallerError, type ToolObservation } from '@supabase/mcp-utils';
 import { z } from 'zod/v4';
-import { VIEW_DATA_META_KEY } from '../apps/index.js';
+import {
+  VIEW_DATA_META_KEY,
+  VIEW_INSTANCE_ID_META_KEY,
+} from '../apps/index.js';
 import {
   INVALID_CURSOR_CODE,
   type PaginateIssuesToolName,
@@ -18,7 +21,6 @@ import {
   issuesResultSchema,
   normalizeIssues,
   readIssues,
-  stripHiddenHealthAdvisorResults,
   summarizeIssuesTelemetry,
   type IssueCategory,
   type IssuesResult,
@@ -535,12 +537,16 @@ export function getDebuggingTools({
       inject: { project_id },
       execute: async (
         { project_id, type, cursor, limit },
-        _ctx: ServerContext,
+        ctx: ServerContext,
         observation?: ToolObservation<ObservationFact>
       ) => {
+        const viewInstanceId = parseViewInstanceId(
+          ctx.mcpReq._meta?.[VIEW_INSTANCE_ID_META_KEY]
+        );
         observation?.record({
           kind: 'mcp_apps_tool_call',
           view: 'issues',
+          ...(viewInstanceId && { view_instance_id: viewInstanceId }),
           apps_enabled: true,
           ...(cursor === undefined ? { trigger: 'ui_refresh' } : {}),
         });
@@ -572,7 +578,19 @@ export function getDebuggingTools({
           throw new ToolCallerError(
             'Health advisors are not supported by this platform'
           );
-        const result = await adapter(project_id, { includeUnavailable: true });
+        let result: unknown;
+        try {
+          result = await adapter(project_id);
+        } catch (error) {
+          observation?.record({
+            kind: 'mcp_apps_issues',
+            ...summarizeIssuesTelemetry({
+              issues: [],
+              checks: [{ type, status: 'unavailable', reason: '' }],
+            }),
+          });
+          throw error;
+        }
         try {
           observation?.record({
             kind: 'mcp_apps_issues',
@@ -581,9 +599,7 @@ export function getDebuggingTools({
         } catch {
           // Ignore unrecognised advisor shapes so telemetry never fails the tool call.
         }
-        return {
-          result: groupAdvisorsResult(stripHiddenHealthAdvisorResults(result)),
-        };
+        return { result: groupAdvisorsResult(result) };
       },
     }),
   };
@@ -597,6 +613,13 @@ export function getDebuggingTools({
 function conversationScopeOf(ctx: ServerContext) {
   const session = ctx.mcpReq._meta?.['openai/session'];
   return typeof session === 'string' && session ? session : undefined;
+}
+
+const viewInstanceIdSchema = z.uuid();
+
+function parseViewInstanceId(value: unknown): string | undefined {
+  const parsed = viewInstanceIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** "health", "security and health", "security, performance and health". */

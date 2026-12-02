@@ -110,34 +110,6 @@ export const HIDDEN_HEALTH_ADVISOR_RESULT_NAMES: ReadonlySet<string> = new Set([
   'advisor_check_unavailable',
 ]);
 
-function isHiddenHealthAdvisorItem(item: unknown): boolean {
-  return (
-    typeof item === 'object' &&
-    item !== null &&
-    'name' in item &&
-    typeof item.name === 'string' &&
-    HIDDEN_HEALTH_ADVISOR_RESULT_NAMES.has(item.name)
-  );
-}
-
-export function stripHiddenHealthAdvisorResults(result: unknown): unknown {
-  if (Array.isArray(result)) {
-    return result.filter((item) => !isHiddenHealthAdvisorItem(item));
-  }
-  if (
-    typeof result === 'object' &&
-    result !== null &&
-    'lints' in result &&
-    Array.isArray(result.lints)
-  ) {
-    return {
-      ...result,
-      lints: result.lints.filter((item) => !isHiddenHealthAdvisorItem(item)),
-    };
-  }
-  return result;
-}
-
 const lintSchema = z.object({
   name: z.string().min(1),
   title: z.string(),
