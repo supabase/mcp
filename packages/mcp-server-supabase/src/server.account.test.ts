@@ -338,6 +338,10 @@ describe('tools', () => {
   test.each([
     { features: ['account'], nextSteps: undefined },
     {
+      features: ['account', 'development'],
+      nextSteps: [expect.stringContaining('get_project_url')],
+    },
+    {
       features: ['account', 'functions'],
       nextSteps: [expect.stringContaining('deploy_edge_function')],
     },
