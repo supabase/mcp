@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+inheritance: false
+tone_instructions: 'Be concise and focus on bugs, safety and contract issues. Skip style nitpicks.'
+
+reviews:
+  high_level_summary: false
+  poem: false
+  sequence_diagrams: false
+  in_progress_fortune: false
+  review_status: false
+  auto_review:
+    enabled: false
+    drafts: false
+    labels:
+      - 'ai-review' # Opt-in for team PRs, applied by label-ai-review.yml
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 2
+  path_filters:
+    - '!pnpm-lock.yaml'
+    - '!mise.lock'
+    - '!packages/mcp-server-supabase/src/management-api/types.ts'
+    - '!packages/mcp-server-supabase/src/management-api-v2/types.ts'
+  finishing_touches:
+    unit_tests:
+      enabled: false
+  pre_merge_checks:
+    custom_checks:
+      - name: 'Tool surface change is called out'
+        mode: warning
+        instructions: |
+          Pass when the PR adds no MCP tool and changes no existing tool's name, description or input schema.
+          Otherwise pass only when the PR description names the tool change and links a tracking issue or evaluation.
+          Fail when a tool is added, renamed or removed, or its description or input schema changes, and the PR description has neither.
+
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - 'REVIEW.md'
