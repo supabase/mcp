@@ -16,7 +16,11 @@ import {
   createProjectFixture,
 } from '../test/mocks.js';
 import { callModernTool, createServerHarness } from '../test/server-harness.js';
-import { DASHBOARD_URL_META_KEY, VIEW_DATA_META_KEY } from './apps/index.js';
+import {
+  APPS_EXTENSIONS,
+  DASHBOARD_URL_META_KEY,
+  VIEW_DATA_META_KEY,
+} from './apps/index.js';
 import type { IssuesPage, ShowIssuesViewData } from './apps/show-issues.js';
 import type { SupabasePlatform } from './platform/types.js';
 import {
@@ -240,6 +244,23 @@ describe('MCP Apps', () => {
     });
 
     expect(isInputRequiredResult(result)).toBe(true);
+  });
+
+  test("exposes views without client capability when experimentalApps is 'force'", async () => {
+    const modern = await harness.setupModern({
+      experimentalApps: 'force',
+    });
+    expect(await listedViewUris(modern.client)).toEqual([...VIEW_URIS].sort());
+    expect(await linkedViewUris(modern.client)).toEqual([...VIEW_URIS].sort());
+    expect(modern.client.getServerCapabilities()?.extensions).toEqual(
+      APPS_EXTENSIONS
+    );
+
+    const legacy = await harness.setup({
+      experimentalApps: 'force',
+    });
+    expect(await listedViewUris(legacy.client)).toEqual([...VIEW_URIS].sort());
+    expect(await linkedViewUris(legacy.client)).toEqual([...VIEW_URIS].sort());
   });
 });
 

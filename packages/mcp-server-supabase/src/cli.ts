@@ -22,6 +22,8 @@ async function main() {
       ['secret-url-template']: secretUrlTemplate,
       ['version']: showVersion,
       ['features']: cliFeatures,
+      ['experimental-apps']: experimentalApps,
+      ['force-experimental-apps']: forceExperimentalApps,
       ['http']: http,
       ['port']: cliPort,
     },
@@ -51,6 +53,14 @@ async function main() {
       },
       ['features']: {
         type: 'string',
+      },
+      ['experimental-apps']: {
+        type: 'boolean',
+        default: false,
+      },
+      ['force-experimental-apps']: {
+        type: 'boolean',
+        default: false,
       },
       ['http']: {
         type: 'boolean',
@@ -123,6 +133,7 @@ async function main() {
         projectId,
         readOnly,
         features,
+        experimentalApps: forceExperimentalApps ? 'force' : experimentalApps,
         contentApiUrl,
         dashboardUrl: dashboardUrlForApiUrl(apiUrl),
       }),
