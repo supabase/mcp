@@ -353,6 +353,45 @@ describe('tools', () => {
     ]);
   });
 
+  test('list tables returns every check constraint on a column', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create table checks (
+        a integer check (a = 1 or a = 2) check (a < 10),
+        b integer check (b > 0)
+      );
+      alter table checks add constraint a_not_five check (a <> 5);
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+        verbose: true,
+      },
+    });
+
+    const checksTable = result.tables.find(
+      (t: { name: string }) => t.name === 'public.checks'
+    );
+    expect(
+      checksTable.columns.map((c: { name: string; check?: string }) => [
+        c.name,
+        c.check,
+      ])
+    ).toEqual([
+      ['a', '(a = 1 OR a = 2) AND (a < 10) AND (a <> 5)'],
+      ['b', 'b > 0'],
+    ]);
+  });
+
   test('composite FK is grouped as one constraint with positionally ordered columns', async () => {
     const { callTool } = await setup();
 

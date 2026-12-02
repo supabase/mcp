@@ -83,14 +83,17 @@ FROM
     WHERE contype = 'u' AND cardinality(conkey) = 1
   ) AS uniques ON uniques.table_id = c.oid AND uniques.ordinal_position = a.attnum
   LEFT JOIN (
-    -- We only select the first column check
-    SELECT DISTINCT ON (table_id, ordinal_position)
+    -- A row must pass every check, so several checks are joined with AND
+    SELECT
       conrelid AS table_id,
       conkey[1] AS ordinal_position,
-      pg_get_expr(pg_constraint.conbin, pg_constraint.conrelid, true) AS "definition"
+      CASE
+        WHEN count(*) = 1 THEN min(pg_get_expr(conbin, conrelid, true))
+        ELSE string_agg('(' || pg_get_expr(conbin, conrelid, true) || ')', ' AND ' ORDER BY oid)
+      END AS "definition"
     FROM pg_constraint
     WHERE contype = 'c' AND cardinality(conkey) = 1
-    ORDER BY table_id, ordinal_position, oid asc
+    GROUP BY conrelid, conkey[1]
   ) AS check_constraints ON check_constraints.table_id = c.oid AND check_constraints.ordinal_position = a.attnum
 WHERE
   NOT pg_is_other_temp_schema(nc.oid)
