@@ -21,7 +21,6 @@ import {
   APPS_EXTENSIONS,
   appsEnabled,
   DASHBOARD_URL_META_KEY,
-  type ExperimentalAppsOption,
 } from './apps/index.js';
 import { createContentApiClient } from './content-api/index.js';
 import type { SupabasePlatform } from './platform/types.js';
@@ -93,10 +92,9 @@ export type SupabaseMcpServerOptions = {
 
   /**
    * Enables MCP Apps: interactive views for supported tools. Experimental, off
-   * by default. Pass `'force'` to expose views even when the client does not
-   * advertise `io.modelcontextprotocol/ui`.
+   * by default.
    */
-  experimentalApps?: ExperimentalAppsOption;
+  experimentalApps?: boolean;
 
   /**
    * Enables OpenAI/ChatGPT plugin extensions (display modes, sidebar and

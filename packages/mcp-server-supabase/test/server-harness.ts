@@ -33,7 +33,7 @@ type SetupOptions = {
   clientInfo?: SupabaseMcpServerOptions['clientInfo'];
   readOnly?: boolean;
   features?: string[];
-  experimentalApps?: SupabaseMcpServerOptions['experimentalApps'];
+  experimentalApps?: boolean;
   openaiPluginExtensions?: boolean;
   elicitation?: SupabaseMcpServerOptions['elicitation'];
   observer?: SupabaseMcpServerOptions['observer'];
@@ -44,7 +44,7 @@ type SetupOptions = {
 type ModernSetupOptions = {
   platform?: SupabasePlatform;
   features?: string[];
-  experimentalApps?: SupabaseMcpServerOptions['experimentalApps'];
+  experimentalApps?: boolean;
   openaiPluginExtensions?: boolean;
   dashboardUrl?: string;
   observer?: SupabaseMcpServerOptions['observer'];

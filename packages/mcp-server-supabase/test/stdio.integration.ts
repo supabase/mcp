@@ -1,5 +1,9 @@
-import { Client } from '@modelcontextprotocol/client';
+import { Client, type ClientCapabilities } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import {
+  EXTENSION_ID,
+  RESOURCE_MIME_TYPE,
+} from '@modelcontextprotocol/ext-apps/server';
 import gqlmin from 'gqlmin';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -12,6 +16,8 @@ import {
   MCP_CLIENT_VERSION,
   MCP_SERVER_VERSION,
 } from './mocks.js';
+import { APPS_EXTENSIONS } from '../src/apps/index.js';
+import { SHOW_ISSUES_UI_URI } from '../src/resources/app-resources.js';
 
 type ProtocolEra = 'legacy' | 'modern';
 
@@ -21,6 +27,8 @@ type SetupOptions = {
   projectId?: string;
   readOnly?: boolean;
   features?: string;
+  experimentalApps?: boolean;
+  clientCapabilities?: ClientCapabilities;
   contentApiUrl?: string;
   apiUrl?: string;
   env?: Record<string, string>;
@@ -59,6 +67,8 @@ async function setup(options: SetupOptions = {}) {
     projectId,
     readOnly,
     features,
+    experimentalApps,
+    clientCapabilities,
     apiUrl,
     contentApiUrl,
     env,
@@ -70,7 +80,7 @@ async function setup(options: SetupOptions = {}) {
       version: MCP_CLIENT_VERSION,
     },
     {
-      capabilities: {},
+      capabilities: clientCapabilities ?? {},
       versionNegotiation:
         era === 'modern' ? { mode: { pin: '2026-07-28' } } : { mode: 'legacy' },
     }
@@ -102,6 +112,10 @@ async function setup(options: SetupOptions = {}) {
 
   if (features) {
     args.push('--features', features);
+  }
+
+  if (experimentalApps) {
+    args.push('--experimental-apps');
   }
 
   if (apiUrl) {
@@ -414,5 +428,75 @@ describe('stdio content-api-url', () => {
 
     expect(flagStub.hits.length).toBeGreaterThan(0);
     expect(envStub.hits.length).toBe(0);
+  });
+});
+
+describe('stdio experimental-apps', () => {
+  const appsCapabilities: ClientCapabilities = {
+    extensions: { [EXTENSION_ID]: { mimeTypes: [RESOURCE_MIME_TYPE] } },
+  };
+
+  test('--experimental-apps exposes apps to capable modern clients', async () => {
+    const { client } = await setup({
+      era: 'modern',
+      features: 'debugging',
+      experimentalApps: true,
+      clientCapabilities: appsCapabilities,
+    });
+
+    try {
+      expect(client.getServerCapabilities()?.extensions).toEqual(
+        APPS_EXTENSIONS
+      );
+      const { tools } = await client.listTools();
+      const showIssues = tools.find((tool) => tool.name === 'show_issues');
+      expect(showIssues?._meta?.ui).toMatchObject({
+        resourceUri: SHOW_ISSUES_UI_URI,
+      });
+      const { resources } = await client.listResources();
+      expect(resources.map((resource) => resource.uri)).toEqual([
+        SHOW_ISSUES_UI_URI,
+      ]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test('--experimental-apps hides apps when client lacks capability', async () => {
+    const { client } = await setup({
+      era: 'modern',
+      features: 'debugging',
+      experimentalApps: true,
+    });
+
+    try {
+      expect(client.getServerCapabilities()?.extensions).toEqual(
+        APPS_EXTENSIONS
+      );
+      const { tools } = await client.listTools();
+      expect(tools.some((tool) => tool.name === 'show_issues')).toBe(false);
+      expect(tools.some((tool) => tool._meta?.ui !== undefined)).toBe(false);
+      const { resources } = await client.listResources();
+      expect(resources).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test('omitting --experimental-apps keeps apps off for capable clients', async () => {
+    const { client } = await setup({
+      era: 'modern',
+      features: 'debugging',
+      clientCapabilities: appsCapabilities,
+    });
+
+    try {
+      expect(client.getServerCapabilities()?.extensions).toBeUndefined();
+      expect(client.getServerCapabilities()?.resources).toBeUndefined();
+      const { tools } = await client.listTools();
+      expect(tools.some((tool) => tool.name === 'show_issues')).toBe(false);
+    } finally {
+      await client.close();
+    }
   });
 });

@@ -12,19 +12,17 @@ import {
   type ServerContext,
 } from '@modelcontextprotocol/server';
 
-export type ExperimentalAppsOption = boolean | 'force';
-
 /**
- * Whether this request gets MCP Apps: `'force'` always enables them (for
- * headless evals/testing), otherwise the flag must be on and the client must
- * advertise the extension.
+ * Whether this request gets MCP Apps: the flag is on and the client advertises
+ * the extension.
  */
 export function appsEnabled(
-  experimentalApps: ExperimentalAppsOption,
+  experimentalApps: boolean,
   ctx: ServerContext | undefined
 ): boolean {
   if (!experimentalApps) return false;
-  if (experimentalApps === 'force') return true;
+
+  // Only modern-era requests carry capabilities in their envelope.
   const envelope = ctx?.mcpReq.envelope;
   if (!envelope || !(CLIENT_CAPABILITIES_META_KEY in envelope)) return false;
 

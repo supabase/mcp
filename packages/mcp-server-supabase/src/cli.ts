@@ -23,7 +23,6 @@ async function main() {
       ['version']: showVersion,
       ['features']: cliFeatures,
       ['experimental-apps']: experimentalApps,
-      ['force-experimental-apps']: forceExperimentalApps,
       ['http']: http,
       ['port']: cliPort,
     },
@@ -55,10 +54,6 @@ async function main() {
         type: 'string',
       },
       ['experimental-apps']: {
-        type: 'boolean',
-        default: false,
-      },
-      ['force-experimental-apps']: {
         type: 'boolean',
         default: false,
       },
@@ -133,7 +128,7 @@ async function main() {
         projectId,
         readOnly,
         features,
-        experimentalApps: forceExperimentalApps ? 'force' : experimentalApps,
+        experimentalApps,
         contentApiUrl,
         dashboardUrl: dashboardUrlForApiUrl(apiUrl),
       }),
