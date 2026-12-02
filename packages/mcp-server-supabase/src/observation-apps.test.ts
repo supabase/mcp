@@ -593,6 +593,40 @@ describe('MCP Apps backend telemetry observation', () => {
     });
   });
 
+  test('omits view_instance_id and records unavailable check when show_issues returns isError for all checks unavailable', async () => {
+    const { platform } = createTestPlatform({
+      healthError: new Error('Health advisor unavailable'),
+    });
+    const { client, attempts, project } = await setupObserved({ platform });
+
+    const result = await callModernTool(client, {
+      name: 'show_issues',
+      arguments: { project_id: project.id, type: 'health' },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected result');
+    expect(result.isError).toBe(true);
+    expect(result._meta?.[VIEW_INSTANCE_ID_META_KEY]).toBeUndefined();
+    expect(toolCalls(attempts)[0]?.facts).toEqual([
+      {
+        kind: 'mcp_apps_issues',
+        total_count: 0,
+        error_count: 0,
+        warning_count: 0,
+        info_count: 0,
+        security_count: 0,
+        performance_count: 0,
+        health_count: 0,
+        unavailable_checks: ['health'],
+      },
+      {
+        kind: 'mcp_apps_tool_call',
+        view: 'issues',
+        apps_enabled: true,
+        trigger: 'agent',
+      },
+    ]);
+  });
+
   test('omits view_instance_id on direct isError CallToolResult from confirmation resume', async () => {
     const { client, attempts, project } = await setupObserved({
       capabilities: {
