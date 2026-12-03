@@ -19,6 +19,7 @@ import {
   issueSeveritySchema,
   issueTypeSchema,
   issuesResultSchema,
+  mustPropagateCheckFailure,
   normalizeIssues,
   readIssues,
   summarizeIssuesTelemetry,
@@ -582,16 +583,19 @@ export function getDebuggingTools({
         try {
           result = await adapter(project_id);
         } catch (error) {
-          observation?.record({
-            kind: 'mcp_apps_issues',
-            ...summarizeIssuesTelemetry({
-              issues: [],
-              checks: [{ type, status: 'unavailable', reason: '' }],
-            }),
-          });
+          if (!mustPropagateCheckFailure(error)) {
+            observation?.record({
+              kind: 'mcp_apps_issues',
+              ...summarizeIssuesTelemetry({
+                issues: [],
+                checks: [{ type, status: 'unavailable', reason: '' }],
+              }),
+            });
+          }
           throw error;
         }
         try {
+          // Only marks a check unavailable when the adapter throws.
           observation?.record({
             kind: 'mcp_apps_issues',
             ...summarizeIssuesTelemetry(normalizeIssues(result, type)),

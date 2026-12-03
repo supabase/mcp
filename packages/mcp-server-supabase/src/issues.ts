@@ -258,7 +258,7 @@ export function filterAndSortIssues(
 export const issueTypeSchema = z.enum(['all', ...issueCategorySchema.options]);
 export type IssueType = z.infer<typeof issueTypeSchema>;
 
-function mustPropagateCheckFailure(error: unknown): boolean {
+export function mustPropagateCheckFailure(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const value = error as {
     status?: unknown;

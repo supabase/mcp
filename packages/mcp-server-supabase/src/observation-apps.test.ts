@@ -475,7 +475,7 @@ describe('MCP Apps backend telemetry observation', () => {
   });
 
   test.each(['security', 'performance', 'health'] as const)(
-    'preserves thrown %s errors on get_advisors without includeUnavailable and records unavailable_checks',
+    'records unavailable_checks when the adapter throws (%s)',
     async (type) => {
       const getAdvisors = vi.fn(
         async (
@@ -532,6 +532,21 @@ describe('MCP Apps backend telemetry observation', () => {
       ]);
     }
   );
+
+  test('skips unavailable_checks on get_advisors when the adapter throws a propagated error', async () => {
+    const { platform } = createTestPlatform({
+      healthError: Object.assign(new Error('Forbidden'), { status: 403 }),
+    });
+    const { client, attempts, project } = await setupObserved({ platform });
+
+    const result = await callModernTool(client, {
+      name: 'get_advisors',
+      arguments: { project_id: project.id, type: 'health' },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected result');
+    expect(result.isError).toBe(true);
+    expect(toolCalls(attempts)[0]?.facts).toEqual([]);
+  });
 
   test('omits view_instance_id when show_issues throws an error', async () => {
     const { platform } = createTestPlatform({
