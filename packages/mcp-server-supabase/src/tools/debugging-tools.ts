@@ -1,19 +1,44 @@
+import type {
+  CallToolResult,
+  ServerContext,
+} from '@modelcontextprotocol/server';
 import { ToolCallerError } from '@supabase/mcp-utils';
 import { z } from 'zod/v4';
+import { VIEW_DATA_META_KEY } from '../apps/index.js';
+import {
+  INVALID_CURSOR_CODE,
+  type PaginateIssuesToolName,
+  type ShowIssuesViewData,
+} from '../apps/show-issues.js';
 import {
   filterAndSortIssues,
+  getAdvisorAdapters,
   issueSeveritySchema,
+  issueTypeSchema,
   issuesResultSchema,
-  normalizeIssues,
+  readIssues,
   type IssueCategory,
   type IssuesResult,
+  type IssueType,
 } from '../issues.js';
+import {
+  decodeIssuesCursor,
+  InvalidIssuesCursorError,
+  ISSUES_PAGE_DEFAULT_LIMIT,
+  issuesPageSchema,
+  pageIssues,
+} from '../issues-page.js';
 import { resolveLogWindow } from '../logs.js';
 import {
   logsServiceSchema,
   type DebuggingOperations,
   type LogsDialect,
 } from '../platform/types.js';
+import { SHOW_ISSUES_UI_URI } from '../resources/app-resources.js';
+import {
+  paginateIssuesInputSchema,
+  showIssuesInputSchema,
+} from './show-issues-inputs.js';
 import {
   injectableTool,
   type ToolDefs,
@@ -25,6 +50,7 @@ export const DEFAULT_LOGS_DIALECT: LogsDialect = 'clickhouse';
 type DebuggingToolsOptions = {
   debugging: DebuggingOperations;
   projectId?: string;
+  readOnly?: boolean;
 };
 
 const getLogsInputSchema = z.object({
@@ -235,7 +261,7 @@ export function groupAdvisorsResult(result: unknown): unknown {
 
 const getIssuesInputSchema = z.object({
   project_id: z.string(),
-  type: z.enum(['all', 'security', 'performance', 'health']).default('all'),
+  type: issueTypeSchema.default('all'),
   severity: issueSeveritySchema
     .default('info')
     .describe(
@@ -243,38 +269,24 @@ const getIssuesInputSchema = z.object({
     ),
 });
 
+// Clients without the health check see the other types only.
+const legacyIssueTypeSchema = issueTypeSchema.exclude(['health']);
+
 const legacyIssuesInputSchema = getIssuesInputSchema.extend({
-  type: z.enum(['all', 'security', 'performance']).default('all'),
+  type: legacyIssueTypeSchema.default('all'),
 });
 
-function mustPropagateCheckFailure(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const value = error as {
-    status?: unknown;
-    statusCode?: unknown;
-    code?: unknown;
-    response?: { status?: unknown };
-    cause?: unknown;
-  };
-  return (
-    [value.status, value.statusCode, value.response?.status].some(
-      (status) => status === 401 || status === 403
-    ) ||
-    (typeof value.code === 'number' &&
-      value.code >= -32768 &&
-      value.code <= -32000) ||
-    value.code === 'UNAUTHORIZED' ||
-    value.code === 'FORBIDDEN' ||
-    (value.cause !== error &&
-      value.cause !== undefined &&
-      mustPropagateCheckFailure(value.cause))
-  );
-}
+const legacyShowIssuesInputSchema = showIssuesInputSchema.extend({
+  type: legacyIssueTypeSchema.default('all'),
+});
+
+// The result is a sentence for the model, with the view's data in `_meta`.
+const showIssuesOutputSchema = z.object({});
 
 export const debuggingToolDefs = {
   get_issues: {
     description:
-      'Gets current project issues grouped by check, with security, performance, and health check coverage. Start here when debugging or after DDL changes. IDs identify checks within this project, not persistent incidents. An unavailable check is not a clean assessment. Include docs_url as a clickable remediation link.',
+      'Gets current project issues grouped by check, with security, performance, and health check coverage. Start here when debugging or after DDL changes. IDs identify checks within this project, not persistent incidents. An unavailable check is not a clean assessment, and an unsupported check means the platform does not offer that category. Include docs_url as a clickable remediation link.',
     parameters: getIssuesInputSchema,
     outputSchema: issuesResultSchema,
     annotations: {
@@ -284,6 +296,37 @@ export const debuggingToolDefs = {
       idempotentHint: true,
       openWorldHint: false,
     },
+  },
+  show_issues: {
+    description:
+      "Shows the user an interactive list of the project's security, performance, and health issues, where they can select issues to review with you. Use it when the user wants to see their issues. To read issues yourself, use get_issues.",
+    parameters: showIssuesInputSchema,
+    outputSchema: showIssuesOutputSchema,
+    annotations: {
+      title: 'Show project issues',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    viewOnly: true,
+    _meta: { ui: { resourceUri: SHOW_ISSUES_UI_URI } },
+  },
+  // The view calls this by `PaginateIssuesToolName` (see below).
+  app_paginate_issues: {
+    description:
+      "Gets one page of the project's issues for the issues view, most severe first. Only the view calls this tool.",
+    parameters: paginateIssuesInputSchema,
+    outputSchema: issuesPageSchema,
+    annotations: {
+      title: 'Page project issues',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    viewOnly: true,
+    _meta: { ui: { visibility: ['app'] } },
   },
   get_logs: {
     description:
@@ -325,17 +368,21 @@ export const debuggingToolDefs = {
   },
 } as const satisfies ToolDefs;
 
+/**
+ * Fails typecheck if `app_paginate_issues` is renamed without the view's
+ * `PaginateIssuesToolName`.
+ */
+export type PaginateIssuesToolDef =
+  (typeof debuggingToolDefs)[PaginateIssuesToolName];
+
 export function getDebuggingTools({
   debugging,
   projectId,
+  readOnly = false,
 }: DebuggingToolsOptions) {
   const project_id = projectId;
   const { queryLogs } = debugging;
-  const advisorAdapters = {
-    security: debugging.getSecurityAdvisors.bind(debugging),
-    performance: debugging.getPerformanceAdvisors.bind(debugging),
-    health: debugging.getHealthAdvisors?.bind(debugging),
-  };
+  const advisorAdapters = getAdvisorAdapters(debugging);
   const logsDialect = debugging.logsDialect ?? DEFAULT_LOGS_DIALECT;
 
   return {
@@ -387,54 +434,90 @@ export function getDebuggingTools({
         : legacyIssuesInputSchema,
       inject: { project_id },
       execute: async ({ project_id, type, severity }) => {
-        const categories: IssueCategory[] =
-          type === 'all' ? ['security', 'performance', 'health'] : [type];
-        const results = await Promise.all(
-          categories.map(async (category): Promise<IssuesResult> => {
-            const adapter = advisorAdapters[category];
-            if (!adapter) {
-              return {
-                issues: [],
-                checks: [
-                  {
-                    type: category,
-                    status: 'unavailable',
-                    reason: 'Health issues are not supported by this platform',
-                  },
-                ],
-              };
-            }
-            try {
-              const response = await adapter(project_id, {
-                includeUnavailable: true,
-              });
-              return normalizeIssues(response, category);
-            } catch (error) {
-              if (mustPropagateCheckFailure(error)) throw error;
-              return {
-                issues: [],
-                checks: [
-                  {
-                    type: category,
-                    status: 'unavailable',
-                    reason:
-                      error instanceof Error
-                        ? error.message
-                        : 'Advisor check failed',
-                  },
-                ],
-              };
-            }
-          })
+        const { issues, checks } = await readIssues(
+          debugging,
+          project_id,
+          type
         );
         const result: IssuesResult = {
-          issues: filterAndSortIssues(
-            results.flatMap(({ issues }) => issues),
-            severity
-          ),
-          checks: results.flatMap(({ checks }) => checks),
+          issues: filterAndSortIssues(issues, severity),
+          checks,
         };
         return result;
+      },
+    }),
+    show_issues: injectableTool({
+      ...debuggingToolDefs.show_issues,
+      parameters: advisorAdapters.health
+        ? showIssuesInputSchema
+        : legacyShowIssuesInputSchema,
+      inject: { project_id },
+      execute: async ({ project_id, type }, ctx): Promise<CallToolResult> => {
+        // Read only the advisors for `type`.
+        const result = await readIssues(debugging, project_id, type);
+        const now = new Date();
+        const page = pageIssues(result, {
+          type,
+          limit: ISSUES_PAGE_DEFAULT_LIMIT,
+        });
+        const conversationScope = conversationScopeOf(ctx);
+        const viewData: ShowIssuesViewData = {
+          page,
+          paging: { type, project_id: projectId ? null : project_id },
+          opened: { at: now.getTime(), project: project_id },
+          ...(conversationScope && { conversation_scope: conversationScope }),
+          context: {
+            project: { id: project_id },
+            connection: { readOnly, scopedProjectId: projectId ?? null },
+          },
+        };
+        const unavailable = page.checks
+          .filter((check) => check.status === 'unavailable')
+          .map((check) => check.type);
+        const one = unavailable.length === 1;
+        // A count of 0 from checks that all failed would read as a clean
+        // project, so that is an error instead.
+        if (
+          unavailable.length > 0 &&
+          !page.checks.some((check) => check.status === 'complete')
+        ) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `Could not read the project's issues: the ${joinChecks(unavailable)} ${one ? 'check is' : 'checks are'} unavailable. This does not mean the project has no issues.`,
+              },
+            ],
+          };
+        }
+        const count = `${page.total} ${page.total === 1 ? 'issue' : 'issues'}`;
+        const partial =
+          unavailable.length > 0
+            ? ` Partial: the ${joinChecks(unavailable)} ${one ? 'check' : 'checks'} could not be read, so ${one ? 'its' : 'their'} issues are not counted.`
+            : '';
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Opened the issues view for the user. It lists ${count}.${partial} To read the issues yourself, use get_issues.`,
+            },
+          ],
+          _meta: { [VIEW_DATA_META_KEY]: viewData },
+        };
+      },
+    }),
+    // The view cannot see which advisors this platform has, so this schema is
+    // the same everywhere. A category the platform cannot read pages as empty,
+    // and `checks` marks it unsupported.
+    app_paginate_issues: injectableTool({
+      ...debuggingToolDefs.app_paginate_issues,
+      inject: { project_id },
+      execute: async ({ project_id, type, cursor, limit }) => {
+        // Reject a bad cursor before reading any advisors.
+        const after = cursor ? decodeCursorForTool(cursor, type) : undefined;
+        const result = await readIssues(debugging, project_id, type);
+        return pageIssues(result, { type, after, limit });
       },
     }),
     get_advisors: injectableTool({
@@ -457,4 +540,36 @@ export function getDebuggingTools({
       },
     }),
   };
+}
+
+/**
+ * The host's id for the conversation of this tool call, from the request's
+ * `_meta`: ChatGPT sends `openai/session`. Read from the request alone and
+ * stored nowhere.
+ */
+function conversationScopeOf(ctx: ServerContext) {
+  const session = ctx.mcpReq._meta?.['openai/session'];
+  return typeof session === 'string' && session ? session : undefined;
+}
+
+/** "health", "security and health", "security, performance and health". */
+function joinChecks(types: IssueCategory[]) {
+  return types.length > 1
+    ? `${types.slice(0, -1).join(', ')} and ${types.at(-1)}`
+    : (types[0] ?? '');
+}
+
+/** Decodes a cursor, turning a bad one into an error the caller can act on. */
+function decodeCursorForTool(cursor: string, type: IssueType) {
+  try {
+    return decodeIssuesCursor(cursor, type);
+  } catch (error) {
+    if (error instanceof InvalidIssuesCursorError) {
+      throw new ToolCallerError(error.message, {
+        cause: error,
+        code: INVALID_CURSOR_CODE,
+      });
+    }
+    throw error;
+  }
 }

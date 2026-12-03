@@ -27,6 +27,9 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.release.outputs['packages/mcp-server-supabase--release_created'] }}
+      tag: ${{ steps.release.outputs['packages/mcp-server-supabase--tag_name'] }}
     steps:
       - name: Generate GitHub App token
         id: generate-token
@@ -214,3 +217,16 @@ jobs:
         if: ${{ steps.mcp-registry-check.outputs.already_published == 'false' }}
         working-directory: packages/mcp-server-supabase
         run: pnpm registry:publish
+
+  # Swarmia counts a successful run of this job as a production deployment.
+  # It runs only when @supabase/mcp-server-supabase was released and the publish steps above succeeded.
+  published:
+    needs: release-please
+    if: needs.release-please.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    environment: production
+    steps:
+      - env:
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: echo "Published $TAG"
