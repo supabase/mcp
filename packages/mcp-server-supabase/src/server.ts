@@ -46,6 +46,13 @@ import {
   getSecretTools,
 } from './tools/secret-tools.js';
 import { getStorageTools } from './tools/storage-tools.js';
+import type { SkillCacheScope } from '@modelcontextprotocol/core/ext/skills';
+import { createSkillsServerConfig } from './skills/mcp.js';
+import {
+  getSharedSkillsProvider,
+  type SkillsProvider,
+  type SkillsProviderOptions,
+} from './skills/provider.js';
 import { viewOnlyToolSet, writeToolSet } from './tools/tool-schemas.js';
 import {
   CURRENT_ELICITATION_TOOLS,
@@ -166,6 +173,19 @@ export type SupabaseMcpServerOptions = {
       ttlSeconds?: number;
     };
   };
+
+  /**
+   * Serves Supabase's published agent skills (from the latest
+   * `supabase/agent-skills` GitHub release) over the MCP Skills extension
+   * (SEP-2640): `skills/list`, `skills/get`, and their files via
+   * `resources/read`. Off by default; pass `{}` to enable with defaults.
+   */
+  skills?: SkillsProviderOptions & {
+    /** Wire `cacheScope` on 2026-07-28 responses. Defaults to `'public'`. */
+    cacheScope?: SkillCacheScope;
+    /** Replaces the default in-memory, process-shared provider. */
+    provider?: SkillsProvider;
+  };
 };
 
 const DEFAULT_FEATURES: FeatureGroup[] = [
@@ -215,6 +235,7 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
     onToolCall,
     observer,
     elicitation,
+    skills,
   } = options;
   const dashboardUrl = rawDashboardUrl.replace(/\/+$/, '');
 
@@ -226,6 +247,13 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
   const contentApiClientPromise = createContentApiClient(contentApiUrl, {
     'User-Agent': `supabase-mcp/${version}`,
   });
+
+  const skillsConfig = skills
+    ? createSkillsServerConfig(
+        skills.provider ?? getSharedSkillsProvider(skills),
+        skills.cacheScope
+      )
+    : undefined;
 
   // Filter the default features based on the platform's capabilities
   const availableDefaultFeatures = DEFAULT_FEATURES.filter(
@@ -283,6 +311,7 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
             enabledFeatures,
           })
       : undefined,
+    skills: skillsConfig,
     extensions: experimentalApps ? APPS_EXTENSIONS : undefined,
     async onInitialize(info) {
       handshakeClientInfo = info.clientInfo;

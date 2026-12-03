@@ -30,6 +30,9 @@
       "default": "./dist/index.cjs"
     }
   },
+  "dependencies": {
+    "@modelcontextprotocol/core": "catalog:"
+  },
   "peerDependencies": {
     "@modelcontextprotocol/server": "catalog:",
     "zod": "catalog:"

@@ -43,3 +43,22 @@ export {
   CREATE_PROJECT_UI_URI,
   SHOW_ISSUES_UI_URI,
 } from './resources/app-resources.js';
+export {
+  SkillsRefreshError,
+  type SkillsEvent,
+  type SkillsEventHandler,
+} from './skills/events.js';
+export {
+  fetchSkills,
+  type FetchSkillsOptions,
+  type SkillFileContents,
+  type SupabaseSkill,
+} from './skills/manifest.js';
+export {
+  AGENT_SKILLS_INDEX_URL,
+  SKILLS_TTL_MS,
+  createSkillsProvider,
+  type SkillsManifest,
+  type SkillsProvider,
+  type SkillsProviderOptions,
+} from './skills/provider.js';

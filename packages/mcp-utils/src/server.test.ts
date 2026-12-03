@@ -1,6 +1,10 @@
 import { Client } from '@modelcontextprotocol/client';
 import type { CallToolRequestParams } from '@modelcontextprotocol/client';
-import type { Server } from '@modelcontextprotocol/server';
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  type Server,
+} from '@modelcontextprotocol/server';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
 
@@ -609,5 +613,113 @@ describe('resources helper', () => {
       'my-scheme:///schemas',
       'my-scheme:///schemas/{schema}',
     ]);
+  });
+});
+
+describe('legacy resource error compatibility', () => {
+  test('preserves legacy isError envelope when a resource reader throws ProtocolError on 2025-11-25', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '1.0.0',
+      resources: [
+        resource('test://broken', {
+          name: 'broken',
+          read: async () => {
+            throw new ProtocolError(
+              ProtocolErrorCode.InternalError,
+              'reader failed'
+            );
+          },
+        }),
+      ],
+    });
+
+    const { client } = await setup({ server });
+    const raw = await client.request(
+      { method: 'resources/read', params: { uri: 'test://broken' } },
+      z.object({
+        isError: z.boolean().optional(),
+        content: z.array(z.object({ type: z.string(), text: z.string() })),
+      })
+    );
+
+    expect(raw.isError).toBe(true);
+    expect(JSON.parse(raw.content[0]?.text ?? '{}')).toMatchObject({
+      error: {
+        name: 'ProtocolError',
+        message: expect.stringContaining('reader failed'),
+      },
+    });
+  });
+});
+
+describe('skills extension', () => {
+  test('declares the extension and serves skills/list, skills/get and skill:// reads next to base resources', async () => {
+    const skillUri = 'skill://demo/SKILL.md';
+    const skillText = '---\nname: demo\ndescription: Demo skill\n---\n';
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '1.0.0',
+      resources: [
+        resource('ui://app/index.html', {
+          name: 'app',
+          read: async (uri) => ({ uri, text: '<p>ok</p>' }),
+        }),
+      ],
+      skills: {
+        list: async () => ({
+          skills: [
+            {
+              uri: skillUri,
+              frontmatter: { name: 'demo', description: 'Demo skill' },
+              resources: [
+                {
+                  uri: skillUri,
+                  digest: `sha256:${'0'.repeat(64)}`,
+                  size: skillText.length,
+                },
+              ],
+            },
+          ],
+          ttlMs: 60_000,
+          cacheScope: 'public',
+        }),
+        read: async (uri) =>
+          uri === skillUri ? { uri, text: skillText } : undefined,
+      },
+    });
+
+    const { client } = await setup({ server });
+    expect(
+      client.getServerCapabilities()?.extensions?.[
+        'io.modelcontextprotocol/skills'
+      ]
+    ).toEqual({});
+
+    const listed = await client.request(
+      { method: 'skills/list', params: {} },
+      z.looseObject({ skills: z.array(z.object({ uri: z.string() })) })
+    );
+    // Cache fields are 2026-07-28 only.
+    expect(listed).toEqual({ skills: [{ uri: skillUri }] });
+
+    const fetched = await client.request(
+      { method: 'skills/get', params: { uri: skillUri } },
+      z.object({ skill: z.object({ uri: z.string() }) })
+    );
+    expect(fetched.skill.uri).toBe(skillUri);
+    await expect(
+      client.request(
+        { method: 'skills/get', params: { uri: 'skill://missing/SKILL.md' } },
+        z.looseObject({})
+      )
+    ).rejects.toMatchObject({ code: ProtocolErrorCode.InvalidParams });
+
+    const readSkill = await client.readResource({ uri: skillUri });
+    expect(readSkill.contents).toEqual([{ uri: skillUri, text: skillText }]);
+
+    const readApp = await client.readResource({ uri: 'ui://app/index.html' });
+    expect(readApp.contents[0]).toMatchObject({ text: '<p>ok</p>' });
+    expect((await client.listResources()).resources).toHaveLength(1);
   });
 });

@@ -5,6 +5,7 @@ import {
   isInputRequiredResult,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import type {
   CallToolResult,
   ClientOptions,
@@ -31,6 +32,11 @@ import {
   setupMockApis,
 } from '../../test/mocks.js';
 import { CURRENT_ELICITATION_TOOLS } from '../types.js';
+import {
+  AGENT_SKILLS_INDEX_URL,
+  clearSharedSkillsProviders,
+} from '../skills/provider.js';
+import { buildTarball, sha256 } from '../skills/test-helpers.js';
 import {
   describeRequest,
   type LocalHttpEntry,
@@ -97,6 +103,7 @@ afterEach(async () => {
     }
   } finally {
     vi.restoreAllMocks();
+    clearSharedSkillsProviders();
     await entry.close();
     mockServer.close();
   }
@@ -1186,5 +1193,62 @@ describe('startLocalHttpEntry', () => {
       },
     });
     expect(result.isError).toBe(true);
+  });
+
+  test('gates skills on ?skills=true and shares the upstream fetch across requests', async () => {
+    const tarball = await buildTarball({
+      'SKILL.md':
+        '---\nname: alpha\ndescription: The alpha skill.\n---\n\nHello',
+    });
+    const digest = sha256(tarball);
+    let indexFetches = 0;
+
+    mockServer.use(
+      http.get(AGENT_SKILLS_INDEX_URL, () => {
+        indexFetches++;
+        return HttpResponse.json({
+          skills: [
+            {
+              name: 'alpha',
+              type: 'archive',
+              description: 'The alpha skill.',
+              url: 'https://example.com/alpha.tar.gz',
+              digest,
+            },
+          ],
+        });
+      }),
+      http.get(
+        'https://example.com/alpha.tar.gz',
+        () => new HttpResponse(new Uint8Array(tarball), { status: 200 })
+      )
+    );
+
+    const withoutSkills = await connect(
+      { pin: MODERN_PROTOCOL_VERSION },
+      'read_only=true'
+    );
+    expect(new SkillsClient(withoutSkills).supported).toBe(false);
+
+    const first = await connect(
+      { pin: MODERN_PROTOCOL_VERSION },
+      'read_only=true&skills=true'
+    );
+    const firstSkills = new SkillsClient(first);
+    expect(firstSkills.supported).toBe(true);
+    const listed = await firstSkills.list();
+    expect(listed.skills.map((skill) => skill.frontmatter.name)).toEqual([
+      'alpha',
+    ]);
+
+    const second = await connect(
+      { pin: MODERN_PROTOCOL_VERSION },
+      'read_only=true&skills=true'
+    );
+    const secondListed = await new SkillsClient(second).list();
+    expect(secondListed.skills.map((skill) => skill.frontmatter.name)).toEqual([
+      'alpha',
+    ]);
+    expect(indexFetches).toBe(1);
   });
 });
