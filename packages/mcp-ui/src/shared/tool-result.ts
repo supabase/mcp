@@ -70,3 +70,18 @@ export const VIEW_DATA_META_KEY = 'supabase.com/view';
 export function readViewData(result: CallToolResult): unknown {
   return result._meta?.[VIEW_DATA_META_KEY];
 }
+
+/**
+ * The `_meta` key carrying the server-minted view instance ID for telemetry
+ * joins. `VIEW_INSTANCE_ID_META_KEY` in mcp-server-supabase `src/apps/index.ts`.
+ */
+export const VIEW_INSTANCE_ID_META_KEY = 'supabase.com/viewInstanceId';
+
+/**
+ * Reads the server-minted view instance ID from a tool result's `_meta`, or
+ * `undefined` when absent or not a string.
+ */
+export function readViewInstanceId(result: CallToolResult): string | undefined {
+  const value = result._meta?.[VIEW_INSTANCE_ID_META_KEY];
+  return typeof value === 'string' ? value : undefined;
+}

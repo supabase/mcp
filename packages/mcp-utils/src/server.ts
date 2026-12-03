@@ -1,4 +1,8 @@
-import { isCallToolResult, Server } from '@modelcontextprotocol/server';
+import {
+  isCallToolResult,
+  isInputRequiredResult,
+  Server,
+} from '@modelcontextprotocol/server';
 import type {
   CallToolResult,
   ClientCapabilities,
@@ -78,7 +82,12 @@ export type Tool<
    */
   _meta?: Record<string, unknown>;
   /** MCP `_meta` merged onto `tools/call` results for this tool. */
-  resultMeta?: Record<string, unknown>;
+  resultMeta?:
+    | Record<string, unknown>
+    | ((
+        result: z.infer<OutputSchema> | CallToolResult,
+        ctx: ServerContext
+      ) => Record<string, unknown> | undefined);
   /**
    * Executes the tool. `ctx` is the SDK's per-request `ServerContext`
    * (elicitation, multi-round-trip `requestState`, HTTP info, etc.) — most
@@ -686,14 +695,22 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
           return result;
         }
 
+        const resultMeta =
+          typeof tool.resultMeta === 'function'
+            ? tool.resultMeta(
+                result as Record<string, unknown> | CallToolResult,
+                ctx
+              )
+            : tool.resultMeta;
+
         // A direct CallToolResult is already shaped for the wire; pass it
         // through instead of JSON-wrapping it.
         if (isCallToolResult(result)) {
           outcome = result.isError
             ? 'tool_error'
             : (scope?.outcome() ?? 'completed');
-          return tool.resultMeta
-            ? { ...result, _meta: { ...tool.resultMeta, ...result._meta } }
+          return resultMeta
+            ? { ...result, _meta: { ...resultMeta, ...result._meta } }
             : result;
         }
 
@@ -703,9 +720,7 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
             : [];
 
         outcome = scope?.outcome() ?? 'completed';
-        return tool.resultMeta
-          ? { content, _meta: tool.resultMeta }
-          : { content };
+        return resultMeta ? { content, _meta: resultMeta } : { content };
       } catch (error) {
         const result = {
           isError: true,
@@ -725,14 +740,6 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
   }
 
   return server;
-}
-
-function isInputRequiredResult(value: unknown): value is InputRequiredResult {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { resultType?: unknown }).resultType === 'input_required'
-  );
 }
 
 function enumerateError(error: unknown) {

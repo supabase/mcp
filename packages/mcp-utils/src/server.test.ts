@@ -413,6 +413,61 @@ describe('tools', () => {
     });
   });
 
+  test('dynamic resultMeta receives invocation-local result across overlapping calls and skips thrown errors', async () => {
+    const resolvers = new Map<number, () => void>();
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {
+        echo: tool({
+          description: 'Returns invocation-local resultMeta',
+          parameters: z.object({
+            id: z.number(),
+            fail: z.boolean().optional(),
+          }),
+          outputSchema: z.object({ id: z.number() }),
+          resultMeta: (result) =>
+            'id' in result ? { 'example.com/id': result.id } : undefined,
+          execute: async ({ id, fail }) => {
+            if (fail) throw new ToolCallerError('boom');
+            await new Promise<void>((resolve) => {
+              resolvers.set(id, resolve);
+            });
+            return { id };
+          },
+        }),
+      },
+    });
+
+    const { client } = await setup({ server });
+
+    const firstPending = client.callTool({
+      name: 'echo',
+      arguments: { id: 1 },
+    });
+    const secondPending = client.callTool({
+      name: 'echo',
+      arguments: { id: 2 },
+    });
+
+    await vi.waitFor(() => {
+      expect(resolvers.size).toBe(2);
+    });
+    resolvers.get(2)!();
+    resolvers.get(1)!();
+
+    const [first, second] = await Promise.all([firstPending, secondPending]);
+    const failed = await client.callTool({
+      name: 'echo',
+      arguments: { id: 3, fail: true },
+    });
+
+    expect(first._meta).toEqual({ 'example.com/id': 1 });
+    expect(second._meta).toEqual({ 'example.com/id': 2 });
+    expect(failed.isError).toBe(true);
+    expect(failed._meta).toBeUndefined();
+  });
+
   test("error results carry a caller error's code and no other error's", async () => {
     const server = createMcpServer({
       name: 'test-server',

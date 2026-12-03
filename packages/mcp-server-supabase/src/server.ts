@@ -18,11 +18,8 @@ import type {
   ObservedTool,
   RequestObserver,
 } from './observation.js';
-import {
-  APPS_EXTENSIONS,
-  clientSupportsApps,
-  DASHBOARD_URL_META_KEY,
-} from './apps/index.js';
+import { APPS_EXTENSIONS, clientSupportsApps } from './apps/index.js';
+import { withAppView } from './apps/with-app-view.js';
 import { createContentApiClient } from './content-api/index.js';
 import type { SupabasePlatform } from './platform/types.js';
 import { getResources } from './resources/index.js';
@@ -592,24 +589,11 @@ function buildSupabaseMcpServer(
           // Keep view-only tools callable during rollback drain for open views and cached tool lists.
           next = { ...next, hidden: true };
         }
-        if (tool._meta?.ui) {
-          if (supportsApps) {
-            next = {
-              ...next,
-              resultMeta: {
-                ...next.resultMeta,
-                [DASHBOARD_URL_META_KEY]: dashboardUrl,
-              },
-            };
-          }
-          if (!showApps) {
-            const { ui: _, ...meta } = next._meta!;
-            next = {
-              ...next,
-              _meta: Object.keys(meta).length > 0 ? meta : undefined,
-            };
-          }
-        }
+        next = withAppView(next, {
+          appsEnabled: showApps,
+          supportsApps,
+          dashboardUrl,
+        });
         if (next !== tool) {
           tools[name] = next;
         }
