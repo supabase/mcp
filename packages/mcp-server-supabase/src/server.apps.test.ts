@@ -700,7 +700,7 @@ describe('issues view tools', () => {
     expect(result.content).toEqual([
       {
         type: 'text',
-        text: 'Opened the issues view for the user. It lists 2 issues. To read the issues yourself, use get_issues.',
+        text: 'Opened the issues view for the user. It lists 2 issues. The user can already see and select issues in the view; wait for them to pick issues or ask before calling get_issues.',
       },
     ]);
     expect(result.structuredContent).toBeUndefined();
@@ -759,7 +759,7 @@ describe('issues view tools', () => {
     const result = await callView(client, 'show_issues', { type: 'security' });
 
     expect(textOf(result)).toBe(
-      'Opened the issues view for the user. It lists 0 issues. To read the issues yourself, use get_issues.'
+      'Opened the issues view for the user. It lists 0 issues. The user can already see and select issues in the view; wait for them to pick issues or ask before calling get_issues.'
     );
     expect(read).toEqual(['security']);
     const data = viewDataOf(result);
@@ -791,7 +791,7 @@ describe('issues view tools', () => {
 
     expect(result.isError).toBeFalsy();
     expect(textOf(result)).toBe(
-      'Opened the issues view for the user. It lists 1 issue. Partial: the health check could not be read, so its issues are not counted. To read the issues yourself, use get_issues.'
+      'Opened the issues view for the user. It lists 1 issue. Partial: the health check could not be read, so its issues are not counted. The user can already see and select issues in the view; wait for them to pick issues or ask before calling get_issues.'
     );
     const { page } = viewDataOf(result);
     expect(page.issues.map(({ id }) => id)).toEqual(['only_check']);
