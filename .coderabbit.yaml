@@ -3,6 +3,7 @@ inheritance: false
 tone_instructions: 'Be concise and focus on bugs, safety and contract issues. Skip style nitpicks.'
 
 reviews:
+  profile: quiet # Minor/nit findings stay in the summary, not inline
   high_level_summary: false
   poem: false
   sequence_diagrams: false
