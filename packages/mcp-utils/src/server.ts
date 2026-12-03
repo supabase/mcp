@@ -35,6 +35,8 @@ export type Resource<Uri extends string = string, Result = unknown> = {
   name: string;
   description?: string;
   mimeType?: string;
+  /** If true, excludes the resource from `resources/list` while keeping it readable via `resources/read`. */
+  hidden?: boolean;
   /** MCP `_meta`, passed through verbatim in list results. */
   _meta?: Record<string, unknown>;
   read(uri: `${Scheme}://${Uri}`): Promise<Result>;
@@ -45,6 +47,8 @@ export type ResourceTemplate<Uri extends string = string, Result = unknown> = {
   name: string;
   description?: string;
   mimeType?: string;
+  /** If true, excludes the resource template from `resources/templates/list` while keeping it readable via `resources/read`. */
+  hidden?: boolean;
   /** MCP `_meta`, passed through verbatim in list results. */
   _meta?: Record<string, unknown>;
   read(
@@ -443,7 +447,10 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
           const allResources = await getResources(ctx);
           return {
             resources: allResources
-              .filter((resource) => 'uri' in resource)
+              .filter(
+                (resource): resource is Resource =>
+                  'uri' in resource && !resource.hidden
+              )
               .map(({ uri, name, description, mimeType, _meta }) => {
                 return {
                   uri,
@@ -464,7 +471,10 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
           const allResources = await getResources(ctx);
           return {
             resourceTemplates: allResources
-              .filter((resource) => 'uriTemplate' in resource)
+              .filter(
+                (resource): resource is ResourceTemplate =>
+                  'uriTemplate' in resource && !resource.hidden
+              )
               .map(({ uriTemplate, name, description, mimeType, _meta }) => {
                 return {
                   uriTemplate,

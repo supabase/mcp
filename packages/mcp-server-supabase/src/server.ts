@@ -3,6 +3,7 @@ import {
   createRequestStateCodec,
   type Implementation,
   isSpecType,
+  type Server,
   type ServerContext,
 } from '@modelcontextprotocol/server';
 import {
@@ -19,7 +20,7 @@ import type {
 } from './observation.js';
 import {
   APPS_EXTENSIONS,
-  appsEnabled,
+  clientSupportsApps,
   DASHBOARD_URL_META_KEY,
 } from './apps/index.js';
 import { createContentApiClient } from './content-api/index.js';
@@ -91,8 +92,11 @@ export type SupabaseMcpServerOptions = {
   readOnly?: boolean;
 
   /**
-   * Enables MCP Apps: interactive views for supported tools. Experimental, off
-   * by default.
+   * Advertises MCP Apps interactive views for supported tools. Experimental,
+   * off by default. On `createSupabaseMcpHandler`, setting `false` omits views
+   * and view-only tools from list responses while keeping them readable and
+   * callable for modern Apps-capable clients so open chats drain during
+   * rollback.
    */
   experimentalApps?: boolean;
 
@@ -200,10 +204,28 @@ If you are running in a web-only or remote environment without filesystem or she
 - Apply schema migrations carefully, as changes go directly to the remote project
 `.trim();
 
+type InternalServerOptions = {
+  drainAppResources?: boolean;
+};
+
 /**
  * Creates an MCP server for interacting with Supabase.
  */
 export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
+  return buildSupabaseMcpServer(options);
+}
+
+/** @internal Used by `createSupabaseMcpHandler` to keep `resources/read` alive during rollback drain. */
+export function createModernSupabaseMcpServer(
+  options: SupabaseMcpServerOptions
+) {
+  return buildSupabaseMcpServer(options, { drainAppResources: true });
+}
+
+function buildSupabaseMcpServer(
+  options: SupabaseMcpServerOptions,
+  internal: InternalServerOptions = {}
+) {
   const {
     platform,
     projectId,
@@ -271,18 +293,28 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
 
   let handshakeClientInfo: Implementation | undefined;
 
-  const server = createMcpServer<ObservedTool, ObservationFact>({
+  const server: Server = createMcpServer<ObservedTool, ObservationFact>({
     name: 'supabase',
     title: 'Supabase',
     version,
     instructions,
-    resources: experimentalApps
-      ? (ctx) =>
-          getResources({
-            apps: appsEnabled(experimentalApps, ctx),
-            enabledFeatures,
-          })
-      : undefined,
+    resources:
+      experimentalApps || internal.drainAppResources
+        ? (ctx) => {
+            const supportsApps = clientSupportsApps(
+              ctx,
+              server.getNegotiatedProtocolVersion()
+            );
+            return getResources({
+              apps: !supportsApps
+                ? 'none'
+                : experimentalApps
+                  ? 'visible'
+                  : 'hidden',
+              enabledFeatures,
+            });
+          }
+        : undefined,
     extensions: experimentalApps ? APPS_EXTENSIONS : undefined,
     async onInitialize(info) {
       handshakeClientInfo = info.clientInfo;
@@ -542,31 +574,44 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
         }
       }
 
-      if (!appsEnabled(experimentalApps, ctx)) {
-        for (const [name, tool] of Object.entries(tools)) {
-          // Without a view these tools do nothing useful, so they are
-          // neither listed nor callable.
-          if (viewOnlyToolSet.has(name)) {
-            delete tools[name];
-          } else if (tool._meta?.ui) {
-            const { ui: _, ...meta } = tool._meta;
-            tools[name] = {
-              ...tool,
-              _meta: Object.keys(meta).length > 0 ? meta : undefined,
-            };
-          }
+      const supportsApps = clientSupportsApps(
+        ctx,
+        server.getNegotiatedProtocolVersion()
+      );
+      const showApps = experimentalApps && supportsApps;
+
+      for (const [name, tool] of Object.entries(tools)) {
+        const isViewOnly = viewOnlyToolSet.has(name);
+        if (isViewOnly && !supportsApps) {
+          delete tools[name];
+          continue;
         }
-      } else {
-        for (const [name, tool] of Object.entries(tools)) {
-          if (tool._meta?.ui) {
-            tools[name] = {
-              ...tool,
+
+        let next = tool;
+        if (isViewOnly && !showApps) {
+          // Keep view-only tools callable during rollback drain for open views and cached tool lists.
+          next = { ...next, hidden: true };
+        }
+        if (tool._meta?.ui) {
+          if (supportsApps) {
+            next = {
+              ...next,
               resultMeta: {
-                ...tool.resultMeta,
+                ...next.resultMeta,
                 [DASHBOARD_URL_META_KEY]: dashboardUrl,
               },
             };
           }
+          if (!showApps) {
+            const { ui: _, ...meta } = next._meta!;
+            next = {
+              ...next,
+              _meta: Object.keys(meta).length > 0 ? meta : undefined,
+            };
+          }
+        }
+        if (next !== tool) {
+          tools[name] = next;
         }
       }
 

@@ -525,6 +525,57 @@ describe('resources', () => {
     expect(seen).toHaveLength(3);
     expect(seen.every((mcpReq) => mcpReq !== undefined)).toBe(true);
   });
+
+  test('hidden resources and templates are omitted from list but remain readable', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      resources: [
+        resource('ui://test/visible', {
+          name: 'visible',
+          read: async (uri) => ({ uri, text: 'visible-html' }),
+        }),
+        resource('ui://test/hidden', {
+          name: 'hidden',
+          hidden: true,
+          read: async (uri) => ({ uri, text: 'hidden-html' }),
+        }),
+        resourceTemplate('test://items/visible/{id}', {
+          name: 'visible-item',
+          read: async (uri, { id }) => ({ uri, text: `visible-${id}` }),
+        }),
+        resourceTemplate('test://items/hidden/{id}', {
+          name: 'hidden-item',
+          hidden: true,
+          read: async (uri, { id }) => ({ uri, text: `hidden-${id}` }),
+        }),
+      ],
+    });
+
+    const { client } = await setup({ server });
+
+    const { resources } = await client.listResources();
+    expect(resources.map((r) => r.uri)).toEqual(['ui://test/visible']);
+
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(resourceTemplates.map((r) => r.uriTemplate)).toEqual([
+      'test://items/visible/{id}',
+    ]);
+
+    const hiddenResource = await client.readResource({
+      uri: 'ui://test/hidden',
+    });
+    expect(hiddenResource.contents).toEqual([
+      { uri: 'ui://test/hidden', text: 'hidden-html' },
+    ]);
+
+    const hiddenTemplate = await client.readResource({
+      uri: 'test://items/hidden/42',
+    });
+    expect(hiddenTemplate.contents).toEqual([
+      { uri: 'test://items/hidden/42', text: 'hidden-42' },
+    ]);
+  });
 });
 
 describe('extensions', () => {

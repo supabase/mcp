@@ -11,18 +11,23 @@ import {
   isSpecType,
   type ServerContext,
 } from '@modelcontextprotocol/server';
+import { MODERN_PROTOCOL_VERSION } from '../types.js';
 
 /**
- * Whether this request gets MCP Apps: the flag is on and the client advertises
- * the extension.
+ * Whether the server is handling a modern-era request whose envelope advertises
+ * the MCP Apps extension.
  */
-export function appsEnabled(
-  experimentalApps: boolean,
-  ctx: ServerContext | undefined
+export function clientSupportsApps(
+  ctx: ServerContext | undefined,
+  negotiatedProtocolVersion: string | undefined
 ): boolean {
-  if (!experimentalApps) return false;
+  if (
+    negotiatedProtocolVersion === undefined ||
+    negotiatedProtocolVersion < MODERN_PROTOCOL_VERSION
+  ) {
+    return false;
+  }
 
-  // Only modern-era requests carry capabilities in their envelope.
   const envelope = ctx?.mcpReq.envelope;
   if (!envelope || !(CLIENT_CAPABILITIES_META_KEY in envelope)) return false;
 

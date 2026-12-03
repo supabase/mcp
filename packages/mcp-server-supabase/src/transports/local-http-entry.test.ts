@@ -30,7 +30,10 @@ import {
   mockBranches,
   setupMockApis,
 } from '../../test/mocks.js';
-import { CURRENT_ELICITATION_TOOLS } from '../types.js';
+import {
+  CURRENT_ELICITATION_TOOLS,
+  MODERN_PROTOCOL_VERSION,
+} from '../types.js';
 import {
   describeRequest,
   type LocalHttpEntry,
@@ -38,8 +41,6 @@ import {
   type LocalHttpEntryOptions,
 } from './local-http-entry.js';
 
-// https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/
-const MODERN_PROTOCOL_VERSION = '2026-07-28';
 const AUTH_HEADERS = { Authorization: `Bearer ${ACCESS_TOKEN}` };
 
 /** Reserves an ephemeral port or proves a known port is free, then releases it. */
