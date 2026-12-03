@@ -680,7 +680,13 @@ describe('MCP Apps backend telemetry observation', () => {
       if (isInputRequiredResult(result)) throw new Error('expected result');
       expect(result.isError).toBeUndefined();
       expect(result._meta?.[VIEW_INSTANCE_ID_META_KEY]).toBeUndefined();
-      expect(result._meta?.[DASHBOARD_URL_META_KEY]).toBeUndefined();
+      if (options.capabilities === APPS_CAPABILITIES) {
+        expect(result._meta?.[DASHBOARD_URL_META_KEY]).toBe(
+          'https://supabase.com/dashboard'
+        );
+      } else {
+        expect(result._meta?.[DASHBOARD_URL_META_KEY]).toBeUndefined();
+      }
       expect(toolCalls(attempts)[1]?.facts).toContainEqual({
         kind: 'mcp_apps_tool_call',
         view: 'create_branch',
