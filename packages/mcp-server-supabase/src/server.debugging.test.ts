@@ -517,16 +517,24 @@ describe('tools', () => {
   });
 
   test.each([
-    [404, 'ToolCallerError', 'Project not found'],
-    [429, 'Error', 'Too many requests'],
-    [500, 'Error', 'Internal error'],
+    [404, 'ToolCallerError', 'Project not found', 'Project not found'],
+    [
+      429,
+      'Error',
+      'Too many requests',
+      'Supabase API rate limit reached (HTTP 429: Too many requests). Wait before retrying, not immediately or in a loop.',
+    ],
+    [500, 'Error', 'Internal error', 'Internal error'],
   ])(
     'get health advisors surfaces a %s as %s',
-    async (status, name, message) => {
+    async (status, name, apiMessage, message) => {
       const { callTool } = await setup();
       harness.mockServer!.use(
         http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
-          HttpResponse.json({ error: { code: 'error', message } }, { status })
+          HttpResponse.json(
+            { error: { code: 'error', message: apiMessage } },
+            { status }
+          )
         )
       );
 
@@ -884,7 +892,14 @@ test.each([500, 429])(
     expect(result.checks).toEqual([
       { type: 'security', status: 'complete' },
       { type: 'performance', status: 'complete' },
-      { type: 'health', status: 'unavailable', reason: 'Health unavailable' },
+      {
+        type: 'health',
+        status: 'unavailable',
+        reason:
+          status === 429
+            ? 'Supabase API rate limit reached (HTTP 429: Health unavailable). Wait before retrying, not immediately or in a loop.'
+            : 'Health unavailable',
+      },
     ]);
   }
 );

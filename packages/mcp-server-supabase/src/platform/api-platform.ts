@@ -23,6 +23,12 @@ import {
 } from '../management-api-v2/index.js';
 import type { components as ManagementApiV2Components } from '../management-api-v2/types.js';
 import { generatePassword } from '../password.js';
+import type { Middleware } from 'openapi-fetch';
+import {
+  createUpstreamGuard,
+  hashPrincipal,
+  type UpstreamGuardOptions,
+} from '../upstream/guard.js';
 import { createFeedbackOperations } from './feedback.js';
 import {
   applyMigrationOptionsSchema,
@@ -80,6 +86,29 @@ const hiddenHealthAdvisorResultNames: ReadonlySet<string> = new Set([
   'advisor_check_unavailable',
 ]);
 
+export type {
+  UpstreamBreakerOptions,
+  UpstreamCallEvent,
+  UpstreamCallOutcome,
+} from '../upstream/guard.js';
+export {
+  createMemoryUpstreamStore,
+  type MemoryUpstreamStoreOptions,
+  type UpstreamStateStore,
+} from '../upstream/store.js';
+
+export type SupabaseApiUpstreamOptions = Omit<
+  UpstreamGuardOptions,
+  'principal'
+> & {
+  /**
+   * Whose rate-limit budget calls use. The Management API tracks limits by
+   * OAuth app, then by user; pass that identity when the host knows it.
+   * Defaults to a SHA-256 hash of the access token.
+   */
+  principal?: string;
+};
+
 export type SupabaseApiPlatformOptions = {
   /**
    * The access token for the Supabase Management API.
@@ -90,6 +119,14 @@ export type SupabaseApiPlatformOptions = {
    * The API URL for the Supabase Management API.
    */
   apiUrl?: string;
+
+  /**
+   * Opt-in guard for Management API calls. Create one `store` per process and
+   * pass it to every platform, so what one request learns about rate limits
+   * and failing endpoints protects the next request. Omit it to leave calls
+   * unchanged.
+   */
+  upstream?: SupabaseApiUpstreamOptions;
 };
 
 /**
@@ -98,19 +135,33 @@ export type SupabaseApiPlatformOptions = {
 export function createSupabaseApiPlatform(
   options: SupabaseApiPlatformOptions
 ): SupabasePlatform {
-  const { accessToken, apiUrl } = options;
+  const { accessToken, apiUrl, upstream } = options;
 
   const managementApiUrl = apiUrl ?? 'https://api.supabase.com';
 
   let userId: string | undefined;
 
-  let managementApiClient = createManagementApiClient(
-    managementApiUrl,
-    accessToken
+  // One guard per platform; what it learns lives in the shared store.
+  const upstreamGuard =
+    upstream &&
+    createUpstreamGuard({
+      ...upstream,
+      principal: upstream.principal ?? hashPrincipal(accessToken),
+    });
+  function guarded<Client extends { use(...middleware: Middleware[]): void }>(
+    client: Client
+  ): Client {
+    if (upstreamGuard) {
+      client.use(upstreamGuard);
+    }
+    return client;
+  }
+
+  let managementApiClient = guarded(
+    createManagementApiClient(managementApiUrl, accessToken)
   );
-  let managementApiV2Client = createManagementApiV2Client(
-    managementApiUrl,
-    accessToken
+  let managementApiV2Client = guarded(
+    createManagementApiV2Client(managementApiUrl, accessToken)
   );
 
   const account: AccountOperations = {
@@ -993,15 +1044,19 @@ export function createSupabaseApiPlatform(
       const userAgentHeaders = {
         'User-Agent': `supabase-mcp/${version} (${clientInfo.name}/${clientInfo.version})`,
       };
-      managementApiClient = createManagementApiClient(
-        managementApiUrl,
-        accessToken,
-        userAgentHeaders
+      managementApiClient = guarded(
+        createManagementApiClient(
+          managementApiUrl,
+          accessToken,
+          userAgentHeaders
+        )
       );
-      managementApiV2Client = createManagementApiV2Client(
-        managementApiUrl,
-        accessToken,
-        userAgentHeaders
+      managementApiV2Client = guarded(
+        createManagementApiV2Client(
+          managementApiUrl,
+          accessToken,
+          userAgentHeaders
+        )
       );
     },
     account,
