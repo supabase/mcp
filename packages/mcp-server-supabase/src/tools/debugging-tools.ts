@@ -48,6 +48,7 @@ import { SHOW_ISSUES_UI_URI } from '../resources/app-resources.js';
 import {
   getIssueInputSchema,
   paginateIssuesInputSchema,
+  SHOW_ISSUES_TYPE_DESCRIPTION,
   showIssuesInputSchema,
 } from './show-issues-inputs.js';
 import {
@@ -288,7 +289,9 @@ const legacyIssuesInputSchema = getIssuesInputSchema.extend({
 });
 
 const legacyShowIssuesInputSchema = showIssuesInputSchema.extend({
-  type: legacyIssueTypeSchema.default('all'),
+  type: legacyIssueTypeSchema
+    .default('all')
+    .describe(SHOW_ISSUES_TYPE_DESCRIPTION),
 });
 
 // The result is a sentence for the model, with the view's data in `_meta`.
@@ -310,7 +313,7 @@ export const debuggingToolDefs = {
   },
   show_issues: {
     description:
-      "Fetches and renders an interactive UI of the project's security, performance, and health issues so the user can inspect, filter, and select issues to fix with you. Prefer this over get_issues whenever surfacing or checking project issues for the user — no need to call get_issues first. Use get_issues only when you need raw JSON findings for your own reasoning without presenting a list to the user.",
+      "Fetches and renders an interactive UI of the project's security, performance, and health issues so the user can browse and select issues to review or fix with you. Prefer this over get_issues whenever surfacing or checking project issues for the user — do not call get_issues before or after unless the user asks you to inspect or fix specific findings. Call once with type 'all' (the default) when multiple categories apply, since opening another view retires the previous one. Use get_issues only when you need raw JSON findings for your own reasoning without presenting a list to the user.",
     parameters: showIssuesInputSchema,
     outputSchema: showIssuesOutputSchema,
     annotations: {
@@ -546,7 +549,7 @@ export function getDebuggingTools({
           content: [
             {
               type: 'text',
-              text: `Opened the issues view for the user. It lists ${count}.${partial} To read the issues yourself, use get_issues.`,
+              text: `Opened the issues view for the user. It lists ${count}.${partial} The user can already see and select issues in the view; wait for them to pick issues or ask before calling get_issues.`,
             },
           ],
           _meta: { [VIEW_DATA_META_KEY]: viewData },
