@@ -165,6 +165,9 @@ export function createServerHarness() {
 
     async function callTool(params: ToolCall) {
       const output = await client.callTool(params);
+      if (!output.isError && output.structuredContent !== undefined) {
+        return output.structuredContent;
+      }
       const [textContent] = output.content;
       if (!textContent) {
         return undefined;
