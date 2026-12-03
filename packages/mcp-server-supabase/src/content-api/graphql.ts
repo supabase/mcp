@@ -51,6 +51,8 @@ export type QueryOptions = {
   validateSchema?: boolean;
 };
 
+export const DEFAULT_CONTENT_API_TIMEOUT_MS = 10_000;
+
 export type GraphQLClientOptions = {
   /**
    * The URL of the GraphQL endpoint.
@@ -71,11 +73,17 @@ export type GraphQLClientOptions = {
    * Optional headers to include in the request.
    */
   headers?: Record<string, string>;
+
+  /**
+   * Request timeout in milliseconds. Defaults to DEFAULT_CONTENT_API_TIMEOUT_MS.
+   */
+  timeoutMs?: number;
 };
 
 export class GraphQLClient {
   #url: string;
   #headers: Record<string, string>;
+  #timeoutMs: number;
 
   /**
    * A promise that resolves when the schema is loaded via
@@ -105,6 +113,7 @@ export class GraphQLClient {
   constructor(options: GraphQLClientOptions) {
     this.#url = options.url;
     this.#headers = options.headers ?? {};
+    this.#timeoutMs = options.timeoutMs ?? DEFAULT_CONTENT_API_TIMEOUT_MS;
 
     this.schemaLoaded =
       options
@@ -180,6 +189,9 @@ export class GraphQLClient {
         ...this.#headers,
         Accept: 'application/json',
       },
+      ...(this.#timeoutMs > 0
+        ? { signal: AbortSignal.timeout(this.#timeoutMs) }
+        : {}),
     });
 
     if (!response.ok) {
