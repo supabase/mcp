@@ -22,7 +22,8 @@ export type TelemetryEvents = {
     trigger: McpAppsTelemetry.RefreshTrigger;
     outcome: 'success' | 'error';
   };
-  mcp_app_link_opened: { destination: LinkDestination };
+  /** The user asked to open a link; not confirmation that the host did. */
+  mcp_app_link_requested: { destination: LinkDestination };
   mcp_app_issue_selected: {
     lint_name: string;
     category: string;
@@ -53,7 +54,7 @@ const EVENT_PROPERTIES: {
   mcp_app_view_mounted: ['display_mode'],
   mcp_app_followup_sent: ['action', 'outcome', 'selected_count', 'lint_names'],
   mcp_app_view_refreshed: ['trigger', 'outcome'],
-  mcp_app_link_opened: ['destination'],
+  mcp_app_link_requested: ['destination'],
   mcp_app_issue_selected: [
     'lint_name',
     'category',

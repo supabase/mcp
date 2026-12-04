@@ -310,7 +310,8 @@ export function useMcpView<T>(
     openLink:
       app && hostCapabilities.openLinks
         ? (url) => {
-            track('mcp_app_link_opened', {
+            // Records the click (intent), not that the host opened the link.
+            track('mcp_app_link_requested', {
               destination: linkDestination(url, dashboardUrl),
             });
             void app.openLink({ url });

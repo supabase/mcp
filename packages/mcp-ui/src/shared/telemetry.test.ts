@@ -125,7 +125,7 @@ describe('capture', () => {
     expect(() =>
       capture(
         CONTEXT,
-        'mcp_app_link_opened',
+        'mcp_app_link_requested',
         { destination: 'docs' },
         { fetch }
       )
@@ -141,7 +141,7 @@ describe('capture', () => {
     expect(() =>
       capture(
         CONTEXT,
-        'mcp_app_link_opened',
+        'mcp_app_link_requested',
         { destination: 'docs' },
         { fetch: fetch as unknown as typeof globalThis.fetch }
       )

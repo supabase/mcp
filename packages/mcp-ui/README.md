@@ -35,7 +35,7 @@ Off unless the embedder passes `appsTelemetry: { posthogHost, posthogKey }` to `
 | Event | Properties |
 | --- | --- |
 | `mcp_app_view_mounted` | `display_mode`. Once per view instance |
-| `mcp_app_link_opened` | `destination`: `studio`, `docs` or `other`, never the URL |
+| `mcp_app_link_requested` | `destination`: `studio`, `docs` or `other`, never the URL. Sent on the click (intent), not once the host opens the link |
 | `mcp_app_issue_selected` | the issue's lint name, category, severity and affected count, whether it is now selected, the selection size |
 | `mcp_app_followup_sent` | `action`, `outcome` (`sent`, `refused` or `invalid`), the number of issues and their lint names |
 | `mcp_app_view_refreshed` | `trigger` (`user` for Refresh, `agent` for `refresh_issues_view`) and `outcome`, once the reload settles. Paging sends nothing |

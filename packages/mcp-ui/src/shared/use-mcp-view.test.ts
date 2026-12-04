@@ -403,7 +403,7 @@ describe('useMcpView', () => {
       const fetch = stubFetch();
       const { result } = view({ openLinks: {} });
       deliver(opened('inst-1', null));
-      result.current.track('mcp_app_link_opened', { destination: 'docs' });
+      result.current.track('mcp_app_link_requested', { destination: 'docs' });
       result.current.openLink?.('https://supabase.com/docs');
       expect(fetch).not.toHaveBeenCalled();
     });
@@ -412,7 +412,7 @@ describe('useMcpView', () => {
       const fetch = stubFetch();
       const { result } = view();
       deliver(opened(undefined));
-      result.current.track('mcp_app_link_opened', { destination: 'docs' });
+      result.current.track('mcp_app_link_requested', { destination: 'docs' });
       expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -515,7 +515,7 @@ describe('useMcpView', () => {
       ]);
     });
 
-    it('tracks where an opened link goes, never the link', () => {
+    it('tracks where a requested link goes, never the link', () => {
       const fetch = stubFetch();
       const { result } = view({ openLinks: {} });
       deliver({
@@ -538,9 +538,9 @@ describe('useMcpView', () => {
       expect(sdk.app.openLink).toHaveBeenCalledTimes(3);
       const sent = bodies(fetch);
       expect(sent.map((body) => body.event)).toEqual([
-        'mcp_app_link_opened',
-        'mcp_app_link_opened',
-        'mcp_app_link_opened',
+        'mcp_app_link_requested',
+        'mcp_app_link_requested',
+        'mcp_app_link_requested',
       ]);
       expect(sent.map((body) => body.properties.destination)).toEqual([
         'studio',
