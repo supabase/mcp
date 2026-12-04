@@ -275,6 +275,13 @@ const getIssuesInputSchema = z.object({
     .describe(
       'Minimum issue severity; each issue includes up to 20 findings, highest severity first, and affected_count gives the total'
     ),
+  issue_ids: z
+    .array(z.string())
+    .min(1)
+    .optional()
+    .describe(
+      'Only return these issue IDs, e.g. the ones the user selected. Omit to return all issues.'
+    ),
 });
 
 // Clients without the health check see the other types only.
@@ -444,7 +451,7 @@ export function getDebuggingTools({
         : legacyIssuesInputSchema,
       inject: { project_id },
       execute: async (
-        { project_id, type, severity },
+        { project_id, type, severity, issue_ids },
         _ctx: ServerContext,
         observation?: ToolObservation<ObservationFact>
       ) => {
@@ -458,7 +465,12 @@ export function getDebuggingTools({
           ...summarizeIssuesTelemetry({ issues, checks }),
         });
         const result: IssuesResult = {
-          issues: filterAndSortIssues(issues, severity),
+          issues: filterAndSortIssues(
+            issue_ids
+              ? issues.filter((issue) => issue_ids.includes(issue.id))
+              : issues,
+            severity
+          ),
           checks,
         };
         return result;
