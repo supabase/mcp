@@ -1,5 +1,7 @@
+import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
+  API_URL,
   createOrganization,
   createProject,
   createProjectFixture,
@@ -78,6 +80,86 @@ describe('tools', () => {
     expect(publishableKey.api_key).toEqual('sb_publishable_dummy_key_1');
     expect(publishableKey.type).toEqual('publishable');
     expect(publishableKey.description).toEqual('Main publishable key');
+  });
+});
+
+describe('get_publishable_keys', () => {
+  test('excludes secret keys named anon', async () => {
+    const { project } = await createProjectFixture();
+    const { callTool } = await setup();
+
+    harness.mockServer?.use(
+      http.get(`${API_URL}/v1/projects/:projectId/api-keys`, () =>
+        HttpResponse.json([
+          { name: 'anon', type: 'secret', api_key: null, id: 'secret-anon' },
+          { name: 'default', type: 'publishable', api_key: 'sb_publishable_1' },
+        ])
+      )
+    );
+
+    const result = await callTool({
+      name: 'get_publishable_keys',
+      arguments: { project_id: project.id },
+    });
+
+    expect(result.keys).toEqual([
+      {
+        api_key: 'sb_publishable_1',
+        name: 'default',
+        type: 'publishable',
+        disabled: false,
+      },
+    ]);
+  });
+
+  test('throws when only a secret key named anon exists', async () => {
+    const { project } = await createProjectFixture();
+    const { callTool } = await setup();
+
+    harness.mockServer?.use(
+      http.get(`${API_URL}/v1/projects/:projectId/api-keys`, () =>
+        HttpResponse.json([{ name: 'anon', type: 'secret', api_key: null }])
+      )
+    );
+
+    await expect(
+      callTool({
+        name: 'get_publishable_keys',
+        arguments: { project_id: project.id },
+      })
+    ).rejects.toThrow('No client-safe API keys (anon or publishable) found');
+  });
+
+  test('marks untyped legacy anon keys as disabled when legacy keys are disabled', async () => {
+    const { project } = await createProjectFixture();
+    const { callTool } = await setup();
+
+    harness.mockServer?.use(
+      http.get(`${API_URL}/v1/projects/:projectId/api-keys`, () =>
+        HttpResponse.json([
+          { name: 'anon', type: null, api_key: 'legacy-null' },
+          { name: 'anon', api_key: 'legacy-omitted' },
+        ])
+      ),
+      http.get(`${API_URL}/v1/projects/:projectId/api-keys/legacy`, () =>
+        HttpResponse.json({ enabled: false })
+      )
+    );
+
+    const result = await callTool({
+      name: 'get_publishable_keys',
+      arguments: { project_id: project.id },
+    });
+
+    expect(result.keys).toEqual([
+      { api_key: 'legacy-null', name: 'anon', type: 'legacy', disabled: true },
+      {
+        api_key: 'legacy-omitted',
+        name: 'anon',
+        type: 'legacy',
+        disabled: true,
+      },
+    ]);
   });
 });
 
