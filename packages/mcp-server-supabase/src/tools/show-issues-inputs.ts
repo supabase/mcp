@@ -10,9 +10,12 @@ import {
   ISSUES_PAGE_MAX_LIMIT,
 } from '../issues-page.js';
 
+export const SHOW_ISSUES_TYPE_DESCRIPTION =
+  'Issue category to show. Defaults to "all" (all categories in one view). Only pass a single category when the user asks for just that one; opening a second view retires the first.';
+
 export const showIssuesInputSchema = z.object({
   project_id: z.string(),
-  type: issueTypeSchema.default('all'),
+  type: issueTypeSchema.default('all').describe(SHOW_ISSUES_TYPE_DESCRIPTION),
 });
 
 export const paginateIssuesInputSchema = showIssuesInputSchema.extend({
