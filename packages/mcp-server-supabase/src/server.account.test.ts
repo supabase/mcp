@@ -327,9 +327,95 @@ describe('tools', () => {
           /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
         ),
         status: 'UNKNOWN',
+        next_steps: [
+          expect.stringMatching(/get_project_url.+get_publishable_keys/),
+          expect.stringContaining('deploy_edge_function'),
+        ],
       });
     }
   );
+
+  test.each([
+    { features: ['account'], nextSteps: undefined },
+    {
+      features: ['account', 'development'],
+      nextSteps: [expect.stringContaining('get_project_url')],
+    },
+    {
+      features: ['account', 'functions'],
+      nextSteps: [expect.stringContaining('deploy_edge_function')],
+    },
+  ])(
+    'create project with features $features only lists next steps for enabled tools',
+    async ({ features, nextSteps }) => {
+      const { callTool } = await setup({ features });
+
+      const freeOrg = await createOrganization({
+        name: 'Free Org',
+        plan: 'free',
+        allowed_release_channels: ['ga'],
+      });
+
+      const { confirmation_id } = await callTool({
+        name: 'confirm_cost',
+        arguments: { type: 'project', recurrence: 'monthly', amount: 0 },
+      });
+
+      const result = await callTool({
+        name: 'create_project',
+        arguments: {
+          name: 'New Project',
+          region: 'us-east-1',
+          organization_id: freeOrg.id,
+          confirm_cost_id: confirmation_id,
+        },
+      });
+
+      expect(result.next_steps).toEqual(nextSteps);
+    }
+  );
+
+  test('create project in a paid org with a matching confirm_cost_id returns next steps', async () => {
+    const { callTool } = await setup();
+
+    const paidOrg = await createOrganization({
+      name: 'Paid Org',
+      plan: 'pro',
+      allowed_release_channels: ['ga'],
+    });
+    const existingProject = await createProject({
+      name: 'Existing Project',
+      region: 'us-east-1',
+      organization_id: paidOrg.id,
+    });
+    existingProject.status = 'ACTIVE_HEALTHY';
+
+    const cost = await callTool({
+      name: 'get_cost',
+      arguments: { type: 'project', organization_id: paidOrg.id },
+    });
+    expect(cost.amount).toBeGreaterThan(0);
+
+    const { confirmation_id } = await callTool({
+      name: 'confirm_cost',
+      arguments: cost,
+    });
+
+    const result = await callTool({
+      name: 'create_project',
+      arguments: {
+        name: 'New Project',
+        region: 'us-east-1',
+        organization_id: paidOrg.id,
+        confirm_cost_id: confirmation_id,
+      },
+    });
+
+    expect(result.next_steps).toEqual([
+      expect.stringMatching(/get_project_url.+get_publishable_keys/),
+      expect.stringContaining('deploy_edge_function'),
+    ]);
+  });
 
   test('create project in read-only mode throws an error', async () => {
     const { errors, onToolCall } = captureToolErrors();
@@ -910,6 +996,10 @@ describe('tools', () => {
         name: 'New Project',
         region: 'us-east-1',
         organization_id: org.id,
+        next_steps: [
+          expect.stringMatching(/get_project_url.+get_publishable_keys/),
+          expect.stringContaining('deploy_edge_function'),
+        ],
       });
       expect(mockProjects.size).toBe(2);
     });
