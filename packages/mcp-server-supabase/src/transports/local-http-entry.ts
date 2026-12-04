@@ -18,7 +18,10 @@ import {
 import { z } from 'zod/v4';
 
 import { createSupabaseApiPlatform } from '../platform/api-platform.js';
-import { createSupabaseMcpServer } from '../server.js';
+import {
+  createSupabaseMcpServer,
+  type SupabaseMcpServerOptions,
+} from '../server.js';
 import { assertValidConnectUrlTemplate } from '../tools/secret-tools.js';
 import { CURRENT_ELICITATION_TOOLS, featureGroupSchema } from '../types.js';
 import { dashboardUrlForApiUrl, parseFeatureGroups } from '../util.js';
@@ -40,6 +43,7 @@ export type LocalHttpEntryOptions = {
   apiUrl?: string;
   contentApiUrl?: string;
   secretUrlTemplate?: string;
+  appsTelemetry?: SupabaseMcpServerOptions['appsTelemetry'];
   log?: (line: string) => void;
 };
 
@@ -123,6 +127,7 @@ export async function startLocalHttpEntry({
   apiUrl,
   contentApiUrl,
   secretUrlTemplate,
+  appsTelemetry,
   log = (line) =>
     console.error(`[${new Date().toLocaleTimeString('en-GB')}] ${line}`),
 }: LocalHttpEntryOptions) {
@@ -251,6 +256,7 @@ export async function startLocalHttpEntry({
                 openaiPluginExtensions,
                 contentApiUrl,
                 dashboardUrl,
+                appsTelemetry,
                 elicitation: {
                   requestState: {
                     key: requestStateKey,

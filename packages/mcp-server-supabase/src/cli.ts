@@ -6,7 +6,7 @@ import packageJson from '../package.json' with { type: 'json' };
 import { createSupabaseApiPlatform } from './platform/api-platform.js';
 import { createSupabaseMcpServer } from './server.js';
 import { startLocalHttpEntry } from './transports/local-http-entry.js';
-import { parseList } from './transports/util.js';
+import { appsTelemetryFromEnv, parseList } from './transports/util.js';
 import { dashboardUrlForApiUrl, parseFeatureGroups } from './util.js';
 
 const { version } = packageJson;
@@ -102,6 +102,7 @@ async function main() {
 
   const contentApiUrl =
     cliContentApiUrl ?? process.env.SUPABASE_CONTENT_API_URL;
+  const appsTelemetry = appsTelemetryFromEnv(process.env);
 
   const accessToken = cliAccessToken ?? process.env.SUPABASE_ACCESS_TOKEN;
 
@@ -121,6 +122,7 @@ async function main() {
         apiUrl,
         contentApiUrl,
         secretUrlTemplate,
+        appsTelemetry,
       });
       console.error(`Supabase MCP server listening on ${entry.url}`);
     } catch (error) {
@@ -158,6 +160,7 @@ async function main() {
         features,
         contentApiUrl,
         dashboardUrl: dashboardUrlForApiUrl(apiUrl),
+        appsTelemetry,
       }),
     { onerror: console.error }
   );

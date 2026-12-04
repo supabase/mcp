@@ -261,3 +261,13 @@ const observedSupabaseOptions: SupabaseMcpServerOptions = {
 };
 void createSupabaseMcpServer(observedSupabaseOptions);
 void createSupabaseMcpHandler(observedSupabaseOptions);
+
+// The option that carries the views' telemetry config. The wire types the
+// views read it with are internal.
+void createSupabaseMcpServer({
+  ...options,
+  appsTelemetry: {
+    posthogHost: 'https://us.i.posthog.com',
+    posthogKey: 'phc_public',
+  },
+});

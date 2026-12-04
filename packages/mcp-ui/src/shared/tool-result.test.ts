@@ -2,8 +2,10 @@ import type { CallToolResult } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import {
   parseToolResult,
+  readTelemetryConfig,
   readToolError,
   readViewData,
+  TELEMETRY_META_KEY,
   VIEW_DATA_META_KEY,
 } from './tool-result';
 
@@ -101,5 +103,110 @@ describe('readViewData', () => {
     };
     expect(readViewData(r)).toBeUndefined();
     expect(readViewData(result('Opened the issues view.'))).toBeUndefined();
+  });
+});
+
+describe('readTelemetryConfig', () => {
+  const withMeta = (value: unknown): CallToolResult => ({
+    ...result('{}'),
+    _meta: { [TELEMETRY_META_KEY]: value },
+  });
+
+  it('reads an https host, as its origin, and a key', () => {
+    expect(
+      readTelemetryConfig(
+        withMeta({
+          posthogHost: 'https://us.i.posthog.com/',
+          posthogKey: 'phc_key',
+        })
+      )
+    ).toEqual({
+      posthogHost: 'https://us.i.posthog.com',
+      posthogKey: 'phc_key',
+    });
+  });
+
+  it('trims the key', () => {
+    expect(
+      readTelemetryConfig(
+        withMeta({
+          posthogHost: 'https://us.i.posthog.com',
+          posthogKey: ' phc_key\n',
+        })
+      )?.posthogKey
+    ).toBe('phc_key');
+  });
+
+  it.each([
+    ['no meta', undefined],
+    ['a string', 'https://us.i.posthog.com'],
+    ['null', null],
+    [
+      'an http host',
+      { posthogHost: 'http://us.i.posthog.com', posthogKey: 'phc_key' },
+    ],
+    ['a garbage host', { posthogHost: 'nope', posthogKey: 'phc_key' }],
+    ['a missing host', { posthogKey: 'phc_key' }],
+    [
+      'an empty key',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: '' },
+    ],
+    [
+      'a numeric key',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: 1 },
+    ],
+    [
+      'a blank key',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: '  ' },
+    ],
+    [
+      'a personal API key',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: 'phx_secret' },
+    ],
+    [
+      'a personal API key with whitespace',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: ' phx_secret' },
+    ],
+    [
+      'a key with no known prefix',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: 'k' },
+    ],
+    [
+      'a key with another prefix',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: 'phs_secret' },
+    ],
+    [
+      'a bare project key prefix',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: 'phc_' },
+    ],
+    [
+      'a bare project key prefix with whitespace',
+      { posthogHost: 'https://us.i.posthog.com', posthogKey: ' phc_\n' },
+    ],
+    [
+      'a host with a path',
+      { posthogHost: 'https://us.i.posthog.com/ingest', posthogKey: 'phc_key' },
+    ],
+    [
+      'a host with a query',
+      { posthogHost: 'https://us.i.posthog.com/?q=1', posthogKey: 'phc_key' },
+    ],
+    [
+      'a host with a fragment',
+      { posthogHost: 'https://us.i.posthog.com/#x', posthogKey: 'phc_key' },
+    ],
+    [
+      'a host with credentials',
+      {
+        posthogHost: 'https://user:pass@us.i.posthog.com',
+        posthogKey: 'phc_key',
+      },
+    ],
+  ])('is undefined for %s', (_, value) => {
+    expect(readTelemetryConfig(withMeta(value))).toBeUndefined();
+  });
+
+  it('is undefined without _meta', () => {
+    expect(readTelemetryConfig(result('{}'))).toBeUndefined();
   });
 });

@@ -47,6 +47,7 @@ type ModernSetupOptions = {
   experimentalApps?: boolean;
   openaiPluginExtensions?: boolean;
   dashboardUrl?: string;
+  appsTelemetry?: SupabaseMcpServerOptions['appsTelemetry'];
   observer?: SupabaseMcpServerOptions['observer'];
   onToolCall?: SupabaseMcpServerOptions['onToolCall'];
   elicitation?: SupabaseMcpServerOptions['elicitation'];
@@ -230,6 +231,7 @@ export function createServerHarness() {
       experimentalApps: options.experimentalApps,
       openaiPluginExtensions: options.openaiPluginExtensions,
       dashboardUrl: options.dashboardUrl,
+      appsTelemetry: options.appsTelemetry,
       observer: options.observer,
       onToolCall: options.onToolCall,
       elicitation: secretCollection

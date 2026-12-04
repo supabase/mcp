@@ -10,8 +10,10 @@ import type { ObservationFact } from '../observation.js';
 import {
   DASHBOARD_URL_META_KEY,
   getMcpAppViewForUri,
+  TELEMETRY_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
 } from './index.js';
+import type { McpAppsTelemetry } from './telemetry.js';
 
 type SupabaseTool = Tool<z.ZodObject, z.ZodObject, ObservationFact>;
 
@@ -19,6 +21,7 @@ export type WithAppViewOptions = {
   appsEnabled: boolean;
   supportsApps: boolean;
   dashboardUrl: string;
+  telemetry?: McpAppsTelemetry.Config;
 };
 
 /**
@@ -27,7 +30,7 @@ export type WithAppViewOptions = {
  */
 export function withAppView(
   tool: SupabaseTool,
-  { appsEnabled, supportsApps, dashboardUrl }: WithAppViewOptions
+  { appsEnabled, supportsApps, dashboardUrl, telemetry }: WithAppViewOptions
 ): SupabaseTool {
   const uiUri = getToolUiResourceUri(tool._meta);
   if (!tool._meta?.ui && uiUri === undefined) {
@@ -78,6 +81,7 @@ export function withAppView(
           [DASHBOARD_URL_META_KEY]: dashboardUrl,
           ...(viewInstanceId && {
             [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+            ...(telemetry && { [TELEMETRY_META_KEY]: { ...telemetry } }),
           }),
         };
       }
