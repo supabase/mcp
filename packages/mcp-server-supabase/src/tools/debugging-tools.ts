@@ -296,7 +296,7 @@ const showIssuesOutputSchema = z.object({});
 export const debuggingToolDefs = {
   get_issues: {
     description:
-      'Gets current project issues grouped by check, with security, performance, and health check coverage. Start here when debugging or after DDL changes. IDs identify checks within this project, not persistent incidents. An unavailable check is not a clean assessment, and an unsupported check means the platform does not offer that category. Include docs_url as a clickable remediation link.',
+      'Gets current project issues grouped by check, with security, performance, and health check coverage, for you to investigate and fix. Use it when the user asks you to fix or debug something, e.g. "Why are my queries slow?", or to verify a fix after DDL changes. IDs identify checks within this project, not persistent incidents. An unavailable check is not a clean assessment, and an unsupported check means the platform does not offer that category. Include docs_url as a clickable remediation link.',
     parameters: getIssuesInputSchema,
     outputSchema: issuesResultSchema,
     annotations: {
@@ -309,7 +309,7 @@ export const debuggingToolDefs = {
   },
   show_issues: {
     description:
-      "Fetches and renders an interactive UI of the project's security, performance, and health issues so the user can browse and select issues to review or fix with you. Prefer this over get_issues whenever surfacing or checking project issues for the user — do not call get_issues before or after unless the user asks you to inspect or fix specific findings. Call once with type 'all' (the default) when multiple categories apply, since opening another view retires the previous one. Use get_issues only when you need raw JSON findings for your own reasoning without presenting a list to the user.",
+      'Shows the user an interactive view of the project\'s security, performance, and health issues, where they can browse them and select the ones to review or fix with you. Use it whenever the user asks to see, check, or list their issues, e.g. "What issues does my project have?" The view already shows every finding, so do not read or summarize them yourself.',
     parameters: showIssuesInputSchema,
     outputSchema: showIssuesOutputSchema,
     annotations: {
@@ -365,7 +365,7 @@ export const debuggingToolDefs = {
   },
   get_advisors: {
     description:
-      'Planned for future deprecation in favor of get_issues; remains available. Gets a list of advisory notices for the Supabase project. Use this to check for security vulnerabilities, performance improvements, or health issues. Include the remediation URL as a clickable link so that the user can reference the issue themselves.',
+      'Planned for future deprecation. Prefer get_issues, which covers the same checks and reports when a check is unavailable. Gets a list of advisory notices for the Supabase project, covering security vulnerabilities, performance improvements, and health issues. Include the remediation URL as a clickable link so that the user can reference the issue themselves.',
     parameters: getAdvisorsInputSchema,
     outputSchema: getAdvisorsOutputSchema,
     annotations: {
