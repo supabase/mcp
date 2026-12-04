@@ -8,7 +8,12 @@ import { useApp } from '@modelcontextprotocol/ext-apps/react';
 import { useEffect, useRef, useState } from 'react';
 import { callTool as callServerTool, type CallTool } from './call-tool';
 import { type SendMessage, sendMessage } from './send-message';
-import { parseToolResult, readToolError } from './tool-result';
+import {
+  parseToolResult,
+  readToolError,
+  readViewInstanceId,
+  VIEW_INSTANCE_ID_META_KEY,
+} from './tool-result';
 import { useHostStyles } from './use-host-styles';
 import {
   registerViewTool,
@@ -71,6 +76,8 @@ export type McpView<T> = {
   hostCapabilities: McpUiHostCapabilities;
   /** Dashboard base URL the server links to, from the tool result's `_meta`. */
   dashboardUrl: string;
+  /** Server-minted view instance ID from the tool result's `_meta`. */
+  viewInstanceId: string | undefined;
   /**
    * Calls a tool on the originating server; undefined until the app is
    * connected, and when the host can't proxy tool calls.
@@ -118,6 +125,8 @@ export function useMcpView<T>(
   const [dashboardUrl, setDashboardUrl] = useState(
     'https://supabase.com/dashboard'
   );
+  const [viewInstanceId, setViewInstanceId] = useState<string>();
+  const viewInstanceIdRef = useRef<string | undefined>(undefined);
 
   // `tools` as of the latest render: calls run its handlers, and a tool it
   // disables stays disabled.
@@ -146,6 +155,9 @@ export function useMcpView<T>(
         // DASHBOARD_URL_META_KEY in mcp-server-supabase `src/apps/index.ts`.
         const metaUrl = result._meta?.['supabase.com/dashboardUrl'];
         if (typeof metaUrl === 'string') setDashboardUrl(metaUrl);
+        const nextViewInstanceId = readViewInstanceId(result);
+        viewInstanceIdRef.current = nextViewInstanceId;
+        setViewInstanceId(nextViewInstanceId);
         if (result.isError) {
           setToolCall({
             status: 'error',
@@ -199,9 +211,18 @@ export function useMcpView<T>(
     hostContext,
     hostCapabilities,
     dashboardUrl,
+    viewInstanceId,
     callTool:
       app && hostCapabilities.serverTools
-        ? (name, args) => callServerTool(app, name, args)
+        ? (name, args) =>
+            callServerTool(
+              app,
+              name,
+              args,
+              viewInstanceIdRef.current
+                ? { [VIEW_INSTANCE_ID_META_KEY]: viewInstanceIdRef.current }
+                : undefined
+            )
         : undefined,
     inputText: (key) => {
       const value = input?.[key];

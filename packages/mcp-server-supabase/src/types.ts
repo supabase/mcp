@@ -1,5 +1,8 @@
 import { z } from 'zod/v4';
 
+// First protocol revision with per-request _meta envelopes.
+export const MODERN_PROTOCOL_VERSION = '2026-07-28';
+
 export const CURRENT_ELICITATION_TOOLS = [
   'create_project',
   'create_branch',

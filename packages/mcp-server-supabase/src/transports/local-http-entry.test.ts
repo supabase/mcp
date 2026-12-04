@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import {
   Client,
@@ -30,7 +31,10 @@ import {
   mockBranches,
   setupMockApis,
 } from '../../test/mocks.js';
-import { CURRENT_ELICITATION_TOOLS } from '../types.js';
+import {
+  CURRENT_ELICITATION_TOOLS,
+  MODERN_PROTOCOL_VERSION,
+} from '../types.js';
 import {
   describeRequest,
   type LocalHttpEntry,
@@ -38,8 +42,6 @@ import {
   type LocalHttpEntryOptions,
 } from './local-http-entry.js';
 
-// https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/
-const MODERN_PROTOCOL_VERSION = '2026-07-28';
 const AUTH_HEADERS = { Authorization: `Bearer ${ACCESS_TOKEN}` };
 
 /** Reserves an ephemeral port or proves a known port is free, then releases it. */
@@ -62,7 +64,7 @@ let logLines!: string[];
 const cleanups: Array<() => Promise<void>> = [];
 
 async function startEntry(
-  options: Pick<LocalHttpEntryOptions, 'apiUrl' | 'secretUrlTemplate'> = {}
+  options: Omit<LocalHttpEntryOptions, 'port' | 'log'> = {}
 ) {
   const started = await startLocalHttpEntry({
     port: 0,
@@ -125,6 +127,32 @@ function toolOutput(result: CallToolResult) {
   const [content] = result.content;
   if (content?.type !== 'text') throw new Error('expected a text tool result');
   return JSON.parse(content.text);
+}
+
+/** Connects a modern client that sends exactly the given headers. */
+async function connectWithHeaders(headers: Record<string, string>) {
+  const transport = new StreamableHTTPClientTransport(new URL(entry.url), {
+    requestInit: { headers },
+  });
+  const client = new Client(
+    { name: MCP_CLIENT_NAME, version: MCP_CLIENT_VERSION },
+    { versionNegotiation: { mode: { pin: MODERN_PROTOCOL_VERSION } } }
+  );
+  await client.connect(transport);
+  cleanups.push(() => client.close());
+  return client;
+}
+
+/** Records the Authorization header of every Management API project list. */
+function recordProjectListAuthorization() {
+  const seen: Array<string | null> = [];
+  mockServer.use(
+    http.get(`${API_URL}/v1/projects`, ({ request }) => {
+      seen.push(request.headers.get('authorization'));
+      return HttpResponse.json([]);
+    })
+  );
+  return seen;
 }
 
 describe('startLocalHttpEntry', () => {
@@ -289,11 +317,13 @@ describe('startLocalHttpEntry', () => {
     });
   });
 
-  test('rejects a browser Origin', async () => {
+  test('ungated OAuth mode rejects a browser Origin', async () => {
+    await entry.close();
+    entry = await startEntry({ tokenSource: async () => 'oauth-token' });
+
     const response = await fetch(entry.url, {
       method: 'POST',
       headers: {
-        ...AUTH_HEADERS,
         'content-type': 'application/json',
         origin: 'https://evil.example',
       },
@@ -303,45 +333,54 @@ describe('startLocalHttpEntry', () => {
     expect(response.status).toBe(403);
   });
 
-  test('OAuth mode reads the token source on every request', async () => {
-    const issued: string[] = [];
-    const oauthEntry = await startLocalHttpEntry({
-      port: 0,
-      apiUrl: API_URL,
-      accessToken: async () => {
-        const token = `${ACCESS_TOKEN}-${issued.length + 1}`;
-        issued.push(token);
-        return token;
-      },
-      log: () => {},
+  test('default mode does not reject a browser Origin', async () => {
+    const client = await connectWithHeaders({
+      ...AUTH_HEADERS,
+      origin: 'https://evil.example',
     });
-    cleanups.push(() => oauthEntry.close());
-    const seen: Array<string | null> = [];
-    mockServer.use(
-      http.all(`${new URL(oauthEntry.url).origin}/*`, () => passthrough()),
-      http.get(`${API_URL}/v1/projects`, ({ request }) => {
-        seen.push(request.headers.get('authorization'));
-        return HttpResponse.json([]);
-      })
-    );
-    const client = new Client(
-      { name: MCP_CLIENT_NAME, version: MCP_CLIENT_VERSION },
-      { versionNegotiation: { mode: { pin: MODERN_PROTOCOL_VERSION } } }
-    );
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(oauthEntry.url))
-    );
-    cleanups.push(() => client.close());
 
-    await client.callTool({ name: 'list_projects', arguments: {} });
-    await client.callTool({ name: 'list_projects', arguments: {} });
-
-    expect(seen).toHaveLength(2);
-    expect(seen[0]).not.toBe(seen[1]);
-    expect(issued.map((token) => `Bearer ${token}`)).toEqual(
-      expect.arrayContaining(seen)
-    );
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toContain('list_projects');
   });
+
+  test.each<{ label: string; headers: Record<string, string> }>([
+    { label: 'no bearer', headers: {} },
+    {
+      label: 'an unrelated bearer',
+      headers: { Authorization: 'Bearer client-token' },
+    },
+  ])(
+    'ungated OAuth mode serves a client with $label and reads the token source on every request',
+    async ({ headers }) => {
+      const issued: string[] = [];
+      await entry.close();
+      entry = await startEntry({
+        tokenSource: async () => {
+          const token = `oauth-token-${issued.length + 1}`;
+          issued.push(token);
+          return token;
+        },
+      });
+      const seen = recordProjectListAuthorization();
+      const client = await connectWithHeaders(headers);
+
+      for (let call = 0; call < 2; call++) {
+        const result = await client.callTool({
+          name: 'list_projects',
+          arguments: {},
+        });
+        expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      }
+
+      expect(seen).toHaveLength(2);
+      expect(seen[0]).toMatch(/^Bearer oauth-token-\d+$/);
+      expect(seen[1]).toMatch(/^Bearer oauth-token-\d+$/);
+      expect(seen[0]).not.toBe(seen[1]);
+      expect(issued.map((token) => `Bearer ${token}`)).toEqual(
+        expect.arrayContaining(seen)
+      );
+    }
+  );
 
   test.each([
     {
@@ -1240,5 +1279,197 @@ describe('startLocalHttpEntry', () => {
       },
     });
     expect(result.isError).toBe(true);
+  });
+
+  describe('startup options', () => {
+    /** Sends a raw request so the `Host` header goes out as given. */
+    async function statusWithHost(host: string) {
+      const req = httpRequest(entry.url, { method: 'POST', headers: { host } });
+      req.end();
+      const [response] = await once(req, 'response');
+      response.resume();
+      return response.statusCode;
+    }
+
+    async function connectWithToken(token: string, query = '') {
+      const transport = new StreamableHTTPClientTransport(
+        new URL(`${entry.url}?${query}`),
+        { requestInit: { headers: { Authorization: `Bearer ${token}` } } }
+      );
+      const client = new Client({
+        name: MCP_CLIENT_NAME,
+        version: MCP_CLIENT_VERSION,
+      });
+      await client.connect(transport);
+      cleanups.push(() => client.close());
+      return client;
+    }
+
+    test('accepts an extra allowed host', async () => {
+      expect(await statusWithHost('host.docker.internal')).toBe(403);
+
+      await entry.close();
+      entry = await startEntry({ allowedHosts: ['host.docker.internal'] });
+      // 401 means the host check passed and the bearer check ran.
+      expect(await statusWithHost('host.docker.internal')).toBe(401);
+      expect(await statusWithHost('evil.example.com')).toBe(403);
+    });
+
+    test('requires the HTTP token and calls the API with the access token', async () => {
+      await entry.close();
+      entry = await startEntry({
+        bindAddress: '0.0.0.0',
+        httpToken: 'run-token',
+        accessToken: ACCESS_TOKEN,
+      });
+      expect(new URL(entry.url).hostname).toBe('127.0.0.1');
+
+      const rejected = await fetch(entry.url, {
+        method: 'POST',
+        headers: { ...AUTH_HEADERS, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      });
+      expect(rejected.status).toBe(401);
+      expect(await rejected.json()).toEqual({ error: 'invalid bearer token' });
+
+      const client = await connectWithToken('run-token', 'read_only=true');
+      const result = await client.callTool({
+        name: 'list_projects',
+        arguments: {},
+      });
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    });
+
+    test.each([
+      { label: 'a non-loopback bind without a token', bindAddress: '0.0.0.0' },
+      { label: 'an empty token', httpToken: '', accessToken: ACCESS_TOKEN },
+      { label: 'a token without an access token', httpToken: 'run-token' },
+      {
+        label: 'OAuth on a non-loopback bind without a token',
+        bindAddress: '0.0.0.0',
+        tokenSource: async () => 'oauth-token',
+      },
+      { label: 'an unknown startup feature', features: ['everything'] },
+      { label: 'an unknown startup skip', skipElicitations: ['drop_table'] },
+    ])('rejects $label before binding', async ({ label: _, ...options }) => {
+      await expect(
+        startLocalHttpEntry({ port: 0, ...options })
+      ).rejects.toBeInstanceOf(Error);
+    });
+
+    test.each([
+      {
+        label: 'OAuth together with an access token',
+        options: {
+          tokenSource: async () => 'oauth-token',
+          accessToken: ACCESS_TOKEN,
+        },
+        names: [/--oauth/, /--access-token/],
+      },
+      {
+        label: 'OAuth with an extra allowed host and no HTTP token',
+        options: {
+          tokenSource: async () => 'oauth-token',
+          allowedHosts: ['host.docker.internal'],
+        },
+        names: [/--allowed-host/, /--http-token/],
+      },
+    ])('rejects $label and names the flags', async ({ options, names }) => {
+      let started: LocalHttpEntry | undefined;
+      let caught: unknown;
+      try {
+        started = await startLocalHttpEntry({ port: 0, ...options });
+      } catch (error) {
+        caught = error;
+      } finally {
+        // Close an unexpectedly successful startup so a failing assertion
+        // cannot leave a listener behind.
+        if (started) await started.close();
+      }
+      expect(caught).toBeInstanceOf(Error);
+      for (const name of names) {
+        expect((caught as Error).message).toMatch(name);
+      }
+    });
+
+    test.each([
+      { label: 'no access token', options: {} },
+      {
+        label: 'an extra allowed host',
+        options: { allowedHosts: ['host.docker.internal'] },
+      },
+    ])(
+      'gated OAuth mode with $label requires the HTTP token and calls the API with the token source value',
+      async ({ options }) => {
+        await entry.close();
+        entry = await startEntry({
+          ...options,
+          httpToken: 'run-token',
+          tokenSource: async () => 'oauth-token',
+        });
+        const seen = recordProjectListAuthorization();
+        const post = (headers: Record<string, string>) =>
+          fetch(entry.url, {
+            method: 'POST',
+            headers: { ...headers, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'tools/list',
+            }),
+          });
+
+        const missing = await post({});
+        expect(missing.status).toBe(401);
+        expect(await missing.json()).toEqual({ error: 'missing bearer token' });
+
+        const wrong = await post({ Authorization: 'Bearer oauth-token' });
+        expect(wrong.status).toBe(401);
+        expect(await wrong.json()).toEqual({ error: 'invalid bearer token' });
+
+        const client = await connectWithHeaders({
+          Authorization: 'Bearer run-token',
+        });
+        const result = await client.callTool({
+          name: 'list_projects',
+          arguments: {},
+        });
+        expect(result.isError, JSON.stringify(result)).not.toBe(true);
+        expect(seen).toEqual(['Bearer oauth-token']);
+      }
+    );
+
+    test('fixes features and skipped elicitations for every request', async () => {
+      await entry.close();
+      entry = await startEntry({
+        features: ['account', 'branching'],
+        skipElicitations: ['create_branch'],
+      });
+      const client = await connect(
+        { pin: MODERN_PROTOCOL_VERSION },
+        'read_only=false',
+        { capabilities: { elicitation: { form: {} } } }
+      );
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).not.toContain('execute_sql');
+      expect(
+        tools.find((tool) => tool.name === 'create_project')?.inputSchema
+          .properties
+      ).not.toHaveProperty('confirm_cost_id');
+      expect(
+        tools.find((tool) => tool.name === 'create_branch')?.inputSchema
+          .required
+      ).toContain('confirm_cost_id');
+
+      for (const query of ['features=database', 'skip_elicitations=']) {
+        const response = await fetch(`${entry.url}?${query}`, {
+          method: 'POST',
+          headers: { ...AUTH_HEADERS, 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        });
+        expect(response.status).toBe(400);
+        expect((await response.json()).error).toMatch(/is fixed at startup$/);
+      }
+    });
   });
 });

@@ -38,16 +38,23 @@ const VIEW_META: { ui: McpUiResourceMeta; 'openai/ui': object } = {
   'openai/ui': OPENAI_UI_META,
 };
 
+export type AppResourcesOptions = {
+  enabledFeatures?: ReadonlySet<string>;
+  hidden?: boolean;
+};
+
 function appResource(
   uri: string,
   name: string,
   description: string,
-  html: string
+  html: string,
+  hidden = false
 ): Resource {
   return resource(uri, {
     name,
     description,
     mimeType: RESOURCE_MIME_TYPE,
+    ...(hidden && { hidden: true }),
     _meta: VIEW_META,
     // Hosts read `_meta` from the content first, so send it here too.
     read: async () => ({
@@ -63,9 +70,10 @@ function appResource(
  * The views, each with the feature group of the tool it belongs to. With
  * `enabledFeatures`, only the views of those groups, as with the tools.
  */
-export function getAppResources(
-  enabledFeatures?: ReadonlySet<string>
-): Resource[] {
+export function getAppResources({
+  enabledFeatures,
+  hidden = false,
+}: AppResourcesOptions = {}): Resource[] {
   const views: [FeatureGroup, Resource][] = [
     [
       'account',
@@ -73,7 +81,8 @@ export function getAppResources(
         CREATE_PROJECT_UI_URI,
         'Create project view',
         'Live provisioning progress for the create_project tool.',
-        createProjectHtml
+        createProjectHtml,
+        hidden
       ),
     ],
     [
@@ -82,7 +91,8 @@ export function getAppResources(
         CREATE_BRANCH_UI_URI,
         'Create branch view',
         'Live setup progress for the create_branch tool.',
-        createBranchHtml
+        createBranchHtml,
+        hidden
       ),
     ],
     [
@@ -91,7 +101,8 @@ export function getAppResources(
         SHOW_ISSUES_UI_URI,
         'Issues view',
         "A project's security, performance and health issues for the show_issues tool.",
-        showIssuesHtml
+        showIssuesHtml,
+        hidden
       ),
     ],
   ];

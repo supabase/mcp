@@ -4,6 +4,8 @@ import type {
   RequestObserver as CoreRequestObserver,
 } from '@supabase/mcp-utils';
 import type { ElicitationToolName } from './types.js';
+import type { McpAppTrigger, McpAppView } from './apps/index.js';
+import type { IssuesTelemetrySummary } from './issues.js';
 
 export type { ObservationEnd, ObservedMethod } from '@supabase/mcp-utils';
 
@@ -26,6 +28,22 @@ type NotebookRunFact =
       errored: number;
       budget_exhausted: boolean;
     }>;
+
+/** Payload-free MCP Apps tool call telemetry (maps to `mcp_apps.*` log attributes). */
+export type McpAppsToolCallFact = Readonly<{
+  kind: 'mcp_apps_tool_call';
+  view: McpAppView;
+  apps_enabled: boolean;
+  view_instance_id?: string;
+  trigger?: McpAppTrigger;
+}>;
+
+/** Payload-free advisor issues summary (maps to `mcp_apps.issues.*` log attributes). */
+export type McpAppsIssuesFact = Readonly<
+  {
+    kind: 'mcp_apps_issues';
+  } & IssuesTelemetrySummary
+>;
 
 /** Payload-free facts recorded by Supabase tools. */
 export type ObservationFact =
@@ -79,7 +97,9 @@ export type ObservationFact =
       disposition: 'returned' | 'threw';
       durationMs: number;
     }>
-  | NotebookRunFact;
+  | NotebookRunFact
+  | McpAppsToolCallFact
+  | McpAppsIssuesFact;
 
 export type ObservationContext = CoreObservationContext<ObservedTool>;
 export type RequestObservation = CoreRequestObservation<ObservationFact>;

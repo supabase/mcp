@@ -25,6 +25,10 @@ async function main() {
       ['features']: cliFeatures,
       ['http']: http,
       ['port']: cliPort,
+      ['bind-address']: bindAddress,
+      ['allowed-host']: allowedHosts,
+      ['skip-elicitations']: cliSkipElicitations,
+      ['http-token']: httpToken,
       ['oauth']: oauth,
     },
   } = parseArgs({
@@ -62,9 +66,21 @@ async function main() {
         type: 'string',
         default: '3111',
       },
+      ['bind-address']: {
+        type: 'string',
+      },
+      ['allowed-host']: {
+        type: 'string',
+        multiple: true,
+      },
+      ['skip-elicitations']: {
+        type: 'string',
+      },
+      ['http-token']: {
+        type: 'string',
+      },
       ['oauth']: {
         type: 'boolean',
-        default: false,
       },
     },
   });
@@ -74,8 +90,16 @@ async function main() {
     process.exit(0);
   }
 
-  if (secretUrlTemplate !== undefined && !http) {
-    console.error('--secret-url-template requires --http.');
+  const httpOnlyFlag = Object.entries({
+    'secret-url-template': secretUrlTemplate,
+    'bind-address': bindAddress,
+    'allowed-host': allowedHosts,
+    'skip-elicitations': cliSkipElicitations,
+    'http-token': httpToken,
+    oauth,
+  }).find(([, value]) => value !== undefined)?.[0];
+  if (httpOnlyFlag && !http) {
+    console.error(`--${httpOnlyFlag} requires --http.`);
     process.exitCode = 1;
     return;
   }
@@ -85,20 +109,34 @@ async function main() {
   const contentApiUrl =
     cliContentApiUrl ?? process.env.SUPABASE_CONTENT_API_URL;
 
+  const accessToken = cliAccessToken ?? process.env.SUPABASE_ACCESS_TOKEN;
+
   if (http) {
     try {
       // The hosted MCP server's OAuth discovery points at the matching Management API.
       const mcpUrl = new URL(apiUrl ?? 'https://api.supabase.com');
       mcpUrl.host = mcpUrl.host.replace(/^api\./, 'mcp.');
-      const accessToken = oauth
-        ? await login(`${mcpUrl.origin}/mcp`)
+      // The entry checks its flags before the first call, so a bad flag fails before any sign-in.
+      let session: ReturnType<typeof login> | undefined;
+      const tokenSource = oauth
+        ? async () => (await (session ??= login(`${mcpUrl.origin}/mcp`)))()
         : undefined;
       const entry = await startLocalHttpEntry({
         port: Number(cliPort),
+        bindAddress,
+        allowedHosts,
+        features,
+        skipElicitations:
+          cliSkipElicitations === undefined
+            ? undefined
+            : parseList(cliSkipElicitations),
+        httpToken,
+        // OAuth mode ignores SUPABASE_ACCESS_TOKEN, so only the explicit flag conflicts.
+        accessToken: oauth ? cliAccessToken : accessToken,
+        tokenSource,
         apiUrl,
         contentApiUrl,
         secretUrlTemplate,
-        accessToken,
       });
       console.error(`Supabase MCP server listening on ${entry.url}`);
     } catch (error) {
@@ -107,8 +145,6 @@ async function main() {
     }
     return;
   }
-
-  const accessToken = cliAccessToken ?? process.env.SUPABASE_ACCESS_TOKEN;
 
   if (!accessToken) {
     console.error(

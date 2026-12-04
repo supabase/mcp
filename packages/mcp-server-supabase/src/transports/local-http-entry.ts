@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { isIPv6 } from 'node:net';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -20,19 +21,37 @@ import { z } from 'zod/v4';
 import { createSupabaseApiPlatform } from '../platform/api-platform.js';
 import { createSupabaseMcpServer } from '../server.js';
 import { assertValidConnectUrlTemplate } from '../tools/secret-tools.js';
-import { CURRENT_ELICITATION_TOOLS } from '../types.js';
+import { CURRENT_ELICITATION_TOOLS, featureGroupSchema } from '../types.js';
 import { dashboardUrlForApiUrl, parseFeatureGroups } from '../util.js';
 import { parseList } from './util.js';
 
 export type LocalHttpEntryOptions = {
   port: number;
+  /** Defaults to loopback. Any other address requires `httpToken`. */
+  bindAddress?: string;
+  /** Host header names accepted besides localhost. */
+  allowedHosts?: string[];
+  /** Fixes the feature groups for every request. */
+  features?: string[];
+  /** Fixes the skipped elicitations for every request. */
+  skipElicitations?: string[];
+  /**
+   * Bearer token clients must send. The API is then called with `accessToken`
+   * or the `tokenSource` value.
+   */
+  httpToken?: string;
+  accessToken?: string;
+  /** OAuth mode. Supplies the API token for every request. */
+  tokenSource?: () => Promise<string>;
   apiUrl?: string;
   contentApiUrl?: string;
   secretUrlTemplate?: string;
-  /** OAuth mode. Supplies the token for every request. */
-  accessToken?: () => Promise<string>;
   log?: (line: string) => void;
 };
+
+const LOOPBACK_ADDRESSES = ['127.0.0.1', '::1', 'localhost'];
+
+const skipElicitationsSchema = z.array(z.enum(CURRENT_ELICITATION_TOOLS));
 
 // https://supabase.com/docs/guides/ai-tools/mcp#configuration-options
 const querySchema = z.object({
@@ -48,7 +67,7 @@ const querySchema = z.object({
     .string()
     .transform((value) => parseList(value))
     .optional()
-    .pipe(z.array(z.enum(CURRENT_ELICITATION_TOOLS)).optional()),
+    .pipe(skipElicitationsSchema.optional()),
 });
 
 /** e.g. `tools/call create_branch  claude-code/2.1.260  (2026-07-28)` */
@@ -101,13 +120,44 @@ export function describeRequest(body: unknown): string {
 
 export async function startLocalHttpEntry({
   port,
+  bindAddress = '127.0.0.1',
+  allowedHosts = [],
+  features: startupFeatures,
+  skipElicitations: startupSkips,
+  httpToken,
+  accessToken: startupAccessToken,
+  tokenSource,
   apiUrl,
   contentApiUrl,
   secretUrlTemplate,
-  accessToken: tokenSource,
   log = (line) =>
     console.error(`[${new Date().toLocaleTimeString('en-GB')}] ${line}`),
 }: LocalHttpEntryOptions) {
+  if (tokenSource && startupAccessToken) {
+    throw new Error('Use --oauth or --access-token, not both.');
+  }
+  let httpTokenDigest: Buffer | undefined;
+  if (httpToken !== undefined) {
+    if (!httpToken || !(startupAccessToken || tokenSource)) {
+      throw new Error(
+        'A non-empty --http-token requires --access-token, SUPABASE_ACCESS_TOKEN or --oauth.'
+      );
+    }
+    httpTokenDigest = sha256(httpToken);
+  }
+  if (!httpTokenDigest && !LOOPBACK_ADDRESSES.includes(bindAddress)) {
+    throw new Error('A non-loopback --bind-address requires --http-token.');
+  }
+  // Without --http-token, OAuth mode asks the caller for no secret, so it
+  // only runs with the default Host names.
+  const ungatedOAuth = tokenSource !== undefined && !httpTokenDigest;
+  if (ungatedOAuth && allowedHosts.length > 0) {
+    throw new Error('--oauth with --allowed-host requires --http-token.');
+  }
+  // Sign in before accepting requests, so a failed sign-in stops the start.
+  if (tokenSource) await tokenSource();
+  if (startupFeatures) z.array(featureGroupSchema).parse(startupFeatures);
+  const fixedSkips = startupSkips && skipElicitationsSchema.parse(startupSkips);
   const dashboardUrl = dashboardUrlForApiUrl(apiUrl);
   if (secretUrlTemplate === undefined) {
     switch (new URL(apiUrl ?? 'https://api.supabase.com').origin) {
@@ -126,7 +176,7 @@ export async function startLocalHttpEntry({
   const requestStateKey = randomBytes(32);
   // OAuth tokens refresh, so the principal is a per-process value instead of a token hash.
   const processPrincipal = randomBytes(16).toString('hex');
-  const allowedHostnames = localhostAllowedHostnames();
+  const allowedHostnames = [...localhostAllowedHostnames(), ...allowedHosts];
 
   const server = createServer(
     toNodeHandler(
@@ -134,14 +184,35 @@ export async function startLocalHttpEntry({
         fetch: async (request) => {
           const rejected =
             hostHeaderValidationResponse(request, allowedHostnames) ??
-            originValidationResponse(request, []);
+            // A web page could otherwise call ungated OAuth mode with no secret.
+            (ungatedOAuth ? originValidationResponse(request, []) : undefined);
           if (rejected) return rejected;
 
+          const bearer = request.headers
+            .get('authorization')
+            ?.match(/^Bearer (.+)$/i)?.[1];
+          if (!ungatedOAuth) {
+            if (!bearer) {
+              return Response.json(
+                { error: 'missing bearer token' },
+                { status: 401 }
+              );
+            }
+            if (
+              httpTokenDigest &&
+              !timingSafeEqual(sha256(bearer), httpTokenDigest)
+            ) {
+              return Response.json(
+                { error: 'invalid bearer token' },
+                { status: 401 }
+              );
+            }
+          }
           const accessToken = tokenSource
             ? await tokenSource()
-            : request.headers
-                .get('authorization')
-                ?.match(/^Bearer (.+)$/i)?.[1];
+            : httpTokenDigest
+              ? startupAccessToken
+              : bearer;
           if (!accessToken) {
             return Response.json(
               { error: 'missing bearer token' },
@@ -150,6 +221,17 @@ export async function startLocalHttpEntry({
           }
 
           const url = new URL(request.url);
+          for (const [name, fixed] of [
+            ['features', startupFeatures],
+            ['skip_elicitations', fixedSkips],
+          ] as const) {
+            if (fixed && url.searchParams.has(name)) {
+              return Response.json(
+                { error: `${name} is fixed at startup` },
+                { status: 400 }
+              );
+            }
+          }
           // Hosted query parsing turns repeated or bracketed skips into
           // non-string values. Reject those before flattening query parameters.
           let skipCount = 0;
@@ -176,9 +258,11 @@ export async function startLocalHttpEntry({
             read_only: readOnly,
             experimental_apps: experimentalApps,
             openai_plugin_extensions: openaiPluginExtensions,
-            features,
-            skip_elicitations: skipElicitations,
+            features: queryFeatures,
+            skip_elicitations: querySkips,
           } = query.data;
+          const features = startupFeatures ?? queryFeatures;
+          const skipElicitations = fixedSkips ?? querySkips;
 
           log(
             describeRequest(
@@ -234,7 +318,7 @@ export async function startLocalHttpEntry({
     )
   );
 
-  server.listen(port, '127.0.0.1');
+  server.listen(port, bindAddress);
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') {
@@ -242,7 +326,7 @@ export async function startLocalHttpEntry({
   }
 
   return {
-    url: `http://127.0.0.1:${address.port}/mcp`,
+    url: `http://${urlHost(bindAddress)}:${address.port}/mcp`,
     close: async () => {
       server.close();
       server.closeAllConnections();
@@ -252,3 +336,13 @@ export async function startLocalHttpEntry({
 }
 
 export type LocalHttpEntry = Awaited<ReturnType<typeof startLocalHttpEntry>>;
+
+function sha256(value: string) {
+  return createHash('sha256').update(value).digest();
+}
+
+/** Wildcard binds are reachable on loopback. */
+function urlHost(bindAddress: string) {
+  if (bindAddress === '0.0.0.0' || bindAddress === '::') return '127.0.0.1';
+  return isIPv6(bindAddress) ? `[${bindAddress}]` : bindAddress;
+}

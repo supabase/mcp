@@ -46,6 +46,9 @@ vi.mock('@modelcontextprotocol/ext-apps/react', async () => {
           getHostContext: () => undefined,
           sendMessage: vi.fn().mockResolvedValue({}),
           updateModelContext: vi.fn().mockResolvedValue({}),
+          callServerTool: vi.fn().mockResolvedValue({
+            content: [{ type: 'text', text: '{"ok":true}' }],
+          }),
         } as unknown as App;
         sdk.app = created;
         sdk.apps.push(created);
@@ -282,5 +285,72 @@ describe('useMcpView', () => {
       undefined
     );
     expect(sdk.app.updateModelContext).toHaveBeenCalledWith(params);
+  });
+
+  it('updates and clears viewInstanceId across host tool results', () => {
+    const { result, rerender } = view();
+    expect(result.current.viewInstanceId).toBeUndefined();
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
+    });
+    expect(result.current.viewInstanceId).toBe('inst-123');
+
+    rerender();
+    expect(result.current.viewInstanceId).toBe('inst-123');
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 'inst-456' },
+    });
+    expect(result.current.viewInstanceId).toBe('inst-456');
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+    });
+    expect(result.current.viewInstanceId).toBeUndefined();
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 'inst-789' },
+    });
+    expect(result.current.viewInstanceId).toBe('inst-789');
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 42 },
+    });
+    expect(result.current.viewInstanceId).toBeUndefined();
+  });
+
+  it('attaches viewInstanceId to callTool request _meta when present', async () => {
+    const { result } = view({ serverTools: {} });
+
+    await result.current.callTool?.('app_paginate_issues', { type: 'all' });
+    expect(sdk.app.callServerTool).toHaveBeenLastCalledWith({
+      name: 'app_paginate_issues',
+      arguments: { type: 'all' },
+    });
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
+    });
+    await result.current.callTool?.('app_paginate_issues', { type: 'all' });
+    expect(sdk.app.callServerTool).toHaveBeenLastCalledWith({
+      name: 'app_paginate_issues',
+      arguments: { type: 'all' },
+      _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
+    });
+
+    deliver({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+    });
+    await result.current.callTool?.('app_paginate_issues', { type: 'all' });
+    expect(sdk.app.callServerTool).toHaveBeenLastCalledWith({
+      name: 'app_paginate_issues',
+      arguments: { type: 'all' },
+    });
   });
 });
