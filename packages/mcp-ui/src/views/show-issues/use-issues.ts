@@ -32,7 +32,11 @@ import {
 } from './issues-schema';
 import { type ListModel, presentList } from './list-model';
 import { reviewIssuesPrompt } from './prompts';
-import { CANNOT_RELOAD_MESSAGE, type Reload } from './refresh-tool';
+import {
+  CANNOT_RELOAD_MESSAGE,
+  noChecksRead,
+  type Reload,
+} from './refresh-tool';
 import {
   emptySelection,
   issueKey,
@@ -374,9 +378,12 @@ export function useIssues(view: McpView<unknown>): IssuesView {
     const trackRefresh = snapshotTrack();
     void firstPage.current?.then((outcome) => {
       if (!outcome) return;
+      // A page none of whose checks could be read fails the reload too.
+      const loaded =
+        outcome.type === 'pageLoaded' && !noChecksRead(outcome.page.checks);
       trackRefresh('mcp_app_view_refreshed', {
         trigger,
-        outcome: outcome.type === 'pageLoaded' ? 'success' : 'error',
+        outcome: loaded ? 'success' : 'error',
       });
     });
   };

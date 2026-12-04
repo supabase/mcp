@@ -1432,6 +1432,57 @@ describe('ShowIssues', () => {
       ]);
     });
 
+    it.each([
+      ['user', async () => click('Refresh')],
+      ['agent', async () => void (await callViewTool())],
+    ])(
+      'tracks an error for a refresh by the %s when no check could be read',
+      async (trigger, refresh) => {
+        manyIssues();
+        callTool.mockResolvedValue(
+          page({
+            rows: [],
+            total: 0,
+            checks: [
+              { type: 'security', status: 'unavailable', reason: 'Down' },
+              { type: 'performance', status: 'unsupported' },
+              { type: 'health', status: 'unavailable', reason: 'Down' },
+            ],
+          })
+        );
+        renderView();
+
+        await refresh();
+        await settle();
+
+        expect(tracked('mcp_app_view_refreshed')).toEqual([
+          { trigger, outcome: 'error' },
+        ]);
+      }
+    );
+
+    it('tracks a refresh as a success when some checks could be read', async () => {
+      manyIssues();
+      callTool.mockResolvedValue(
+        page({
+          rows: issues(1, 2),
+          total: 2,
+          checks: [
+            { type: 'security', status: 'complete' },
+            { type: 'health', status: 'unavailable', reason: 'Down' },
+          ],
+        })
+      );
+      renderView();
+
+      click('Refresh');
+      await settle();
+
+      expect(tracked('mcp_app_view_refreshed')).toEqual([
+        { trigger: 'user', outcome: 'success' },
+      ]);
+    });
+
     it('tracks a refresh under the view instance it started in', async () => {
       manyIssues();
       callTool.mockResolvedValue(

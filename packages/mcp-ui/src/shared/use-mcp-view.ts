@@ -269,7 +269,10 @@ export function useMcpView<T>(
     if (!ready || !app || !config || !instanceId) return;
     if (mountedInstance.current === instanceId) return;
     mountedInstance.current = instanceId;
-    track('mcp_app_view_mounted', { display_mode: displayMode });
+    // The host context may not be in state yet when the result comes first.
+    track('mcp_app_view_mounted', {
+      display_mode: displayMode ?? app.getHostContext()?.displayMode,
+    });
   }, [ready, app, viewInstanceId, displayMode, track]);
 
   useHostStyles(app, hostContext);

@@ -20,6 +20,8 @@ const sdk = vi.hoisted(() => ({
   /** The capabilities the view declared to the host. */
   declared: undefined as unknown,
   hostContext: undefined as unknown,
+  /** Runs right after `onAppCreated`, before the app is in state. */
+  afterCreate: undefined as ((app: App) => void) | undefined,
 }));
 
 // Creates the fake app, calls `onAppCreated`, then "connects" on the next
@@ -56,6 +58,7 @@ vi.mock('@modelcontextprotocol/ext-apps/react', async () => {
         sdk.app = created;
         sdk.apps.push(created);
         onAppCreated?.(created);
+        sdk.afterCreate?.(created);
         sdk.log.push('connected');
         setApp(created);
       }, []);
@@ -68,6 +71,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   sdk.hostContext = undefined;
+  sdk.afterCreate = undefined;
   sdk.capabilities = {};
   sdk.log = [];
   sdk.apps = [];
@@ -453,6 +457,22 @@ describe('useMcpView', () => {
         'inst-2',
       ]);
       expect(result.current.track).toBe(track);
+    });
+
+    it('tracks the display mode when the result comes before the host context', () => {
+      const fetch = stubFetch();
+      sdk.hostContext = { displayMode: 'inline' };
+      // The result is in state in the same render as the app, before the
+      // host context is.
+      sdk.afterCreate = (app) => app.ontoolresult?.(opened('inst-1'));
+      view();
+
+      expect(bodies(fetch)).toEqual([
+        expect.objectContaining({
+          event: 'mcp_app_view_mounted',
+          properties: expect.objectContaining({ display_mode: 'inline' }),
+        }),
+      ]);
     });
 
     it('sends the PostHog config from the latest result', () => {
