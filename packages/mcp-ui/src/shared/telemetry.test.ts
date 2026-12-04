@@ -36,6 +36,7 @@ describe('capture', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       keepalive: true,
+      referrerPolicy: 'no-referrer',
       body: expect.any(String),
     });
     expect(sentBody(fetch)).toStrictEqual({
@@ -102,6 +103,75 @@ describe('capture', () => {
       ].sort()
     );
     expect(JSON.stringify(body)).not.toMatch(/secret_table|abcdefghij|https:/);
+  });
+
+  it('sends a known lint name', () => {
+    const fetch = vi.fn().mockResolvedValue(new Response());
+    capture(
+      CONTEXT,
+      'mcp_app_issue_selected',
+      {
+        lint_name: 'unindexed_foreign_keys',
+        category: 'performance',
+        severity: 'warning',
+        affected_count: 1,
+        selected_count: 1,
+        selected: true,
+      },
+      { fetch, now: NOW }
+    );
+
+    expect(sentBody(fetch).properties.lint_name).toBe('unindexed_foreign_keys');
+  });
+
+  it('redacts an unknown lint name, which may name a table', () => {
+    const fetch = vi.fn().mockResolvedValue(new Response());
+    capture(
+      CONTEXT,
+      'mcp_app_issue_selected',
+      {
+        lint_name: 'custom_check_public.secret_table',
+        category: 'security',
+        severity: 'critical',
+        affected_count: 1,
+        selected_count: 1,
+        selected: true,
+      },
+      { fetch, now: NOW }
+    );
+
+    const { properties } = sentBody(fetch);
+    expect(properties.lint_name).toBe('<redacted>');
+    expect(properties.selected_count).toBe(1);
+    expect(JSON.stringify(properties)).not.toMatch(/secret_table/);
+  });
+
+  it('redacts the unknown lint names of a review, once', () => {
+    const fetch = vi.fn().mockResolvedValue(new Response());
+    capture(
+      CONTEXT,
+      'mcp_app_followup_sent',
+      {
+        action: 'review_selected',
+        outcome: 'sent',
+        selected_count: 4,
+        lint_names: [
+          'rls_disabled_in_public',
+          'custom_check_public.secret_table',
+          'pitr_not_enabled',
+          'another_custom.table',
+        ],
+      },
+      { fetch, now: NOW }
+    );
+
+    const { properties } = sentBody(fetch);
+    expect(properties.lint_names).toEqual([
+      'rls_disabled_in_public',
+      '<redacted>',
+      'pitr_not_enabled',
+    ]);
+    expect(properties.selected_count).toBe(4);
   });
 
   it('omits an unknown host name and version, as "other"', () => {

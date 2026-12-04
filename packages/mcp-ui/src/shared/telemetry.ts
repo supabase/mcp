@@ -15,7 +15,11 @@ export type TelemetryEvents = {
     action: 'review_selected';
     outcome: 'sent' | 'refused' | 'invalid';
     selected_count: number;
-    /** The advisor lint names (e.g. `rls_disabled_in_public`), de-duplicated. */
+    /**
+     * The advisor lint names (e.g. `rls_disabled_in_public`), de-duplicated.
+     * Unknown ones (not in `KNOWN_LINT_NAMES`) are sent as one
+     * `REDACTED_LINT_NAME`.
+     */
     lint_names: string[];
   };
   mcp_app_view_refreshed: {
@@ -25,6 +29,7 @@ export type TelemetryEvents = {
   /** The user asked to open a link; not confirmation that the host did. */
   mcp_app_link_requested: { destination: LinkDestination };
   mcp_app_issue_selected: {
+    /** `REDACTED_LINT_NAME` unless a known lint name (`KNOWN_LINT_NAMES`). */
     lint_name: string;
     category: string;
     severity: string;
@@ -64,6 +69,83 @@ const EVENT_PROPERTIES: {
     'selected',
   ],
 };
+
+/**
+ * The Supabase advisor lint names, the only ones events send. An issue's ID
+ * is its lint name, but a custom platform can return any string there, a
+ * table name included, so an unknown one is sent as `REDACTED_LINT_NAME`
+ * (the view still uses it). From splinter's lints (github.com/supabase/splinter, `lints/` as of
+ * cc529aa) and Supabase Studio's `lintInfoMap` (github.com/supabase/supabase,
+ * `apps/studio/components/interfaces/Linter/Linter.utils.tsx` as of
+ * df79878).
+ */
+export const KNOWN_LINT_NAMES: ReadonlySet<string> = new Set([
+  'anon_dynamic_sql_function_executable',
+  'anon_security_definer_function_executable',
+  'auth_allow_anonymous_sign_ins',
+  'auth_db_connections_absolute',
+  'auth_insufficient_mfa_options',
+  'auth_leaked_password_protection',
+  'auth_otp_long_expiry',
+  'auth_otp_short_length',
+  'auth_password_policy_missing',
+  'auth_rls_initplan',
+  'auth_users_exposed',
+  'authenticated_dynamic_sql_function_executable',
+  'authenticated_security_definer_function_executable',
+  'autovacuum_disabled',
+  'db_connection_limit_reached',
+  'db_not_reachable',
+  'duplicate_index',
+  'extension_in_public',
+  'extension_versions_outdated',
+  'fkey_to_auth_unique',
+  'foreign_table_in_api',
+  'function_search_path_mutable',
+  'insecure_queue_exposed_in_api',
+  'instance_alert_firing',
+  'instance_db_down',
+  'leaked_service_key',
+  'log_auth_error_rate_high',
+  'log_data_api_error_rate_high',
+  'log_edge_function_error_rate_high',
+  'log_storage_error_rate_high',
+  'materialized_view_in_api',
+  'multiple_permissive_policies',
+  'network_restrictions_not_set',
+  'no_backup_admin',
+  'no_primary_key',
+  'password_requirements_min_length',
+  'pg_graphql_anon_table_exposed',
+  'pg_graphql_authenticated_table_exposed',
+  'pitr_archiving_stale',
+  'pitr_not_enabled',
+  'policy_exists_rls_disabled',
+  'public_bucket_allows_listing',
+  'realtime_authorization_timeouts',
+  'realtime_concurrent_users_near_limit',
+  'realtime_postgres_changes_spike',
+  'rls_disabled_in_public',
+  'rls_enabled_no_policy',
+  'rls_policy_always_true',
+  'rls_references_user_metadata',
+  'security_definer_view',
+  'sensitive_columns_exposed',
+  'ssl_not_enforced',
+  'table_bloat',
+  'unindexed_foreign_keys',
+  'unsupported_reg_types',
+  'unused_index',
+  'vulnerable_postgres_version',
+]);
+
+/** What an event sends in place of a lint name it does not know. */
+export const REDACTED_LINT_NAME = '<redacted>';
+
+const redactLint = (name: unknown) =>
+  typeof name === 'string' && KNOWN_LINT_NAMES.has(name)
+    ? name
+    : REDACTED_LINT_NAME;
 
 export type HostKind = 'claude' | 'chatgpt' | 'other';
 
@@ -136,6 +218,11 @@ export function capture<E extends TelemetryEvent>(
     for (const key of EVENT_PROPERTIES[event]) {
       own[key as string] = properties[key];
     }
+    // Lint names are sent only when known: see `KNOWN_LINT_NAMES`.
+    if ('lint_name' in own) own.lint_name = redactLint(own.lint_name);
+    if (Array.isArray(own.lint_names)) {
+      own.lint_names = [...new Set(own.lint_names.map(redactLint))];
+    }
     const body = JSON.stringify({
       api_key: context.config.posthogKey,
       event,
@@ -156,6 +243,8 @@ export function capture<E extends TelemetryEvent>(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       keepalive: true,
+      // The view's URL must not leave the sandbox as a referrer.
+      referrerPolicy: 'no-referrer',
       body,
     }).catch(() => {});
   } catch {
