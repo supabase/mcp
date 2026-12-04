@@ -61,11 +61,6 @@
         "types": "./dist/sql-confirmation.d.cts",
         "default": "./dist/sql-confirmation.cjs"
       }
-    },
-    "./apps-telemetry": {
-      "types": "./dist/apps/telemetry.d.ts",
-      "import": "./dist/apps/telemetry.js",
-      "default": "./dist/apps/telemetry.cjs"
     }
   },
   "dependencies": {

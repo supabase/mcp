@@ -83,17 +83,24 @@ export function getMcpAppViewForUri(uri: unknown): McpAppView | undefined {
   return typeof uri === 'string' ? MCP_APP_VIEW_BY_URI[uri] : undefined;
 }
 
+/** A PostHog project key: the `phc_` prefix and at least one more character. */
+const POSTHOG_PROJECT_KEY = /^phc_./;
+
 /**
- * The embedder's telemetry config if it is usable, else `undefined`: the key
- * must be non-empty and the host an `https:` URL, kept as its origin. Bad
- * config turns telemetry off rather than failing the server.
+ * The embedder's telemetry config if it is usable, else `undefined`. The key,
+ * trimmed, must be a PostHog project key: `phc_` followed by at least one
+ * character. Anything else (a personal API key, `phx_`, included) is rejected,
+ * so a secret never reaches the views. The host must be a bare `https:`
+ * origin: no credentials, and no path (but `/`), query or fragment. Bad config
+ * turns telemetry off rather than failing the server.
  */
 export function normalizeAppsTelemetry(
   config: Partial<McpAppsTelemetry.Config> | undefined
 ): McpAppsTelemetry.Config | undefined {
-  const posthogKey = config?.posthogKey;
+  const posthogKey =
+    typeof config?.posthogKey === 'string' ? config.posthogKey.trim() : '';
   const posthogHost = config?.posthogHost;
-  if (typeof posthogKey !== 'string' || posthogKey.length === 0) return;
+  if (!POSTHOG_PROJECT_KEY.test(posthogKey)) return;
   if (typeof posthogHost !== 'string') return;
   let url: URL;
   try {
@@ -102,5 +109,7 @@ export function normalizeAppsTelemetry(
     return;
   }
   if (url.protocol !== 'https:') return;
+  if (url.username || url.password) return;
+  if (url.pathname !== '/' || url.search || url.hash) return;
   return { posthogHost: url.origin, posthogKey };
 }

@@ -513,8 +513,8 @@ describe('MCP Apps', () => {
 
 describe('MCP Apps telemetry config', () => {
   const TELEMETRY = {
-    posthogHost: 'https://eu.i.posthog.com/ingest/',
-    posthogKey: 'phc_public_key',
+    posthogHost: 'https://eu.i.posthog.com/',
+    posthogKey: ' phc_public_key\n',
   };
   const NORMALISED = {
     posthogHost: 'https://eu.i.posthog.com',
@@ -594,6 +594,17 @@ describe('MCP Apps telemetry config', () => {
     ['an http host', { ...TELEMETRY, posthogHost: 'http://eu.i.posthog.com' }],
     ['a garbage host', { ...TELEMETRY, posthogHost: 'not a url' }],
     ['an empty key', { ...TELEMETRY, posthogKey: '' }],
+    ['a personal API key', { ...TELEMETRY, posthogKey: 'phx_personal' }],
+    ['a key with no known prefix', { ...TELEMETRY, posthogKey: 'k' }],
+    ['a bare project key prefix', { ...TELEMETRY, posthogKey: 'phc_' }],
+    [
+      'a host with a path',
+      { ...TELEMETRY, posthogHost: 'https://eu.i.posthog.com/ingest/' },
+    ],
+    [
+      'a host with credentials',
+      { ...TELEMETRY, posthogHost: 'https://user:pass@eu.i.posthog.com' },
+    ],
   ])('with %s: behaves as disabled', async (_, appsTelemetry) => {
     const { client } = await harness.setupModern({
       experimentalApps: true,

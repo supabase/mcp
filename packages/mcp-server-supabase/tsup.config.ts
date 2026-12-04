@@ -8,7 +8,6 @@ export default defineConfig([
       'src/platform/index.ts',
       'src/platform/api-platform.ts',
       'src/sql-confirmation.ts',
-      'src/apps/telemetry.ts',
     ],
     format: ['cjs', 'esm'],
     outDir: 'dist',

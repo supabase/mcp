@@ -6,7 +6,6 @@ import {
   type SupabaseMcpServerOptions,
 } from '@supabase/mcp-server-supabase';
 import type * as Supabase from '@supabase/mcp-server-supabase';
-import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import {
   regexClassifier,
   SqlClassifierCallError,
@@ -263,18 +262,12 @@ const observedSupabaseOptions: SupabaseMcpServerOptions = {
 void createSupabaseMcpServer(observedSupabaseOptions);
 void createSupabaseMcpHandler(observedSupabaseOptions);
 
-// The views' telemetry types, from their own subpath, and the option and
-// `_meta` key that carry the config to them.
-const telemetryConfig: McpAppsTelemetry.Config = {
-  posthogHost: 'https://us.i.posthog.com',
-  posthogKey: 'phc_public',
-};
-const telemetryMetaKey: McpAppsTelemetry.MetaKey =
-  'supabase.com/telemetry' satisfies typeof Supabase.TELEMETRY_META_KEY;
-const telemetryView: McpAppsTelemetry.View =
-  'issues' satisfies Supabase.McpAppView;
-const refreshTrigger: McpAppsTelemetry.RefreshTrigger = 'user';
-void telemetryMetaKey;
-void telemetryView;
-void refreshTrigger;
-void createSupabaseMcpServer({ ...options, appsTelemetry: telemetryConfig });
+// The option that carries the views' telemetry config. The wire types the
+// views read it with are internal.
+void createSupabaseMcpServer({
+  ...options,
+  appsTelemetry: {
+    posthogHost: 'https://us.i.posthog.com',
+    posthogKey: 'phc_public',
+  },
+});

@@ -1,5 +1,6 @@
 /**
- * MCP Apps telemetry types, for the views and other consumers. Type-only:
- * the `mcp-ui` package imports these from source.
+ * MCP Apps telemetry types, shared with the views. Internal and type-only:
+ * the `mcp-ui` package imports these from source (see its `tsconfig.json`
+ * `paths`); the package does not export them.
  */
 export type * as McpAppsTelemetry from './telemetry-types.js';

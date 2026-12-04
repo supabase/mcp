@@ -15,7 +15,6 @@ export type {
 export {
   type McpAppTrigger,
   type McpAppView,
-  TELEMETRY_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
 } from './apps/index.js';
 export {
