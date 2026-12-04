@@ -1,0 +1,34 @@
+name: Label Team PRs for AI Review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  label:
+    name: Add ai-review label
+    runs-on: ubuntu-latest
+    if: >-
+      github.repository == 'supabase/mcp' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.type == 'User'
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Apply ai-review label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          if ! gh api --silent "repos/$GITHUB_REPOSITORY/labels/ai-review" 2>/dev/null; then
+            echo "::notice::Label 'ai-review' does not exist on $GITHUB_REPOSITORY yet; skipping."
+            exit 0
+          fi
+
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" \
+            -f 'labels[]=ai-review'
