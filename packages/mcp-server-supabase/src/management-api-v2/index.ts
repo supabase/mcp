@@ -10,6 +10,7 @@ import type {
 } from 'openapi-typescript-helpers';
 import { z } from 'zod/v4';
 import { ToolCallerError } from '@supabase/mcp-utils';
+import { getRetryLaterError } from '../management-api/index.js';
 import type { paths } from './types.js';
 
 export function createManagementApiV2Client(
@@ -71,6 +72,14 @@ export function assertSuccessV2<
     }
 
     const { data: errorContent } = errorSchema.safeParse(response.error);
+
+    const retryLaterError = getRetryLaterError(
+      response.response,
+      errorContent?.error.message
+    );
+    if (retryLaterError) {
+      throw retryLaterError;
+    }
 
     if (errorContent) {
       const { message } = errorContent.error;
