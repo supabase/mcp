@@ -126,4 +126,27 @@ describe('tools', () => {
       'Cannot update storage config in read-only mode.'
     );
   });
+
+  test('audit storage buckets returns summary and bucket details', async () => {
+    const { callTool } = await setup({ features: ['storage'] });
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    project.createStorageBucket('avatars', true);
+    project.createStorageBucket('uploads', true);
+
+    const result = await callTool({
+      name: 'audit_storage_buckets',
+      arguments: {
+        project_id: project.id,
+      },
+    });
+
+    expect(result.summary.total_buckets).toBe(2);
+    expect(result.buckets.length).toBe(2);
+    expect(result.summary.recommended_limits_applied).toBe(false);
+  });
 });

@@ -468,6 +468,7 @@ describe('feature groups', () => {
       'list_storage_buckets',
       'get_storage_config',
       'update_storage_config',
+      'audit_storage_buckets',
     ]);
   });
 
