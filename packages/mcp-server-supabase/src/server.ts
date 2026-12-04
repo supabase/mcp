@@ -383,6 +383,10 @@ function buildSupabaseMcpServer(
               enabledConfirmationTools.includes('create_project')
                 ? { codec: confirmationCodec }
                 : undefined,
+            availableFeatures: {
+              development: !!development && enabledFeatures.has('development'),
+              functions: !!functions && enabledFeatures.has('functions'),
+            },
           })
         );
       }
