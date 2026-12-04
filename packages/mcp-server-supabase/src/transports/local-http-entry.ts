@@ -211,7 +211,10 @@ export async function startLocalHttpEntry({
           }
           let accessToken = httpTokenDigest ? startupAccessToken : bearer;
           if (tokenSource) {
-            accessToken = await tokenSource().catch(() => undefined);
+            accessToken = await tokenSource().catch((error) => {
+              console.error(error instanceof Error ? error.message : error);
+              return undefined;
+            });
             if (!accessToken) {
               return Response.json(
                 {

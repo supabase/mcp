@@ -7,10 +7,12 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { connect, createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { IssuerMismatchError } from '@modelcontextprotocol/client';
 import { http, HttpResponse, passthrough } from 'msw';
 import { setupServer } from 'msw/node';
 import {
@@ -93,6 +95,8 @@ const CALLBACK_PORT = 3112;
 const AUTH_CODE = 'auth-code-1';
 /** Long enough for a loopback round trip, short enough to free the port after a failed test. */
 const TEST_SIGN_IN_TIMEOUT_MS = 2000;
+/** 2100-01-01T00:00:00Z in epoch milliseconds, the unit of the store's `expiresAt`. */
+const FAR_FUTURE_EXPIRES_AT = 4102444800000;
 
 const resourceMetadata = {
   resource: SERVER_URL,
@@ -114,6 +118,7 @@ function issue(n: number, expiresIn: number): TokenReply {
 
 let tokenReply: TokenReply;
 let tokenRequests: URLSearchParams[];
+let registrationRequests: number;
 
 function grantTypes(from = 0) {
   return tokenRequests.slice(from).map((params) => params.get('grant_type'));
@@ -141,15 +146,16 @@ const authorizationServer = setupServer(
       authorization_response_iss_parameter_supported: true,
     })
   ),
-  http.post(`${ISSUER}/register`, async ({ request }) =>
-    HttpResponse.json(
+  http.post(`${ISSUER}/register`, async ({ request }) => {
+    registrationRequests++;
+    return HttpResponse.json(
       {
         ...((await request.json()) as Record<string, unknown>),
         client_id: 'test-client-id',
       },
       { status: 201 }
-    )
-  ),
+    );
+  }),
   http.post(`${ISSUER}/token`, async ({ request }) => {
     tokenRequests.push(new URLSearchParams(await request.text()));
     // Keeps concurrent getter calls overlapping while a refresh is in flight.
@@ -190,6 +196,45 @@ async function playCallback(params: Record<string, string>) {
   );
   await response.arrayBuffer();
   return response;
+}
+
+/**
+ * Sends one request with a raw request target over a plain socket, so no
+ * client-side URL parser sees the target. Returns the status and the header
+ * block, or no status when the listener sends nothing back.
+ */
+async function rawCallbackRequest(target: string) {
+  const socket = connect({ host: '127.0.0.1', port: CALLBACK_PORT });
+  try {
+    const text = await new Promise<string>((resolve) => {
+      let received = '';
+      const done = () => resolve(received);
+      // Guard for a listener that never answers. A working one answers at once.
+      const guard = setTimeout(done, 500);
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk: string) => {
+        received += chunk;
+        if (received.includes('\r\n\r\n')) {
+          clearTimeout(guard);
+          done();
+        }
+      });
+      socket.once('error', done);
+      socket.once('close', done);
+      socket.once('connect', () =>
+        socket.write(
+          `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${CALLBACK_PORT}\r\nConnection: close\r\n\r\n`
+        )
+      );
+    });
+    const status = text.match(/^HTTP\/1\.[01] (\d{3})/)?.[1];
+    return {
+      status: status === undefined ? undefined : Number(status),
+      head: text.split('\r\n\r\n')[0] ?? '',
+    };
+  } finally {
+    socket.destroy();
+  }
 }
 
 type LoginOptions = NonNullable<Parameters<typeof login>[1]>;
@@ -259,6 +304,10 @@ async function signIn() {
   return { ...attempt, getToken };
 }
 
+function readSessionFile(): Record<string, unknown> {
+  return JSON.parse(readFileSync(sessionFile, 'utf8'));
+}
+
 function sessionFileMode() {
   return statSync(sessionFile).mode & 0o777;
 }
@@ -296,6 +345,7 @@ beforeEach(() => {
 
   tokenReply = issue(1, 3600);
   tokenRequests = [];
+  registrationRequests = 0;
   startedLogins = [];
   blocker = undefined;
 });
@@ -357,7 +407,15 @@ describe('login', () => {
       state: url.searchParams.get('state') ?? '',
     });
 
-    await expect(attempt.result).rejects.toBeInstanceOf(Error);
+    const error = await attempt.result.then(
+      () => undefined,
+      (caught: unknown) => caught
+    );
+    expect(error).toBeInstanceOf(IssuerMismatchError);
+    expect(error).toMatchObject({
+      kind: 'authorization_response',
+      expected: 'https://auth.example.test',
+    });
     // The code is never redeemed when the issuer check fails.
     expect(tokenRequests).toEqual([]);
     await expectCallbackPortClosed();
@@ -416,7 +474,7 @@ describe('login', () => {
     // The browser opened, so only the missing callback can end the sign-in.
     await attempt.authorizationUrl();
 
-    await expect(attempt.result).rejects.toBeInstanceOf(Error);
+    await expect(attempt.result).rejects.toThrow(/Timed out/);
     expect(tokenRequests).toEqual([]);
     await expectCallbackPortClosed();
   });
@@ -428,7 +486,7 @@ describe('login', () => {
 
     const attempt = startLogin();
 
-    await expect(attempt.result).rejects.toBeInstanceOf(Error);
+    await expect(attempt.result).rejects.toMatchObject({ code: 'EADDRINUSE' });
     expect(attempt.opened).toEqual([]);
   });
 
@@ -545,23 +603,196 @@ describe('login', () => {
     expect(opened).toHaveLength(1);
   });
 
-  test('O12: a 5xx refresh rejects, opens no browser and keeps the stored refresh token', async () => {
+  test.each<{ label: string; failure: TokenReply }>([
+    {
+      label: 'a 5xx answer',
+      failure: () =>
+        HttpResponse.json({ error: 'server_error' }, { status: 500 }),
+    },
+    { label: 'a network error', failure: () => HttpResponse.error() },
+  ])(
+    'O12: a refresh that fails with $label rejects with "Could not refresh", opens no browser and keeps the stored tokens',
+    async ({ failure }) => {
+      tokenReply = issue(1, 1);
+      const { getToken, opened } = await signIn();
+      const requestsAfterSignIn = tokenRequests.length;
+      tokenReply = failure;
+
+      const error = await getToken().then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toContain('Could not refresh');
+      expect((error as Error).message).not.toMatch(/no longer valid/i);
+      expect(grantTypes(requestsAfterSignIn)).toContain('refresh_token');
+      expect(opened).toHaveLength(1);
+      expect(readFileSync(sessionFile, 'utf8')).toContain('refresh-token-1');
+
+      tokenReply = issue(2, 3600);
+      expect(await getToken()).toBe('access-token-2');
+      expect(tokenRequests.at(-1)?.get('grant_type')).toBe('refresh_token');
+      expect(tokenRequests.at(-1)?.get('refresh_token')).toBe(
+        'refresh-token-1'
+      );
+      expect(opened).toHaveLength(1);
+    }
+  );
+
+  test('O15: a refused refresh resolves with the stored access token when another process stored fresh tokens first', async () => {
     tokenReply = issue(1, 1);
     const { getToken, opened } = await signIn();
     const requestsAfterSignIn = tokenRequests.length;
-    tokenReply = () =>
-      HttpResponse.json({ error: 'server_error' }, { status: 500 });
+    const otherProcessTokens = {
+      access_token: 'access-token-other-process',
+      token_type: 'Bearer',
+      expires_in: 3600,
+      refresh_token: 'refresh-token-other-process',
+      // The SDK stamps stored tokens with the issuer that granted them.
+      issuer: 'https://auth.example.test',
+    };
+    tokenReply = () => {
+      // Another server process refreshed first: it used up the refresh token
+      // and stored its own tokens for the same server.
+      writeFileSync(
+        sessionFile,
+        JSON.stringify({
+          ...readSessionFile(),
+          serverUrl: 'https://mcp.example.test/mcp',
+          tokens: otherProcessTokens,
+          expiresAt: FAR_FUTURE_EXPIRES_AT,
+        })
+      );
+      return HttpResponse.json({ error: 'invalid_grant' }, { status: 400 });
+    };
 
-    await expect(getToken()).rejects.toBeInstanceOf(Error);
-    expect(grantTypes(requestsAfterSignIn)).toContain('refresh_token');
-    expect(opened).toHaveLength(1);
+    expect(await getToken()).toBe('access-token-other-process');
 
-    tokenReply = issue(2, 3600);
-    expect(await getToken()).toBe('access-token-2');
-    expect(tokenRequests.at(-1)?.get('grant_type')).toBe('refresh_token');
+    expect(grantTypes(requestsAfterSignIn)).toEqual(['refresh_token']);
     expect(tokenRequests.at(-1)?.get('refresh_token')).toBe('refresh-token-1');
+    expect(readSessionFile()).toMatchObject({
+      serverUrl: 'https://mcp.example.test/mcp',
+      tokens: otherProcessTokens,
+    });
     expect(opened).toHaveLength(1);
   });
+
+  test('O16: answers a request target the URL parser rejects with 400 and keeps waiting', async () => {
+    const attempt = startLogin();
+    const url = await attempt.authorizationUrl();
+
+    const reply = await rawCallbackRequest('//');
+    expect(reply.status).toBe(400);
+
+    await playCallback({
+      code: AUTH_CODE,
+      state: url.searchParams.get('state') ?? '',
+      iss: ISSUER,
+    });
+    const getToken = await attempt.result;
+    expect(await getToken()).toBe('access-token-1');
+  });
+
+  test('O17: a 400 callback response is text/plain', async () => {
+    const attempt = startLogin();
+    const url = await attempt.authorizationUrl();
+    const state = url.searchParams.get('state') ?? '';
+
+    const refused = await playCallback({
+      code: AUTH_CODE,
+      state: `${state}-wrong`,
+      iss: ISSUER,
+    });
+    // Ends the sign-in so the callback port is free for the next test.
+    await playCallback({ code: AUTH_CODE, state, iss: ISSUER });
+    await attempt.result;
+
+    expect(refused.status).toBe(400);
+    expect(refused.headers.get('content-type') ?? '').toMatch(/^text\/plain/);
+  });
+
+  test('O17: the success callback response is text/plain', async () => {
+    const attempt = startLogin();
+    const url = await attempt.authorizationUrl();
+
+    const done = await playCallback({
+      code: AUTH_CODE,
+      state: url.searchParams.get('state') ?? '',
+      iss: ISSUER,
+    });
+    await attempt.result;
+
+    expect(done.headers.get('content-type') ?? '').toMatch(/^text\/plain/);
+  });
+
+  test('O17: the error callback response is text/plain', async () => {
+    const attempt = startLogin();
+    const url = await attempt.authorizationUrl();
+
+    const failed = await playCallback({
+      error: 'access_denied',
+      state: url.searchParams.get('state') ?? '',
+      iss: ISSUER,
+    });
+    await expect(attempt.result).rejects.toThrow(/access_denied/);
+
+    expect(failed.headers.get('content-type') ?? '').toMatch(/^text\/plain/);
+  });
+
+  test('O14: a completed sign-in records the serverUrl in the session file', async () => {
+    await signIn();
+
+    expect(readSessionFile().serverUrl).toBe('https://mcp.example.test/mcp');
+  });
+
+  test.each<{
+    label: string;
+    rewrite: (stored: Record<string, unknown>) => Record<string, unknown>;
+  }>([
+    {
+      label: 'another serverUrl',
+      rewrite: (stored) => ({
+        ...stored,
+        serverUrl: 'https://other.example.test/mcp',
+      }),
+    },
+    {
+      label: 'no serverUrl',
+      rewrite: ({ serverUrl: _dropped, ...rest }) => rest,
+    },
+  ])(
+    'O14: a session file with fresh tokens for $label leads to a full sign-in',
+    async ({ rewrite }) => {
+      await signIn();
+      expect(registrationRequests).toBe(1);
+      const stored = rewrite(readSessionFile());
+      // The stored tokens are fresh, so only the serverUrl can force a sign-in.
+      expect(JSON.stringify(stored)).toContain('access-token-1');
+      writeFileSync(sessionFile, JSON.stringify(stored));
+      tokenReply = issue(2, 3600);
+
+      const second = startLogin();
+      const url = await second.authorizationUrl();
+      await playCallback({
+        code: AUTH_CODE,
+        state: url.searchParams.get('state') ?? '',
+        iss: ISSUER,
+      });
+      const getToken = await second.result;
+
+      expect(second.opened).toHaveLength(1);
+      expect(await getToken()).toBe('access-token-2');
+      expect(grantTypes()).toEqual([
+        'authorization_code',
+        'authorization_code',
+      ]);
+      // The stored client belonged to the other server, so a new one is registered.
+      expect(registrationRequests).toBe(2);
+      const after = readSessionFile();
+      expect(after.serverUrl).toBe('https://mcp.example.test/mcp');
+      expect(JSON.stringify(after)).not.toContain('access-token-1');
+    }
+  );
 
   test('O13: the default opener prints the sign-in URL and survives a missing opener program', async (context) => {
     // Prove a bare command cannot be found before the real opener may run.

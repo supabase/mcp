@@ -13,13 +13,16 @@ import {
   type StoredOAuthTokens,
 } from '@modelcontextprotocol/client';
 
-// The registered redirect URI, so the port is fixed.
+// The client registers this redirect URI once and keeps it, so the port is fixed.
 const REDIRECT_URL = 'http://127.0.0.1:3112/callback';
 const REFRESH_WINDOW_MS = 60_000;
 const SIGN_IN_AGAIN =
   'The Supabase sign-in is no longer valid. Restart the server with --oauth to sign in again.';
+const REFRESH_FAILED =
+  'Could not refresh the Supabase sign-in. Try again in a moment.';
 
 type Stored = {
+  serverUrl?: string;
   client?: StoredOAuthClientInformation;
   tokens?: StoredOAuthTokens;
   codeVerifier?: string;
@@ -34,7 +37,7 @@ export type LoginOptions = {
   signInTimeoutMs?: number;
 };
 
-function openStore() {
+function openStore(serverUrl: string) {
   // Same directory the Supabase CLI keeps its login in.
   const path = join(
     process.env.SUPABASE_HOME ?? join(homedir(), '.supabase'),
@@ -42,7 +45,9 @@ function openStore() {
   );
   const read = async (): Promise<Stored> => {
     try {
-      return JSON.parse(await readFile(path, 'utf8'));
+      const stored: Stored = JSON.parse(await readFile(path, 'utf8'));
+      // A session for another server must never be sent to this one.
+      return stored.serverUrl === serverUrl ? stored : {};
     } catch {
       return {};
     }
@@ -54,9 +59,11 @@ function openStore() {
       await mkdir(dirname(path), { recursive: true });
       // A new file each time, so the mode holds and a reader never sees half a write.
       const temp = `${path}.${process.pid}.tmp`;
-      await writeFile(temp, JSON.stringify({ ...(await read()), ...patch }), {
-        mode: 0o600,
-      });
+      await writeFile(
+        temp,
+        JSON.stringify({ ...(await read()), ...patch, serverUrl }),
+        { mode: 0o600 }
+      );
       await rename(temp, path);
     });
     last = next.catch(() => {});
@@ -94,10 +101,12 @@ async function listenForCallback(expectedState: string, timeoutMs: number) {
   result.catch(() => {});
 
   const server = createServer((req, res) => {
-    const { pathname, searchParams } = new URL(req.url ?? '/', REDIRECT_URL);
+    res.setHeader('Content-Type', 'text/plain');
+    const target = URL.parse(req.url ?? '/', REDIRECT_URL);
+    const searchParams = target?.searchParams ?? new URLSearchParams();
     // Only the redirect that carries our state belongs to this sign-in.
     if (
-      pathname !== '/callback' ||
+      target?.pathname !== '/callback' ||
       searchParams.get('state') !== expectedState
     ) {
       res.writeHead(400).end('Unexpected sign-in response.');
@@ -146,12 +155,14 @@ export async function login(
     signInTimeoutMs = 5 * 60_000,
   }: LoginOptions = {}
 ) {
-  const store = openStore();
+  const store = openStore(serverUrl);
   // Only the sign-in at startup may open a browser. A refresh that fails later
   // must not, because nothing would be listening for the redirect.
   let interactive = true;
   let state: string | undefined;
   let callback: Awaited<ReturnType<typeof listenForCallback>> | undefined;
+  // The refresh token the SDK last read, so a refusal clears only that one.
+  let refreshTokenInUse: string | undefined;
 
   const provider: OAuthClientProvider = {
     redirectUrl: REDIRECT_URL,
@@ -168,7 +179,11 @@ export async function login(
     },
     clientInformation: async () => (await store.read()).client,
     saveClientInformation: (client) => store.write({ client }),
-    tokens: async () => (await store.read()).tokens,
+    tokens: async () => {
+      const { tokens } = await store.read();
+      refreshTokenInUse = tokens?.refresh_token;
+      return tokens;
+    },
     saveTokens: (tokens) =>
       store.write({
         tokens,
@@ -184,8 +199,15 @@ export async function login(
     },
     discoveryState: async () => (await store.read()).discovery,
     saveDiscoveryState: (discovery) => store.write({ discovery }),
-    invalidateCredentials: (scope) =>
-      store.write({
+    invalidateCredentials: async (scope) => {
+      // Another server process may have refreshed first. Its tokens are good,
+      // so keep them and stop the SDK from spending its refresh token too.
+      if (
+        scope === 'tokens' &&
+        (await store.read()).tokens?.refresh_token !== refreshTokenInUse
+      )
+        throw new Error('The stored tokens changed during the refresh');
+      await store.write({
         ...(scope === 'all' || scope === 'client' ? { client: undefined } : {}),
         ...(scope === 'all' || scope === 'tokens' ? { tokens: undefined } : {}),
         ...(scope === 'all' || scope === 'verifier'
@@ -194,7 +216,8 @@ export async function login(
         ...(scope === 'all' || scope === 'discovery'
           ? { discovery: undefined }
           : {}),
-      }),
+      });
+    },
     redirectToAuthorization: async (url) => {
       if (!interactive || !state) throw new Error(SIGN_IN_AGAIN);
       // Listen first, so a busy port fails before the browser opens.
@@ -226,8 +249,16 @@ export async function login(
     let stored = await store.read();
     if (!isFresh(stored)) {
       refreshing ??= auth(provider, { serverUrl })
-        .then((result) => {
-          if (result !== 'AUTHORIZED') throw new Error(SIGN_IN_AGAIN);
+        .then(
+          (result) => result === 'AUTHORIZED',
+          // The SDK asks for a new sign-in after any failed refresh.
+          () => false
+        )
+        .then(async (refreshed) => {
+          const current = await store.read();
+          // Tokens that are still stored were not refused, so the failure can pass.
+          if (!refreshed && !isFresh(current))
+            throw new Error(current.tokens ? REFRESH_FAILED : SIGN_IN_AGAIN);
         })
         .finally(() => {
           refreshing = undefined;

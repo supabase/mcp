@@ -1717,5 +1717,38 @@ describe('startLocalHttpEntry', () => {
         expect((await response.json()).error).toMatch(/--oauth/);
       }
     );
+
+    test('E6: writes the error to stderr when the token source rejects during a request and still answers 401', async () => {
+      let calls = 0;
+      await entry.close();
+      entry = await startEntry({
+        // The first call is the startup sign-in.
+        tokenSource: () =>
+          calls++ === 0
+            ? Promise.resolve('oauth-token')
+            : Promise.reject(new Error('refresh exploded')),
+      });
+      const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const response = await fetch(entry.url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        });
+
+        expect(response.status).toBe(401);
+        expect((await response.json()).error).toContain('--oauth');
+        const written = stderr.mock.calls
+          .map((args) =>
+            args
+              .map((arg) => (arg instanceof Error ? arg.message : String(arg)))
+              .join(' ')
+          )
+          .join('\n');
+        expect(written).toContain('refresh exploded');
+      } finally {
+        stderr.mockRestore();
+      }
+    });
   });
 });
