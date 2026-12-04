@@ -746,9 +746,8 @@ describe('login', () => {
     const url = await attempt.authorizationUrl();
 
     // The browser is open and no callback has arrived: the sign-in is pending.
-    const pendingText = existsSync(sessionFile)
-      ? readFileSync(sessionFile, 'utf8')
-      : undefined;
+    // The client registration is stored by now, so the file exists.
+    const pendingText = readFileSync(sessionFile, 'utf8');
 
     // Ends the sign-in so the callback port is free for the next test.
     await playCallback({
@@ -759,12 +758,10 @@ describe('login', () => {
     await attempt.result;
 
     const verifierKeys: string[] = [];
-    if (pendingText !== undefined) {
-      JSON.parse(pendingText, (key, value) => {
-        if (key === 'codeVerifier') verifierKeys.push(key);
-        return value;
-      });
-    }
+    JSON.parse(pendingText, (key, value) => {
+      if (key === 'codeVerifier') verifierKeys.push(key);
+      return value;
+    });
     expect(verifierKeys).toEqual([]);
   });
 

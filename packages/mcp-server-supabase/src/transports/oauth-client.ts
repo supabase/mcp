@@ -208,23 +208,20 @@ export async function login(
     invalidateCredentials: async (scope) => {
       if (scope === 'all' || scope === 'verifier') codeVerifier = undefined;
       const all = scope === 'all';
-      let replaced = false;
       await store.write((current) => {
-        // Another server process may have refreshed first. Its tokens are good.
-        replaced =
+        // Another server process may have refreshed first. Its tokens are good,
+        // so write nothing and stop the SDK from spending its refresh token too.
+        if (
           scope === 'tokens' &&
-          current.tokens?.refresh_token !== refreshTokenInUse;
+          current.tokens?.refresh_token !== refreshTokenInUse
+        )
+          throw new Error('The stored tokens changed during the refresh');
         return {
           ...(all || scope === 'client' ? { client: undefined } : {}),
-          ...(all || (scope === 'tokens' && !replaced)
-            ? { tokens: undefined }
-            : {}),
+          ...(all || scope === 'tokens' ? { tokens: undefined } : {}),
           ...(all || scope === 'discovery' ? { discovery: undefined } : {}),
         };
       });
-      // Stop the SDK from spending the other process's refresh token too.
-      if (replaced)
-        throw new Error('The stored tokens changed during the refresh');
     },
     redirectToAuthorization: async (url) => {
       if (!interactive || !state) throw new Error(SIGN_IN_AGAIN);
