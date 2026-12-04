@@ -684,9 +684,11 @@ export function getDatabaseTools({
           })
         );
 
+        const wrapped = wrapWithUntrustedDataBoundary(result);
         return {
-          result: wrapWithUntrustedDataBoundary(result),
-        };
+          content: [{ type: 'text', text: wrapped }],
+          structuredContent: { result: wrapped },
+        } satisfies CallToolResult;
       },
     }),
   };
