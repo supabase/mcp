@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.22.0](https://github.com/supabase/mcp/compare/mcp-server-supabase-v0.21.0...mcp-server-supabase-v0.22.0) (2026-12-04)
+
+
+### Features
+
+* **apps:** keep MCP Apps views drain-safe during rollback ([#653](https://github.com/supabase/mcp/issues/653)) ([76ff610](https://github.com/supabase/mcp/commit/76ff6107fbc9369783001ef78568746069ddefff))
+* **http:** add bind address, allowed hosts, HTTP token and startup features to --http ([#680](https://github.com/supabase/mcp/issues/680)) ([6a35d3f](https://github.com/supabase/mcp/commit/6a35d3fb8f52df30c4a8b0eb7d254324dbd89485))
+* **mcp-apps:** add backend telemetry contract and view_instance_id ([#654](https://github.com/supabase/mcp/issues/654)) ([40870e8](https://github.com/supabase/mcp/commit/40870e8201ebfe6925559b1ded224e82f101f0b9))
+* **mcp-apps:** add the show-issues view ([#636](https://github.com/supabase/mcp/issues/636)) ([a603b3a](https://github.com/supabase/mcp/commit/a603b3a867fe7ef8ab5428b296110ca1d011912b))
+* **mcp-apps:** emit MCP Apps telemetry events from the views ([#662](https://github.com/supabase/mcp/issues/662)) ([627ee49](https://github.com/supabase/mcp/commit/627ee4968208b9ee8c4f3b23292b09e2c463d036))
+* **mcp-server-supabase:** add the SQL confirmation classifier interface ([#582](https://github.com/supabase/mcp/issues/582)) ([483ddff](https://github.com/supabase/mcp/commit/483ddff4f0f5c147327f8d3092126db761c73ef6))
+* return next steps from create_project ([#649](https://github.com/supabase/mcp/issues/649)) ([d50069c](https://github.com/supabase/mcp/commit/d50069c0f7d64ec76ef0cbd0f398d23328596391))
+
+
+### Bug Fixes
+
+* **mcp-server-supabase:** accept us-west-2 in create_project region ([#639](https://github.com/supabase/mcp/issues/639)) ([86bba25](https://github.com/supabase/mcp/commit/86bba25869260d7139027e26ba60834f823ef852))
+
 ## [0.21.0](https://github.com/supabase/mcp/compare/mcp-server-supabase-v0.20.0...mcp-server-supabase-v0.21.0) (2026-11-26)
 
 
