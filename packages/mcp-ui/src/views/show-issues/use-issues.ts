@@ -160,6 +160,7 @@ export function useIssues(view: McpView<unknown>): IssuesView {
     sendMessage,
     updateModelContext,
     track,
+    snapshotTrack,
   } = view;
 
   // Keyed on the data, not `toolCall`, which can be a new object each render.
@@ -240,8 +241,10 @@ export function useIssues(view: McpView<unknown>): IssuesView {
       send({ type: 'sendFailed', message: SEND_FAILED_MESSAGE });
       return;
     }
+    // The view instance as of the review, not a newer one by the time it settles.
+    const trackReview = snapshotTrack();
     const followup = (outcome: 'sent' | 'refused' | 'invalid') =>
-      track('mcp_app_followup_sent', {
+      trackReview('mcp_app_followup_sent', {
         action: 'review_selected',
         outcome,
         selected_count: issues.length,
@@ -367,9 +370,11 @@ export function useIssues(view: McpView<unknown>): IssuesView {
   const startOver = (trigger: McpAppsTelemetry.RefreshTrigger) => {
     setPage(0);
     if (!send({ type: 'list', event: { type: 'refresh' } })) return;
+    // The view instance as of the refresh, not a newer one by the time it settles.
+    const trackRefresh = snapshotTrack();
     void firstPage.current?.then((outcome) => {
       if (!outcome) return;
-      track('mcp_app_view_refreshed', {
+      trackRefresh('mcp_app_view_refreshed', {
         trigger,
         outcome: outcome.type === 'pageLoaded' ? 'success' : 'error',
       });

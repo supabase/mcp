@@ -89,6 +89,12 @@ export type McpView<T> = {
    */
   track: Track;
   /**
+   * Returns a `track` fixed to the current view instance, for an event sent
+   * after an await: a newer tool result while it waits doesn't take the event
+   * over. Stable.
+   */
+  snapshotTrack: () => Track;
+  /**
    * Calls a tool on the originating server; undefined until the app is
    * connected, and when the host can't proxy tool calls.
    */
@@ -112,6 +118,13 @@ export type McpView<T> = {
    * the host doesn't accept context updates.
    */
   updateModelContext: UpdateModelContext | undefined;
+};
+
+/** What `track` sends with: the telemetry config, view instance and app. */
+type TelemetryState = {
+  config?: McpAppsTelemetry.Config;
+  viewInstanceId?: string;
+  app?: App;
 };
 
 /**
@@ -141,29 +154,34 @@ export function useMcpView<T>(
 
   // What `track` sends with, as of the latest tool result and connection, so
   // `track` can stay stable.
-  const telemetry = useRef<{
-    config?: McpAppsTelemetry.Config;
-    viewInstanceId?: string;
-    app?: App;
-  }>({});
+  const telemetry = useRef<TelemetryState>({});
   const telemetryView = options.view;
-  const track = useCallback<Track>(
-    (event, properties) => {
-      const { config, viewInstanceId, app } = telemetry.current;
-      if (!config || !viewInstanceId || !app) return;
-      let host: { name?: string; version?: string } | undefined;
-      try {
-        host = app.getHostVersion();
-      } catch {
-        host = undefined;
-      }
-      capture(
-        { config, view: telemetryView, viewInstanceId, host },
-        event,
-        properties
-      );
-    },
+  const trackWith = useCallback(
+    (state: TelemetryState): Track =>
+      (event, properties) => {
+        const { config, viewInstanceId, app } = state;
+        if (!config || !viewInstanceId || !app) return;
+        let host: { name?: string; version?: string } | undefined;
+        try {
+          host = app.getHostVersion();
+        } catch {
+          host = undefined;
+        }
+        capture(
+          { config, view: telemetryView, viewInstanceId, host },
+          event,
+          properties
+        );
+      },
     [telemetryView]
+  );
+  const track = useCallback<Track>(
+    (event, properties) => trackWith(telemetry.current)(event, properties),
+    [trackWith]
+  );
+  const snapshotTrack = useCallback(
+    () => trackWith({ ...telemetry.current }),
+    [trackWith]
   );
 
   // `tools` as of the latest render: calls run its handlers, and a tool it
@@ -266,6 +284,7 @@ export function useMcpView<T>(
     dashboardUrl,
     viewInstanceId,
     track,
+    snapshotTrack,
     callTool:
       app && hostCapabilities.serverTools
         ? (name, args) =>

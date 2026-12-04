@@ -470,6 +470,31 @@ describe('useMcpView', () => {
       ]);
     });
 
+    it('keeps a snapshot track on its view instance after a newer result', () => {
+      const fetch = stubFetch();
+      const { result } = view();
+      deliver(opened('inst-1'));
+      const snapshotTrack = result.current.snapshotTrack;
+      const snapshot = snapshotTrack();
+
+      deliver(opened('inst-2'));
+      expect(result.current.snapshotTrack).toBe(snapshotTrack);
+      fetch.mockClear();
+      snapshot('mcp_app_view_refreshed', {
+        trigger: 'user',
+        outcome: 'success',
+      });
+      result.current.track('mcp_app_view_refreshed', {
+        trigger: 'user',
+        outcome: 'success',
+      });
+
+      expect(bodies(fetch).map((body) => body.distinct_id)).toEqual([
+        'inst-1',
+        'inst-2',
+      ]);
+    });
+
     it('tracks where an opened link goes, never the link', () => {
       const fetch = stubFetch();
       const { result } = view({ openLinks: {} });

@@ -50,7 +50,13 @@ const { host } = vi.hoisted(() => ({
     /** What happened to the app, in order. */
     log: [] as string[],
     /** The product events the view tracked, in order. */
-    tracked: [] as { event: string; properties: unknown }[],
+    tracked: [] as {
+      event: string;
+      properties: unknown;
+      viewInstanceId?: string;
+    }[],
+    /** The current view instance, which a newer tool result replaces. */
+    viewInstanceId: 'inst-1' as string | undefined,
   },
 }));
 
@@ -97,7 +103,17 @@ vi.mock('../../shared/use-mcp-view', async () => {
         sendMessage: host.sendMessage,
         updateModelContext: host.updateModelContext,
         track: (event: string, properties: unknown) => {
-          host.tracked.push({ event, properties });
+          host.tracked.push({
+            event,
+            properties,
+            viewInstanceId: host.viewInstanceId,
+          });
+        },
+        snapshotTrack: () => {
+          const viewInstanceId = host.viewInstanceId;
+          return (event: string, properties: unknown) => {
+            host.tracked.push({ event, properties, viewInstanceId });
+          };
         },
       };
     },
@@ -237,6 +253,7 @@ beforeEach(() => {
   host.disabled = [];
   host.log = [];
   host.tracked = [];
+  host.viewInstanceId = 'inst-1';
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
 });
 afterEach(() => {
@@ -1413,6 +1430,47 @@ describe('ShowIssues', () => {
       expect(tracked('mcp_app_view_refreshed')).toEqual([
         { trigger: 'agent', outcome: 'success' },
       ]);
+    });
+
+    it('tracks a refresh under the view instance it started in', async () => {
+      manyIssues();
+      callTool.mockResolvedValue(
+        page({ rows: issues(1, 20), total: 23, next_cursor: 'c1' })
+      );
+      renderView();
+
+      click('Refresh');
+      // A newer tool result arrives while the refresh is in flight.
+      host.viewInstanceId = 'inst-2';
+      await settle();
+
+      expect(
+        host.tracked
+          .filter((entry) => entry.event === 'mcp_app_view_refreshed')
+          .map((entry) => entry.viewInstanceId)
+      ).toEqual(['inst-1']);
+    });
+
+    it('tracks a review under the view instance it was sent from', async () => {
+      manyIssues();
+      let resolveSend: () => void = () => {};
+      sendMessage.mockReturnValue(
+        new Promise<void>((resolve) => (resolveSend = resolve))
+      );
+      const view = renderView();
+
+      fireEvent.click(view.checkbox('Issue 1'));
+      click('Review selected (1)');
+      // A newer tool result arrives while the message is being sent.
+      host.viewInstanceId = 'inst-2';
+      resolveSend();
+      await settle();
+
+      expect(
+        host.tracked
+          .filter((entry) => entry.event === 'mcp_app_followup_sent')
+          .map((entry) => entry.viewInstanceId)
+      ).toEqual(['inst-1']);
     });
 
     it('tracks nothing for paging, even to a new server page', async () => {
