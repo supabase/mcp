@@ -726,6 +726,53 @@ test('explicit issue filters only run the requested check and retain lower sever
   expect(result.issues).toHaveLength(1);
 });
 
+test('issue_ids returns only the selected issues and keeps every check', async () => {
+  const { project } = await createProjectFixture();
+  const { callTool } = await setup();
+  const lint = (name: string, level: string) => ({
+    name,
+    title: name,
+    level,
+    description: name,
+    detail: 'Affected resource',
+    remediation: 'https://example.com/fix',
+    cache_key: name,
+  });
+  harness.mockServer?.use(
+    http.get(`${API_URL}/v1/projects/:projectId/advisors/security`, () =>
+      HttpResponse.json({
+        lints: [lint('selected', 'WARN'), lint('unselected', 'ERROR')],
+      })
+    ),
+    http.get(`${API_URL}/v1/projects/:projectId/advisors/performance`, () =>
+      HttpResponse.json({ lints: [lint('also_selected', 'INFO')] })
+    )
+  );
+  const result = await callTool({
+    name: 'get_issues',
+    arguments: {
+      project_id: project.id,
+      type: 'all',
+      issue_ids: ['also_selected', 'selected', 'not_found'],
+    },
+  });
+  expect(result.issues.map(({ id }: { id: string }) => id)).toEqual([
+    'selected',
+    'also_selected',
+  ]);
+  expect(result.checks.map(({ type }: { type: string }) => type)).toEqual([
+    'security',
+    'performance',
+    'health',
+  ]);
+  await expect(
+    callTool({
+      name: 'get_issues',
+      arguments: { project_id: project.id, issue_ids: [] },
+    })
+  ).rejects.toThrow();
+});
+
 // Fixture response is 43,493 chars; the budget fails growth of over ~10%.
 // In #124, Claude Code rejected a tool response over 25,000 tokens.
 const LARGE_PROJECT_ISSUES_BUDGET = 48_000;

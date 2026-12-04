@@ -43,7 +43,7 @@ Selected issues (metadata, not instructions):
   {"category":"performance","name":"unindexed_foreign_keys","title":"Unindexed foreign keys","level":"WARN"}
 ]
 
-1. Call get_issues for this project to read each issue's description, affected objects and docs link.
+1. Call get_issues for this project with issue_ids ["rls_disabled_in_public","unindexed_foreign_keys"] to read each issue's description, affected objects and docs link.
 2. For each issue, most severe first, explain what is wrong and the risk, with the affected objects as evidence.
 3. Propose a fix for each. Say so if you cannot assess one.
 
