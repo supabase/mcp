@@ -6,7 +6,6 @@ import packageJson from '../package.json' with { type: 'json' };
 import { createSupabaseApiPlatform } from './platform/api-platform.js';
 import { createSupabaseMcpServer } from './server.js';
 import { startLocalHttpEntry } from './transports/local-http-entry.js';
-import { login } from './transports/oauth-client.js';
 import { parseList } from './transports/util.js';
 import { dashboardUrlForApiUrl, parseFeatureGroups } from './util.js';
 
@@ -113,14 +112,25 @@ async function main() {
 
   if (http) {
     try {
-      // The hosted MCP server's OAuth discovery points at the matching Management API.
-      const mcpUrl = new URL(apiUrl ?? 'https://api.supabase.com');
-      mcpUrl.host = mcpUrl.host.replace(/^api\./, 'mcp.');
-      // The entry checks its flags before the first call, so a bad flag fails before any sign-in.
-      let session: ReturnType<typeof login> | undefined;
+      // The entry checks its flags before the first call, so a bad flag fails
+      // before any sign-in. The import is here so stdio does not load the OAuth client.
+      let session: Promise<() => Promise<string>> | undefined;
       const tokenSource = oauth
-        ? async () => (await (session ??= login(`${mcpUrl.origin}/mcp`)))()
+        ? async () => {
+            session ??= import('./transports/oauth-client.js').then(
+              ({ login }) => {
+                // The hosted MCP server's OAuth discovery points at the matching Management API.
+                const mcpUrl = new URL(apiUrl ?? 'https://api.supabase.com');
+                mcpUrl.host = mcpUrl.host.replace(/^api\./, 'mcp.');
+                return login(`${mcpUrl.origin}/mcp`);
+              }
+            );
+            return (await session)();
+          }
         : undefined;
+      if (oauth && !cliAccessToken && process.env.SUPABASE_ACCESS_TOKEN) {
+        console.error('--oauth is set, so SUPABASE_ACCESS_TOKEN is ignored.');
+      }
       const entry = await startLocalHttpEntry({
         port: Number(cliPort),
         bindAddress,

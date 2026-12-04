@@ -154,8 +154,6 @@ export async function startLocalHttpEntry({
   if (ungatedOAuth && allowedHosts.length > 0) {
     throw new Error('--oauth with --allowed-host requires --http-token.');
   }
-  // Sign in before accepting requests, so a failed sign-in stops the start.
-  if (tokenSource) await tokenSource();
   if (startupFeatures) z.array(featureGroupSchema).parse(startupFeatures);
   const fixedSkips = startupSkips && skipElicitationsSchema.parse(startupSkips);
   const dashboardUrl = dashboardUrlForApiUrl(apiUrl);
@@ -173,6 +171,9 @@ export async function startLocalHttpEntry({
   }
   assertValidConnectUrlTemplate(secretUrlTemplate);
   const secretCollection = { connectUrlTemplate: secretUrlTemplate };
+  // Every flag is checked by now, so a bad one fails before any sign-in. A
+  // failed sign-in stops the start.
+  if (tokenSource) await tokenSource();
   const requestStateKey = randomBytes(32);
   // OAuth tokens refresh, so the principal is a per-process value instead of a token hash.
   const processPrincipal = randomBytes(16).toString('hex');
@@ -208,11 +209,19 @@ export async function startLocalHttpEntry({
               );
             }
           }
-          const accessToken = tokenSource
-            ? await tokenSource()
-            : httpTokenDigest
-              ? startupAccessToken
-              : bearer;
+          let accessToken = httpTokenDigest ? startupAccessToken : bearer;
+          if (tokenSource) {
+            accessToken = await tokenSource().catch(() => undefined);
+            if (!accessToken) {
+              return Response.json(
+                {
+                  error:
+                    'The Supabase sign-in is not available. Restart the server with --oauth to sign in again.',
+                },
+                { status: 401 }
+              );
+            }
+          }
           if (!accessToken) {
             return Response.json(
               { error: 'missing bearer token' },

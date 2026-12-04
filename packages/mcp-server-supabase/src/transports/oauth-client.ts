@@ -1,114 +1,241 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   auth,
   type OAuthClientProvider,
+  type OAuthDiscoveryState,
   type StoredOAuthClientInformation,
   type StoredOAuthTokens,
 } from '@modelcontextprotocol/client';
 
-// Same directory the Supabase CLI keeps its login in.
-export const STORE_PATH = join(
-  process.env.SUPABASE_HOME ?? join(homedir(), '.supabase'),
-  'mcp-oauth.json'
-);
+// The registered redirect URI, so the port is fixed.
 const REDIRECT_URL = 'http://127.0.0.1:3112/callback';
+const REFRESH_WINDOW_MS = 60_000;
+const SIGN_IN_AGAIN =
+  'The Supabase sign-in is no longer valid. Restart the server with --oauth to sign in again.';
 
 type Stored = {
   client?: StoredOAuthClientInformation;
   tokens?: StoredOAuthTokens;
   codeVerifier?: string;
   expiresAt?: number;
+  discovery?: OAuthDiscoveryState;
 };
 
-async function read(): Promise<Stored> {
-  try {
-    return JSON.parse(await readFile(STORE_PATH, 'utf8'));
-  } catch {
-    return {};
-  }
+export type LoginOptions = {
+  /** Shows or opens the sign-in URL. Default: print it and open the OS browser. */
+  openBrowser?: (url: URL) => void | Promise<void>;
+  /** How long to wait for the browser callback. Default: 5 minutes. */
+  signInTimeoutMs?: number;
+};
+
+function openStore() {
+  // Same directory the Supabase CLI keeps its login in.
+  const path = join(
+    process.env.SUPABASE_HOME ?? join(homedir(), '.supabase'),
+    'mcp-oauth.json'
+  );
+  const read = async (): Promise<Stored> => {
+    try {
+      return JSON.parse(await readFile(path, 'utf8'));
+    } catch {
+      return {};
+    }
+  };
+  // Writes run one at a time, so two patches can't drop each other's keys.
+  let last: Promise<void> = Promise.resolve();
+  const write = (patch: Stored) => {
+    const next = last.then(async () => {
+      await mkdir(dirname(path), { recursive: true });
+      // A new file each time, so the mode holds and a reader never sees half a write.
+      const temp = `${path}.${process.pid}.tmp`;
+      await writeFile(temp, JSON.stringify({ ...(await read()), ...patch }), {
+        mode: 0o600,
+      });
+      await rename(temp, path);
+    });
+    last = next.catch(() => {});
+    return next;
+  };
+  return { read, write };
 }
 
-async function write(patch: Stored) {
-  await mkdir(dirname(STORE_PATH), { recursive: true });
-  await writeFile(STORE_PATH, JSON.stringify({ ...(await read()), ...patch }), {
-    mode: 0o600,
+function defaultOpenBrowser(url: URL) {
+  console.error(`Sign in to Supabase in your browser:\n${url}`);
+  const openers: Partial<Record<NodeJS.Platform, string[]>> = {
+    darwin: ['open'],
+    win32: ['rundll32', 'url.dll,FileProtocolHandler'],
+  };
+  const [command = 'xdg-open', ...args] = openers[process.platform] ?? [];
+  const child = spawn(command, [...args, url.href], {
+    stdio: 'ignore',
+    detached: true,
   });
+  // The URL is printed above, so a missing opener is not fatal.
+  child.on('error', () => {});
+  child.unref();
 }
 
-const provider: OAuthClientProvider = {
-  redirectUrl: REDIRECT_URL,
-  clientMetadata: {
-    client_name: 'Supabase MCP local dev server',
-    redirect_uris: [REDIRECT_URL],
-    grant_types: ['authorization_code', 'refresh_token'],
-    response_types: ['code'],
-    token_endpoint_auth_method: 'client_secret_post',
-  },
-  clientInformation: async () => (await read()).client,
-  saveClientInformation: (client) => write({ client }),
-  tokens: async () => (await read()).tokens,
-  saveTokens: (tokens) =>
-    write({
-      tokens,
-      expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
-    }),
-  saveCodeVerifier: (codeVerifier) => write({ codeVerifier }),
-  codeVerifier: async () => {
-    const { codeVerifier } = await read();
-    if (!codeVerifier) throw new Error('No pending sign-in');
-    return codeVerifier;
-  },
-  invalidateCredentials: (scope) =>
-    write({
-      ...(scope === 'all' || scope === 'client' ? { client: undefined } : {}),
-      ...(scope === 'all' || scope === 'tokens' ? { tokens: undefined } : {}),
-    }),
-  redirectToAuthorization: (url) => {
-    console.error(`Sign in to Supabase in your browser:\n${url}`);
-    const openers: Partial<Record<NodeJS.Platform, string>> = {
-      darwin: 'open',
-      win32: 'start',
-    };
-    const opener = openers[process.platform] ?? 'xdg-open';
-    spawn(opener, [url.href], { stdio: 'ignore', detached: true }).unref();
-  },
-};
+/** Listens for the browser's redirect and resolves with its `code` and `iss`. */
+async function listenForCallback(expectedState: string, timeoutMs: number) {
+  let settle!: (outcome: { code: string; iss?: string } | Error) => void;
+  const result = new Promise<{ code: string; iss?: string }>(
+    (resolve, reject) => {
+      settle = (outcome) =>
+        outcome instanceof Error ? reject(outcome) : resolve(outcome);
+    }
+  );
+  // The caller awaits this later; an early rejection must not go unhandled.
+  result.catch(() => {});
 
-async function waitForCode() {
   const server = createServer((req, res) => {
-    const code = new URL(req.url ?? '/', REDIRECT_URL).searchParams.get('code');
-    res.end(code ? 'Signed in. You can close this tab.' : 'Missing code.');
-    if (code) server.emit('code', code);
+    const { pathname, searchParams } = new URL(req.url ?? '/', REDIRECT_URL);
+    // Only the redirect that carries our state belongs to this sign-in.
+    if (
+      pathname !== '/callback' ||
+      searchParams.get('state') !== expectedState
+    ) {
+      res.writeHead(400).end('Unexpected sign-in response.');
+      return;
+    }
+    const error = searchParams.get('error');
+    const code = searchParams.get('code');
+    if (error || !code) {
+      const reason = error ?? 'the response had no code';
+      res.end(`Sign-in failed: ${reason}. You can close this tab.`, () =>
+        settle(new Error(`Supabase sign-in failed: ${reason}`))
+      );
+      return;
+    }
+    res.end('Signed in. You can close this tab.', () =>
+      settle({ code, iss: searchParams.get('iss') ?? undefined })
+    );
   });
-  server.listen(3112, '127.0.0.1');
-  await once(server, 'listening');
-  const [code] = await once(server, 'code');
-  server.close();
-  return String(code);
+  const timer = setTimeout(
+    () => settle(new Error('Timed out waiting for the Supabase sign-in.')),
+    timeoutMs
+  );
+  const close = async () => {
+    clearTimeout(timer);
+    if (!server.listening) return;
+    server.close();
+    server.closeAllConnections();
+    await once(server, 'close');
+  };
+
+  try {
+    server.listen(3112, '127.0.0.1');
+    await once(server, 'listening');
+  } catch (error) {
+    clearTimeout(timer);
+    throw error;
+  }
+  return { result, close };
 }
 
 /** Signs in if needed and returns a token getter that refreshes on expiry. */
-export async function login(serverUrl: string) {
-  if ((await auth(provider, { serverUrl })) === 'REDIRECT') {
-    await auth(provider, { serverUrl, authorizationCode: await waitForCode() });
-  }
-  // Refresh tokens are single use, so concurrent callers share one refresh.
-  let refreshing: Promise<unknown> | undefined;
-  return async () => {
-    let { tokens, expiresAt = 0 } = await read();
-    if (!tokens || expiresAt < Date.now() + 60_000) {
-      refreshing ??= auth(provider, { serverUrl }).finally(() => {
-        refreshing = undefined;
-      });
-      await refreshing;
-      ({ tokens } = await read());
+export async function login(
+  serverUrl: string,
+  {
+    openBrowser = defaultOpenBrowser,
+    signInTimeoutMs = 5 * 60_000,
+  }: LoginOptions = {}
+) {
+  const store = openStore();
+  // Only the sign-in at startup may open a browser. A refresh that fails later
+  // must not, because nothing would be listening for the redirect.
+  let interactive = true;
+  let state: string | undefined;
+  let callback: Awaited<ReturnType<typeof listenForCallback>> | undefined;
+
+  const provider: OAuthClientProvider = {
+    redirectUrl: REDIRECT_URL,
+    clientMetadata: {
+      client_name: 'Supabase MCP local dev server',
+      redirect_uris: [REDIRECT_URL],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'client_secret_post',
+    },
+    state: () => {
+      state = randomBytes(16).toString('hex');
+      return state;
+    },
+    clientInformation: async () => (await store.read()).client,
+    saveClientInformation: (client) => store.write({ client }),
+    tokens: async () => (await store.read()).tokens,
+    saveTokens: (tokens) =>
+      store.write({
+        tokens,
+        expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+      }),
+    saveCodeVerifier: async (codeVerifier) => {
+      if (interactive) await store.write({ codeVerifier });
+    },
+    codeVerifier: async () => {
+      const { codeVerifier } = await store.read();
+      if (!codeVerifier) throw new Error('No pending sign-in');
+      return codeVerifier;
+    },
+    discoveryState: async () => (await store.read()).discovery,
+    saveDiscoveryState: (discovery) => store.write({ discovery }),
+    invalidateCredentials: (scope) =>
+      store.write({
+        ...(scope === 'all' || scope === 'client' ? { client: undefined } : {}),
+        ...(scope === 'all' || scope === 'tokens' ? { tokens: undefined } : {}),
+        ...(scope === 'all' || scope === 'verifier'
+          ? { codeVerifier: undefined }
+          : {}),
+        ...(scope === 'all' || scope === 'discovery'
+          ? { discovery: undefined }
+          : {}),
+      }),
+    redirectToAuthorization: async (url) => {
+      if (!interactive || !state) throw new Error(SIGN_IN_AGAIN);
+      // Listen first, so a busy port fails before the browser opens.
+      callback = await listenForCallback(state, signInTimeoutMs);
+      await openBrowser(url);
+    },
+  };
+
+  const isFresh = ({ tokens, expiresAt = 0 }: Stored) =>
+    tokens !== undefined && expiresAt >= Date.now() + REFRESH_WINDOW_MS;
+
+  if (!isFresh(await store.read())) {
+    try {
+      if ((await auth(provider, { serverUrl })) === 'REDIRECT') {
+        if (!callback) throw new Error('No pending sign-in');
+        const { code, iss } = await callback.result;
+        await auth(provider, { serverUrl, authorizationCode: code, iss });
+        await store.write({ codeVerifier: undefined });
+      }
+    } finally {
+      await callback?.close();
     }
-    if (!tokens) throw new Error('Not signed in');
-    return tokens.access_token;
+  }
+  interactive = false;
+
+  // Refresh tokens are single use, so concurrent callers share one refresh.
+  let refreshing: Promise<void> | undefined;
+  return async () => {
+    let stored = await store.read();
+    if (!isFresh(stored)) {
+      refreshing ??= auth(provider, { serverUrl })
+        .then((result) => {
+          if (result !== 'AUTHORIZED') throw new Error(SIGN_IN_AGAIN);
+        })
+        .finally(() => {
+          refreshing = undefined;
+        });
+      await refreshing;
+      stored = await store.read();
+    }
+    if (!stored.tokens) throw new Error(SIGN_IN_AGAIN);
+    return stored.tokens.access_token;
   };
 }

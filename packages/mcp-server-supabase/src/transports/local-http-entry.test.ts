@@ -1472,4 +1472,250 @@ describe('startLocalHttpEntry', () => {
       }
     });
   });
+
+  describe('OAuth mode', () => {
+    /** Issues `oauth-token-<n>`, a new value on every call. */
+    function rotatingTokenSource() {
+      const issued: string[] = [];
+      return {
+        issued,
+        tokenSource: async () => {
+          const token = `oauth-token-${issued.length + 1}`;
+          issued.push(token);
+          return token;
+        },
+      };
+    }
+
+    test('signs in once at startup, before the server listens', async () => {
+      const port = await bindAndReleasePort();
+      const portFreeAtSignIn: boolean[] = [];
+      await entry.close();
+      entry = await startLocalHttpEntry({
+        port,
+        log: (line) => logLines.push(line),
+        tokenSource: async () => {
+          portFreeAtSignIn.push(
+            await bindAndReleasePort(port).then(
+              () => true,
+              () => false
+            )
+          );
+          return 'oauth-token';
+        },
+      });
+
+      expect(portFreeAtSignIn).toEqual([true]);
+    });
+
+    test('a rejected sign-in rejects the start with the same error and leaves nothing listening', async () => {
+      const port = await bindAndReleasePort();
+      const signInError = new Error('sign-in failed');
+      let started: LocalHttpEntry | undefined;
+      let caught: unknown;
+      try {
+        started = await startLocalHttpEntry({
+          port,
+          tokenSource: async () => {
+            throw signInError;
+          },
+        });
+      } catch (error) {
+        caught = error;
+      } finally {
+        // Close an unexpectedly successful startup so a failing assertion
+        // cannot leave a listener behind.
+        if (started) await started.close();
+      }
+
+      expect(caught).toBe(signInError);
+      await bindAndReleasePort(port);
+    });
+
+    test.each<{
+      label: string;
+      options: Omit<LocalHttpEntryOptions, 'port' | 'tokenSource'>;
+    }>([
+      { label: 'an access token', options: { accessToken: ACCESS_TOKEN } },
+      {
+        label: 'an extra allowed host and no HTTP token',
+        options: { allowedHosts: ['host.docker.internal'] },
+      },
+      {
+        label: 'an unknown startup feature',
+        options: { features: ['everything'] },
+      },
+      {
+        label: 'a custom API URL and no secret URL template',
+        options: { apiUrl: 'https://api.supabase.green.example.com' },
+      },
+    ])(
+      'a start that fails a startup check with $label never signs in',
+      async ({ options }) => {
+        let signIns = 0;
+        let started: LocalHttpEntry | undefined;
+        let caught: unknown;
+        try {
+          started = await startLocalHttpEntry({
+            port: 0,
+            ...options,
+            tokenSource: async () => {
+              signIns++;
+              return 'oauth-token';
+            },
+          });
+        } catch (error) {
+          caught = error;
+        } finally {
+          if (started) await started.close();
+        }
+
+        expect(caught).toBeInstanceOf(Error);
+        expect(signIns).toBe(0);
+      }
+    );
+
+    test('gated OAuth mode serves the right bearer with a browser Origin', async () => {
+      await entry.close();
+      entry = await startEntry({
+        httpToken: 'run-token',
+        tokenSource: async () => 'oauth-token',
+      });
+
+      const client = await connectWithHeaders({
+        Authorization: 'Bearer run-token',
+        origin: 'https://evil.example',
+      });
+
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).toContain('list_projects');
+    });
+
+    test('a signed confirmation state stays valid when the API token changes between rounds', async () => {
+      const { issued, tokenSource } = rotatingTokenSource();
+      await entry.close();
+      entry = await startEntry({ tokenSource });
+      // The mock Management API knows one token. Accept any rotated OAuth
+      // token and replay the call with the token the mock expects.
+      mockServer.use(
+        http.all(`${API_URL}/*`, async ({ request }) => {
+          const authorization = request.headers.get('authorization') ?? '';
+          if (!/^Bearer oauth-token-\d+$/.test(authorization)) return;
+          const headers = new Headers(request.headers);
+          headers.set('authorization', AUTH_HEADERS.Authorization);
+          const hasBody = !['GET', 'HEAD'].includes(request.method);
+          return fetch(
+            new Request(request.url, {
+              method: request.method,
+              headers,
+              body: hasBody ? await request.arrayBuffer() : undefined,
+            })
+          );
+        })
+      );
+      const org = await createOrganization({
+        name: 'My Org',
+        plan: 'free',
+        allowed_release_channels: ['ga'],
+      });
+      const project = await createProject({
+        name: 'Project 1',
+        region: 'us-east-1',
+        organization_id: org.id,
+      });
+      cleanups.push(() => project.destroy());
+      project.status = 'ACTIVE_HEALTHY';
+      await project.db.exec('create table films (id int)');
+
+      const transport = new StreamableHTTPClientTransport(
+        new URL(
+          `${entry.url}?features=database&read_only=false&project_ref=${project.id}`
+        )
+      );
+      const client = new Client(
+        { name: MCP_CLIENT_NAME, version: MCP_CLIENT_VERSION },
+        {
+          capabilities: { elicitation: { form: {} } },
+          inputRequired: { autoFulfill: false },
+          versionNegotiation: { mode: { pin: MODERN_PROTOCOL_VERSION } },
+        }
+      );
+      await client.connect(transport);
+      cleanups.push(() => client.close());
+
+      const params = {
+        name: 'execute_sql',
+        arguments: { query: 'drop table films;' },
+      };
+      const first = (await client.request(
+        { method: 'tools/call', params },
+        { allowInputRequired: true }
+      )) as CallToolResult | InputRequiredResult;
+      if (!isInputRequiredResult(first)) {
+        throw new Error('expected an input_required result');
+      }
+      expect(first.inputRequests?.confirm_destructive).toMatchObject({
+        method: 'elicitation/create',
+        params: { mode: 'form' },
+      });
+      const issuedByFirstRound = issued.length;
+
+      const accepted = (await client.request(
+        {
+          method: 'tools/call',
+          params: {
+            ...params,
+            requestState: first.requestState,
+            inputResponses: {
+              confirm_destructive: { action: 'accept', content: {} },
+            },
+          },
+        },
+        { allowInputRequired: true }
+      )) as CallToolResult | InputRequiredResult;
+
+      // The second round ran with a token the first round never saw.
+      expect(issued.length).toBeGreaterThan(issuedByFirstRound);
+      if (isInputRequiredResult(accepted)) {
+        throw new Error(
+          'expected accepted SQL to execute without re-prompting'
+        );
+      }
+      expect(accepted.isError, JSON.stringify(accepted)).toBeFalsy();
+      expect(
+        (await project.db.query("select to_regclass('public.films') as name"))
+          .rows
+      ).toEqual([{ name: null }]);
+    });
+
+    test.each<{ label: string; later: () => Promise<string> }>([
+      {
+        label: 'rejects',
+        later: async () => {
+          throw new Error('refresh refused');
+        },
+      },
+      { label: 'resolves to an empty string', later: async () => '' },
+    ])(
+      'answers 401 naming --oauth when the token source $label during a request',
+      async ({ later }) => {
+        let calls = 0;
+        await entry.close();
+        entry = await startEntry({
+          // The first call is the startup sign-in.
+          tokenSource: () =>
+            calls++ === 0 ? Promise.resolve('oauth-token') : later(),
+        });
+
+        const response = await fetch(entry.url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        });
+
+        expect(response.status).toBe(401);
+        expect((await response.json()).error).toMatch(/--oauth/);
+      }
+    );
+  });
 });
