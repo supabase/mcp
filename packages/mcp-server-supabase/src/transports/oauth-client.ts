@@ -25,7 +25,6 @@ type Stored = {
   serverUrl?: string;
   client?: StoredOAuthClientInformation;
   tokens?: StoredOAuthTokens;
-  codeVerifier?: string;
   expiresAt?: number;
   discovery?: OAuthDiscoveryState;
 };
@@ -54,14 +53,20 @@ function openStore(serverUrl: string) {
   };
   // Writes run one at a time, so two patches can't drop each other's keys.
   let last: Promise<void> = Promise.resolve();
-  const write = (patch: Stored) => {
+  // A function patch sees the stored state inside the same write.
+  const write = (patch: Stored | ((current: Stored) => Stored)) => {
     const next = last.then(async () => {
+      const current = await read();
       await mkdir(dirname(path), { recursive: true });
       // A new file each time, so the mode holds and a reader never sees half a write.
       const temp = `${path}.${process.pid}.tmp`;
       await writeFile(
         temp,
-        JSON.stringify({ ...(await read()), ...patch, serverUrl }),
+        JSON.stringify({
+          ...current,
+          ...(typeof patch === 'function' ? patch(current) : patch),
+          serverUrl,
+        }),
         { mode: 0o600 }
       );
       await rename(temp, path);
@@ -163,6 +168,8 @@ export async function login(
   let callback: Awaited<ReturnType<typeof listenForCallback>> | undefined;
   // The refresh token the SDK last read, so a refusal clears only that one.
   let refreshTokenInUse: string | undefined;
+  // The PKCE verifier belongs to this sign-in attempt, so it stays in memory.
+  let codeVerifier: string | undefined;
 
   const provider: OAuthClientProvider = {
     redirectUrl: REDIRECT_URL,
@@ -189,34 +196,35 @@ export async function login(
         tokens,
         expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
       }),
-    saveCodeVerifier: async (codeVerifier) => {
-      if (interactive) await store.write({ codeVerifier });
+    saveCodeVerifier: (verifier) => {
+      codeVerifier = verifier;
     },
-    codeVerifier: async () => {
-      const { codeVerifier } = await store.read();
+    codeVerifier: () => {
       if (!codeVerifier) throw new Error('No pending sign-in');
       return codeVerifier;
     },
     discoveryState: async () => (await store.read()).discovery,
     saveDiscoveryState: (discovery) => store.write({ discovery }),
     invalidateCredentials: async (scope) => {
-      // Another server process may have refreshed first. Its tokens are good,
-      // so keep them and stop the SDK from spending its refresh token too.
-      if (
-        scope === 'tokens' &&
-        (await store.read()).tokens?.refresh_token !== refreshTokenInUse
-      )
-        throw new Error('The stored tokens changed during the refresh');
-      await store.write({
-        ...(scope === 'all' || scope === 'client' ? { client: undefined } : {}),
-        ...(scope === 'all' || scope === 'tokens' ? { tokens: undefined } : {}),
-        ...(scope === 'all' || scope === 'verifier'
-          ? { codeVerifier: undefined }
-          : {}),
-        ...(scope === 'all' || scope === 'discovery'
-          ? { discovery: undefined }
-          : {}),
+      if (scope === 'all' || scope === 'verifier') codeVerifier = undefined;
+      const all = scope === 'all';
+      let replaced = false;
+      await store.write((current) => {
+        // Another server process may have refreshed first. Its tokens are good.
+        replaced =
+          scope === 'tokens' &&
+          current.tokens?.refresh_token !== refreshTokenInUse;
+        return {
+          ...(all || scope === 'client' ? { client: undefined } : {}),
+          ...(all || (scope === 'tokens' && !replaced)
+            ? { tokens: undefined }
+            : {}),
+          ...(all || scope === 'discovery' ? { discovery: undefined } : {}),
+        };
       });
+      // Stop the SDK from spending the other process's refresh token too.
+      if (replaced)
+        throw new Error('The stored tokens changed during the refresh');
     },
     redirectToAuthorization: async (url) => {
       if (!interactive || !state) throw new Error(SIGN_IN_AGAIN);
@@ -235,7 +243,7 @@ export async function login(
         if (!callback) throw new Error('No pending sign-in');
         const { code, iss } = await callback.result;
         await auth(provider, { serverUrl, authorizationCode: code, iss });
-        await store.write({ codeVerifier: undefined });
+        codeVerifier = undefined;
       }
     } finally {
       await callback?.close();

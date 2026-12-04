@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -737,6 +739,65 @@ describe('login', () => {
     await expect(attempt.result).rejects.toThrow(/access_denied/);
 
     expect(failed.headers.get('content-type') ?? '').toMatch(/^text\/plain/);
+  });
+
+  test('O18: the session file has no codeVerifier key while a sign-in is pending', async () => {
+    const attempt = startLogin();
+    const url = await attempt.authorizationUrl();
+
+    // The browser is open and no callback has arrived: the sign-in is pending.
+    const pendingText = existsSync(sessionFile)
+      ? readFileSync(sessionFile, 'utf8')
+      : undefined;
+
+    // Ends the sign-in so the callback port is free for the next test.
+    await playCallback({
+      code: AUTH_CODE,
+      state: url.searchParams.get('state') ?? '',
+      iss: ISSUER,
+    });
+    await attempt.result;
+
+    const verifierKeys: string[] = [];
+    if (pendingText !== undefined) {
+      JSON.parse(pendingText, (key, value) => {
+        if (key === 'codeVerifier') verifierKeys.push(key);
+        return value;
+      });
+    }
+    expect(verifierKeys).toEqual([]);
+  });
+
+  test('O18: a codeVerifier another process writes to the session file during a pending sign-in is not used for the token request', async () => {
+    const attempt = startLogin();
+    const url = await attempt.authorizationUrl();
+    const challenge = url.searchParams.get('code_challenge');
+    expect(challenge).toBeTruthy();
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+
+    // Another process rewrites the session file and leaves its own verifier.
+    writeFileSync(
+      sessionFile,
+      JSON.stringify({
+        ...(existsSync(sessionFile) ? readSessionFile() : {}),
+        codeVerifier: 'someone-elses-verifier',
+      })
+    );
+
+    await playCallback({
+      code: AUTH_CODE,
+      state: url.searchParams.get('state') ?? '',
+      iss: ISSUER,
+    });
+    const getToken = await attempt.result;
+    expect(await getToken()).toBe('access-token-1');
+
+    expect(grantTypes()).toEqual(['authorization_code']);
+    const verifier = tokenRequests[0]?.get('code_verifier') ?? '';
+    expect(verifier).not.toBe('someone-elses-verifier');
+    expect(createHash('sha256').update(verifier).digest('base64url')).toBe(
+      challenge
+    );
   });
 
   test('O14: a completed sign-in records the serverUrl in the session file', async () => {
