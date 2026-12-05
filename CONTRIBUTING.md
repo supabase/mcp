@@ -44,6 +44,8 @@ Example client config:
 
 The dev server supports the same [query params as the hosted endpoint](https://supabase.com/docs/guides/ai-tools/mcp#configuration-options). Set `project_ref`, `read_only`, and `features` in the HTTP URL, not through stdio CLI flags. The access token comes from the client's `Authorization` header on each request, unless `--http-token` is set.
 
+Add `--oauth` to sign in with Supabase OAuth in the browser instead. The server then attaches the token to every request itself and the client config needs no `headers`. The session is saved to `~/.supabase/mcp-oauth.json`, next to the Supabase CLI's files (`SUPABASE_HOME` overrides the directory for both). Delete that file to end the local session; the tokens stay valid on the server until they expire. The sign-in callback needs port 3112 free. Without `--http-token`, `--oauth` asks clients for no secret, so it runs only on loopback with the default `Host` names and rejects requests that carry a browser `Origin`. With `--http-token`, clients send that token as the bearer and the server calls the API with the OAuth token. `--oauth` and `--access-token` can't be combined.
+
 Secret creation is configured by default over HTTP, subject to the `functions` feature, read-only mode, and client and platform support. The production API remains the default and uses `https://supabase.com/dashboard/mcp/secrets?ref={ref}&name={name}`. Selecting `--api-url https://api.supabase.green` uses `https://supabase.green/dashboard/mcp/secrets?ref={ref}&name={name}` without an override.
 
 The optional HTTP-only `--secret-url-template` overrides this URL. Custom API origins require an explicit template; no dashboard host is derived from them. The template must be an absolute URL containing both `{ref}` and `{name}`. An explicitly empty value is invalid, not a fallback to the default.
@@ -56,7 +58,7 @@ pnpm dev:http --api-url 'http://127.0.0.1:<port>' --secret-url-template '<absolu
 
 In this package's local HTTP server, signed `requestState` used by cost confirmation, destructive SQL confirmation, mutating notebook run confirmation, and notebook deletion confirmation expires after 600 seconds; URL secret-collection state expires after 120 seconds. The secret tool retains a separate 600-second timestamp-based recovery window for fresh calls; this does not extend URL or token validity. Watch restarts invalidate pending state. Restart the server in your MCP client after each change.
 
-Flags: `--http`, `--port` (default 3111), `--api-url`, `--content-api-url`, `--secret-url-template`, `--bind-address`, `--allowed-host`, `--features`, `--skip-elicitations`, `--http-token`, `--version`.
+Flags: `--http`, `--port` (default 3111), `--api-url`, `--content-api-url`, `--secret-url-template`, `--bind-address`, `--allowed-host`, `--features`, `--skip-elicitations`, `--http-token`, `--oauth`, `--version`.
 
 The server binds `127.0.0.1` and accepts only localhost `Host` headers by default. To reach it from a container, bind another address and allow the host name the container uses. A non-loopback `--bind-address` requires `--http-token`. Clients then send that token as the bearer, and the server calls the API with `--access-token` or `SUPABASE_ACCESS_TOKEN`. `--features` and `--skip-elicitations` fix those settings for every request, and a request that sets them in the URL gets a 400.
 
