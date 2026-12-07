@@ -1165,6 +1165,73 @@ describe('run_notebook', () => {
     }
   );
 
+  test('aborts oversized streamed HTTP responses in createSupabaseApiPlatform without buffering the full payload', async () => {
+    const encoder = new TextEncoder();
+    const chunks = [
+      `[{"payload":"${'a'.repeat(600_000)}"},`,
+      `{"payload":"${'b'.repeat(600_000)}"},`,
+      `{"payload":"${'c'.repeat(600_000)}"},`,
+      `{"payload":"${'d'.repeat(600_000)}"}]`,
+    ];
+    let aborted = false;
+    let requests = 0;
+
+    const { callTool } = await setup({ features: RUN_FEATURES });
+    harness.mockServer?.use(
+      http.post(
+        `${API_URL}/v1/projects/:projectId/database/query`,
+        ({ request }) => {
+          requests += 1;
+          request.signal.addEventListener('abort', () => {
+            aborted = true;
+          });
+          let index = 0;
+          const stream = new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (index < chunks.length) {
+                controller.enqueue(encoder.encode(chunks[index++]!));
+                return;
+              }
+              controller.close();
+            },
+          });
+          return new HttpResponse(stream, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+      )
+    );
+
+    const { project, notebook } = await createNotebookFixture([
+      { id: 'query-1', type: 'database', sql: 'select 1', row_limit: 100 },
+      { id: 'query-2', type: 'database', sql: 'select 2', row_limit: 100 },
+    ]);
+
+    const result = await callTool({
+      name: 'run_notebook',
+      arguments: runArgs(project, notebook),
+    });
+
+    expect(requests).toBe(1);
+    expect(aborted).toBe(true);
+    expect(parseCellResults(result.cells)).toEqual([
+      {
+        cell_id: 'query-1',
+        type: 'database',
+        status: 'error',
+        error:
+          'Result exceeds the 1000000 bytes limit. Later cells were skipped.',
+      },
+      {
+        cell_id: 'query-2',
+        type: 'database',
+        status: 'skipped',
+        reason: "an earlier cell's result was too large for this run",
+      },
+    ]);
+  });
+
   test('rejects a run when the notebook changed since expected_updated_at', async () => {
     const { callTool } = await setup({ features: RUN_FEATURES });
     const { project, notebook } = await createNotebookFixture([

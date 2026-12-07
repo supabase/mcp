@@ -56,6 +56,7 @@ import {
   type NotebookOperations,
   type QueryLogsOptions,
   type ResetBranchOptions,
+  ResultTooLargeError,
   type SecretOperations,
   type StorageConfig,
   type StorageOperations,
@@ -207,32 +208,24 @@ export function createSupabaseApiPlatform(
 
   const database: DatabaseOperations = {
     async executeSql<T>(projectId: string, options: ExecuteSqlOptions) {
-      const { query, parameters, read_only } =
+      const { query, parameters, read_only, max_result_bytes } =
         executeSqlOptionsSchema.parse(options);
 
-      const response = await managementApiClient.POST(
-        '/v1/projects/{ref}/database/query',
-        {
-          params: {
-            path: {
-              ref: projectId,
-            },
-          },
-          body: {
-            query,
-            parameters,
-            read_only,
-          },
-        }
-      );
-
-      assertProjectScopedSuccess(
-        response,
-        'Failed to execute SQL query',
-        projectId
-      );
-
-      return response.data as unknown as T[];
+      return (await requestWithOptionalByteLimit(
+        (init) =>
+          managementApiClient.POST('/v1/projects/{ref}/database/query', {
+            params: { path: { ref: projectId } },
+            body: { query, parameters, read_only },
+            ...init,
+          }),
+        (response) =>
+          assertProjectScopedSuccess(
+            response,
+            'Failed to execute SQL query',
+            projectId
+          ),
+        max_result_bytes
+      )) as T[];
     },
     async listMigrations(projectId: string) {
       const response = await managementApiClient.GET(
@@ -313,28 +306,24 @@ export function createSupabaseApiPlatform(
       return response.data;
     },
     async queryLogs(projectId: string, options: QueryLogsOptions) {
-      const { sql, iso_timestamp_start, iso_timestamp_end } =
+      const { sql, iso_timestamp_start, iso_timestamp_end, max_result_bytes } =
         queryLogsOptionsSchema.parse(options);
 
-      const response = await managementApiClient.GET(
-        '/v1/projects/{ref}/analytics/endpoints/logs',
-        {
-          params: {
-            path: {
-              ref: projectId,
-            },
-            query: {
-              sql,
-              iso_timestamp_start,
-              iso_timestamp_end,
-            },
-          },
-        }
+      return requestWithOptionalByteLimit(
+        (init) =>
+          managementApiClient.GET(
+            '/v1/projects/{ref}/analytics/endpoints/logs',
+            {
+              params: {
+                path: { ref: projectId },
+                query: { sql, iso_timestamp_start, iso_timestamp_end },
+              },
+              ...init,
+            }
+          ),
+        (response) => assertSuccess(response, 'Failed to query logs'),
+        max_result_bytes
       );
-
-      assertSuccess(response, 'Failed to query logs');
-
-      return response.data;
     },
     async getSecurityAdvisors(projectId: string) {
       const response = await managementApiClient.GET(
@@ -1053,4 +1042,111 @@ function getProjectDomain(apiHostname: string) {
     default:
       return 'supabase.red';
   }
+}
+
+async function requestWithOptionalByteLimit<
+  TResponse extends { data?: unknown; response: Response },
+>(
+  send: (init: {
+    parseAs?: 'stream';
+    signal?: AbortSignal;
+  }) => Promise<TResponse>,
+  assertOk: (response: TResponse) => void,
+  maxBytes: number | undefined
+): Promise<unknown> {
+  if (maxBytes === undefined) {
+    const response = await send({});
+    assertOk(response);
+    return response.data;
+  }
+
+  const controller = new AbortController();
+  const response = await send({
+    parseAs: 'stream',
+    signal: controller.signal,
+  });
+  assertOk(response);
+
+  return readJsonWithByteLimit(
+    response.data as ReadableStream<Uint8Array> | null | undefined,
+    response.response,
+    maxBytes,
+    controller
+  );
+}
+
+function concatUint8Arrays(
+  chunks: Uint8Array[],
+  totalBytes: number
+): Uint8Array {
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
+}
+
+function throwResultTooLarge(
+  maxBytes: number,
+  controller: AbortController,
+  cancelTarget?: { cancel: () => Promise<void> }
+): never {
+  controller.abort();
+  void cancelTarget?.cancel().catch(() => {});
+  throw new ResultTooLargeError(`Result exceeds the ${maxBytes} bytes limit.`);
+}
+
+/**
+ * Reads a streamed JSON body without buffering beyond `maxBytes`, aborting the
+ * request and throwing `ResultTooLargeError` as soon as the limit is crossed.
+ */
+async function readJsonWithByteLimit(
+  stream: ReadableStream<Uint8Array> | null | undefined,
+  response: Response,
+  maxBytes: number,
+  controller: AbortController
+): Promise<unknown> {
+  const contentEncoding = response.headers.get('content-encoding');
+  const contentLengthHeader = response.headers.get('content-length');
+  if (
+    !contentEncoding &&
+    contentLengthHeader !== null &&
+    /^\d+$/.test(contentLengthHeader.trim())
+  ) {
+    const contentLength = Number(contentLengthHeader.trim());
+    if (contentLength > maxBytes) {
+      throwResultTooLarge(maxBytes, controller, stream ?? undefined);
+    }
+  }
+
+  if (!stream) {
+    return undefined;
+  }
+
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        throwResultTooLarge(maxBytes, controller, reader);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined =
+    chunks.length === 1 ? chunks[0]! : concatUint8Arrays(chunks, totalBytes);
+  const text = new TextDecoder().decode(combined);
+  return text.length === 0 ? undefined : JSON.parse(text);
 }
