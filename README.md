@@ -114,7 +114,14 @@ For more information, see [Schema Definition](https://ai-sdk.dev/docs/ai-sdk-cor
 
 The `@supabase/mcp-server-supabase` package exports `createSupabaseMcpHandler()` to serve the tools over HTTP from your own endpoint. It accepts the same `SupabaseMcpServerOptions` as `createSupabaseMcpServer()`, most importantly `platform`.
 
-The handler speaks the current protocol revision only. It is created with `legacy: 'reject'`, so a client that only speaks the 2025-era protocol receives an HTTP 400 instead of being served.
+By default the handler speaks the current protocol revision only. It is created with `legacy: 'reject'`, so a client that only speaks the 2025-era protocol receives an HTTP 400 instead of being served. To serve those clients statelessly, as the package's own `--http` entry does, pass the SDK's `legacy` option in a second argument. `onerror` is also accepted and receives out-of-band errors and rejected requests:
+
+```ts
+const handler = createSupabaseMcpHandler(options, {
+  legacy: 'stateless',
+  onerror: (error) => console.error(error),
+});
+```
 
 When `platform` carries a per-request credential, create the handler per request and close it when the response finishes. The handler closes over the `platform` you supply, so a shared one serves every request with that platform.
 

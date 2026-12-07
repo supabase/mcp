@@ -19,7 +19,10 @@ import {
 } from '../../test/mocks.js';
 import { createSupabaseApiPlatform } from '../platform/api-platform.js';
 import { MODERN_PROTOCOL_VERSION } from '../types.js';
-import { createSupabaseMcpHandler } from './http.js';
+import {
+  createSupabaseMcpHandler,
+  type SupabaseMcpHandlerOptions,
+} from './http.js';
 
 const MCP_ENDPOINT = new URL('https://mcp.test');
 
@@ -40,14 +43,17 @@ afterEach(async () => {
   }
 });
 
-function createHandler() {
-  const handler = createSupabaseMcpHandler({
-    platform: createSupabaseApiPlatform({
-      accessToken: ACCESS_TOKEN,
-      apiUrl: API_URL,
-    }),
-    readOnly: true,
-  });
+function createHandler(handlerOptions?: SupabaseMcpHandlerOptions) {
+  const handler = createSupabaseMcpHandler(
+    {
+      platform: createSupabaseApiPlatform({
+        accessToken: ACCESS_TOKEN,
+        apiUrl: API_URL,
+      }),
+      readOnly: true,
+    },
+    handlerOptions
+  );
 
   cleanups.push(() => handler.close());
 
@@ -150,6 +156,55 @@ describe('createSupabaseMcpHandler', () => {
         data: { supported: [MODERN_PROTOCOL_VERSION] },
       },
     });
+  });
+
+  test('serves a legacy request statelessly when legacy is "stateless"', async () => {
+    const handler = createHandler({ legacy: 'stateless' });
+
+    const response = await handler.fetch(
+      new Request(MCP_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: MCP_CLIENT_NAME, version: MCP_CLIENT_VERSION },
+          },
+        }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"protocolVersion":"2025-11-25"');
+  });
+
+  test('keeps rejecting legacy requests when legacy is "reject"', async () => {
+    const handler = createHandler({ legacy: 'reject' });
+
+    const response = await handler.fetch(
+      jsonRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+    );
+
+    expect(response.status).toBe(400);
+  });
+
+  test('passes onerror to the SDK handler', async () => {
+    const errors: Error[] = [];
+    const handler = createHandler({ onerror: (error) => errors.push(error) });
+
+    const response = await handler.fetch(
+      jsonRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+    );
+
+    expect(response.status).toBe(400);
+    expect(errors.length).toBeGreaterThan(0);
   });
 
   test('returns a modern validation error for a malformed claimed envelope', async () => {
