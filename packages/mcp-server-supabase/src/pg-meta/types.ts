@@ -66,6 +66,15 @@ export const postgresTableSchema = z.object({
   relationships: z.array(postgresRelationshipSchema),
 });
 
+export const postgresTableSummarySchema = postgresTableSchema.pick({
+  schema: true,
+  name: true,
+  rls_enabled: true,
+  live_rows_estimate: true,
+  comment: true,
+  partition_of: true,
+});
+
 export const postgresExtensionSchema = z.object({
   name: z.string(),
   schema: z.union([z.string(), z.null()]),
@@ -78,4 +87,5 @@ export type PostgresPrimaryKey = z.infer<typeof postgresPrimaryKeySchema>;
 export type PostgresRelationship = z.infer<typeof postgresRelationshipSchema>;
 export type PostgresColumn = z.infer<typeof postgresColumnSchema>;
 export type PostgresTable = z.infer<typeof postgresTableSchema>;
+export type PostgresTableSummary = z.infer<typeof postgresTableSummarySchema>;
 export type PostgresExtension = z.infer<typeof postgresExtensionSchema>;

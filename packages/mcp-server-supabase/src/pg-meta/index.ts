@@ -1,6 +1,7 @@
 import { stripIndent } from 'common-tags';
 import columnsSql from './columns.sql';
 import extensionsSql from './extensions.sql';
+import tableSummariesSql from './table-summaries.sql';
 import tablesSql from './tables.sql';
 
 export const SYSTEM_SCHEMAS = [
@@ -14,7 +15,7 @@ export const SYSTEM_SCHEMAS = [
  * Generates the SQL query to list tables in the database.
  */
 export function listTablesSql(schemas: string[] = []) {
-  let sql = stripIndent`
+  const sql = stripIndent`
     with
       tables as (${tablesSql}),
       columns as (${columnsSql})
@@ -28,7 +29,30 @@ export function listTablesSql(schemas: string[] = []) {
     from tables
   `;
 
-  sql += '\n';
+  return withSchemaFilter(sql, schemas);
+}
+
+/**
+ * Generates the SQL query to list tables without their columns, primary keys
+ * or relationships, for output that does not return them.
+ */
+export function listTableSummariesSql(schemas: string[] = []) {
+  const sql = stripIndent`
+    with
+      tables as (${tableSummariesSql})
+    select
+      *
+    from tables
+  `;
+
+  return withSchemaFilter(sql, schemas);
+}
+
+/**
+ * Appends the schema filter shared by the table listing queries.
+ */
+function withSchemaFilter(selectSql: string, schemas: string[]) {
+  let sql = `${selectSql}\n`;
   let parameters: any[] = [];
 
   if (schemas.length > 0) {

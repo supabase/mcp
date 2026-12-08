@@ -14,10 +14,16 @@ import {
 } from '../advisories/index.js';
 import { ToolCallerError } from '@supabase/mcp-utils';
 import type { ObservationFact } from '../observation.js';
-import { listExtensionsSql, listTablesSql } from '../pg-meta/index.js';
 import {
+  listExtensionsSql,
+  listTableSummariesSql,
+  listTablesSql,
+} from '../pg-meta/index.js';
+import {
+  type PostgresTableSummary,
   postgresExtensionSchema,
   postgresTableSchema,
+  postgresTableSummarySchema,
 } from '../pg-meta/types.js';
 import type { DatabaseOperations } from '../platform/types.js';
 import { migrationSchema } from '../platform/types.js';
@@ -320,6 +326,45 @@ export const databaseToolDefs = {
   },
 } as const satisfies ToolDefs;
 
+/**
+ * Reshapes a table to the compact `list_tables` output to reduce token bloat.
+ */
+function toCompactTable({
+  schema,
+  name,
+  rls_enabled,
+  live_rows_estimate,
+  comment,
+  partition_of,
+}: PostgresTableSummary) {
+  return {
+    name: `${schema}.${name}`,
+    rls_enabled,
+    rows: live_rows_estimate,
+
+    // Omit fields when empty
+    ...(comment !== null && { comment }),
+    ...(partition_of !== null && { partition_of }),
+  };
+}
+
+function withRlsAdvisory<T>(tables: T[], summaries: PostgresTableSummary[]) {
+  const advisory = selectAdvisory([
+    buildRlsDisabledAdvisory(
+      summaries.map(({ schema, name, rls_enabled }) => ({
+        schema,
+        name,
+        rls_enabled,
+      }))
+    ),
+  ]);
+
+  return {
+    tables,
+    ...(advisory && { advisory }),
+  };
+}
+
 export function getDatabaseTools({
   database,
   projectId,
@@ -333,6 +378,21 @@ export function getDatabaseTools({
       ...databaseToolDefs.list_tables,
       inject: { project_id },
       execute: async ({ project_id, schemas, verbose }) => {
+        if (!verbose) {
+          // Compact output has no columns, keys or relationships, so skip
+          // reading them. Their cost grows with every column in the database.
+          const { query, parameters } = listTableSummariesSql(schemas);
+          const data = await database.executeSql(project_id, {
+            query,
+            parameters,
+            read_only: true,
+          });
+          const summaries = data.map((table) =>
+            postgresTableSummarySchema.parse(table)
+          );
+          return withRlsAdvisory(summaries.map(toCompactTable), summaries);
+        }
+
         const { query, parameters } = listTablesSql(schemas);
         const data = await database.executeSql(project_id, {
           query,
@@ -366,19 +426,14 @@ export function getDatabaseTools({
             name,
             ...table
           }) => {
-            const compactTable = {
-              name: `${schema}.${name}`,
+            const compactTable = toCompactTable({
+              schema,
+              name,
+              live_rows_estimate,
+              comment,
+              partition_of,
               ...table,
-              rows: live_rows_estimate,
-
-              // Omit fields when empty
-              ...(comment !== null && { comment }),
-              ...(partition_of !== null && { partition_of }),
-            };
-
-            if (!verbose) {
-              return compactTable;
-            }
+            });
 
             const foreign_key_constraints = relationships?.map(
               ({
@@ -462,20 +517,8 @@ export function getDatabaseTools({
             };
           }
         );
-        const advisory = selectAdvisory([
-          buildRlsDisabledAdvisory(
-            parsedTables.map(({ schema, name, rls_enabled }) => ({
-              schema,
-              name,
-              rls_enabled,
-            }))
-          ),
-        ]);
 
-        return {
-          tables,
-          ...(advisory && { advisory }),
-        };
+        return withRlsAdvisory(tables, parsedTables);
       },
     }),
     list_extensions: injectableTool({

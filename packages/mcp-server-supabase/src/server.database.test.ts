@@ -280,6 +280,105 @@ describe('tools', () => {
     );
   });
 
+  test('list_tables reads columns, keys and foreign keys only when verbose is true', async () => {
+    const platform = createSupabaseApiPlatform({
+      accessToken: ACCESS_TOKEN,
+      apiUrl: API_URL,
+    });
+    const executeSql = vi.spyOn(platform.database!, 'executeSql');
+    const { callTool } = await setup({ platform });
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(
+      'create table test (id integer generated always as identity primary key)'
+    );
+
+    const catalogs = /\bpg_(attribute|index|constraint)\b/;
+
+    for (const verbose of [false, true]) {
+      executeSql.mockClear();
+      await callTool({
+        name: 'list_tables',
+        arguments: { project_id: project.id, schemas: ['public'], verbose },
+      });
+
+      expect(executeSql).toHaveBeenCalledOnce();
+      const [, { query }] = executeSql.mock.calls[0]!;
+      if (verbose) {
+        expect(query).toMatch(catalogs);
+      } else {
+        expect(query).not.toMatch(catalogs);
+      }
+    }
+  });
+
+  test('list_tables compact output matches the summary fields of verbose output', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create schema archive;
+      create table users (id integer generated always as identity primary key);
+      alter table users enable row level security;
+      comment on table users is 'People who sign in';
+      create table orders (
+        id integer generated always as identity primary key,
+        user_id integer references users(id)
+      );
+      insert into users default values;
+      analyze users;
+      create table events (id int, created_at date) partition by range (created_at);
+      create table archive.events_2024 partition of events
+        for values from ('2024-01-01') to ('2025-01-01');
+    `);
+
+    const listTables = (verbose: boolean) =>
+      callTool({
+        name: 'list_tables',
+        arguments: {
+          project_id: project.id,
+          schemas: ['public', 'archive'],
+          verbose,
+        },
+      });
+
+    const compact = await listTables(false);
+    const verbose = await listTables(true);
+
+    expect(compact.tables).toHaveLength(4);
+    expect(compact.tables).toEqual(
+      verbose.tables.map(
+        ({
+          columns,
+          primary_keys,
+          foreign_key_constraints,
+          ...summary
+        }: Record<string, unknown>) => summary
+      )
+    );
+    expect(compact.tables).toContainEqual({
+      name: 'public.users',
+      rls_enabled: true,
+      rows: expect.any(Number),
+      comment: 'People who sign in',
+    });
+    expect(compact.tables).toContainEqual({
+      name: 'archive.events_2024',
+      rls_enabled: false,
+      rows: 0,
+      partition_of: 'public.events',
+    });
+    expect(compact.advisory).toEqual(verbose.advisory);
+  });
+
   test('list tables returns columns in ordinal position order after ALTER COLUMN', async () => {
     const { callTool } = await setup();
 
