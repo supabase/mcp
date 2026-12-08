@@ -2,14 +2,18 @@ import type { CallToolResult } from '@modelcontextprotocol/client';
 import type {
   App,
   McpUiHostCapabilities,
-  McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps';
 import { useApp } from '@modelcontextprotocol/ext-apps/react';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { callTool as callServerTool, type CallTool } from './call-tool';
 import { type SendMessage, sendMessage } from './send-message';
-import { capture, linkDestination, type Track } from './telemetry';
+import {
+  linkDestination,
+  type OwnEvents,
+  type Track,
+  type ViewEvents,
+} from './telemetry';
 import {
   parseToolResult,
   readTelemetryConfig,
@@ -17,12 +21,21 @@ import {
   readViewInstanceId,
   VIEW_INSTANCE_ID_META_KEY,
 } from './tool-result';
+import {
+  declaredDisplayModes,
+  layoutOf,
+  type ViewDisplayMode,
+} from './use-display-mode';
+import { type HostContext, useHostContext } from './use-host-context';
 import { useHostStyles } from './use-host-styles';
 import {
-  registerViewTool,
-  type ViewTool,
-  type ViewToolHandle,
-} from './view-tools';
+  type TrackedDisplayMode,
+  useTrackedDisplayMode,
+} from './use-tracked-display-mode';
+import { generalOnly, useViewTelemetry } from './use-view-telemetry';
+import { type McpViewTool, useViewTools } from './use-view-tools';
+
+export type { McpViewTool } from './use-view-tools';
 
 export type ToolCallState<T> =
   | { status: 'loading' }
@@ -40,18 +53,17 @@ export type UpdateModelContext = (
   params: Parameters<App['updateModelContext']>[0]
 ) => Promise<void>;
 
-/** A view tool (see `view-tools.ts`) as the view has it in one render. */
-export type McpViewTool = ViewTool & {
-  /**
-   * Hides the tool from the host for good: once a render says so, it is never
-   * enabled again.
-   */
-  disabled?: boolean;
-};
+/** No events of a view's own: it sends the general ones only. */
+type NoOwnEvents = Record<never, never>;
 
-export type McpViewOptions<T> = {
+export type McpViewOptions<T, Own extends OwnEvents = NoOwnEvents> = {
   /** The view's name in product telemetry, shared with the server's logs. */
   view: McpAppsTelemetry.View;
+  /**
+   * The view's own product events (see `telemetry.ts`), which `track` sends
+   * besides the general ones. Read once, when the view mounts.
+   */
+  events?: Own;
   /**
    * The tools the model can call. Registered once, before the view connects
    * so the handshake declares them: which tools there are, and their names
@@ -70,30 +82,56 @@ export type McpViewOptions<T> = {
   read?: (result: CallToolResult) => T;
 };
 
-export type McpView<T> = {
+export type McpView<T, Own extends OwnEvents = NoOwnEvents> = {
   toolCall: ToolCallState<T>;
   /** The connected app, `null` until the host handshake completes. */
   app: App | null;
   /** Arguments of the tool call the view was opened for, once received. */
   input: Record<string, unknown> | undefined;
-  hostContext: McpUiHostContext | undefined;
+  hostContext: HostContext['hostContext'];
+  /**
+   * Calls `listener` with each new host context, in the same tick as the
+   * update to `hostContext` (see `useHostContext`). Stable.
+   */
+  onHostContextChange: HostContext['onHostContextChange'];
+  /**
+   * The display modes the view declared to the host, from its HTML (see
+   * `declaredDisplayModes`): `['inline']` unless the server allowed
+   * fullscreen.
+   */
+  displayModes: readonly ViewDisplayMode[];
   /** What the host supports, once connected (empty until then). */
   hostCapabilities: McpUiHostCapabilities;
+  /**
+   * The display mode the view is shown in, for product events: the host's
+   * answer to the last `requestDisplayMode`, or its host context, whichever
+   * came last. Undefined until the host says. Stable.
+   */
+  currentDisplayMode: TrackedDisplayMode['currentDisplayMode'];
+  /**
+   * Asks the host to show the view in `mode`, and resolves with the mode the
+   * host set, which can be unchanged. Only the expand button calls it, so
+   * telemetry records a change it makes with `source: 'expand_button'`, and
+   * an unchanged answer as `mcp_app_display_mode_declined`. Rejects when the
+   * request fails. Undefined until the app is connected.
+   */
+  requestDisplayMode: TrackedDisplayMode['requestDisplayMode'] | undefined;
   /** Dashboard base URL the server links to, from the tool result's `_meta`. */
   dashboardUrl: string;
   /** Server-minted view instance ID from the tool result's `_meta`. */
   viewInstanceId: string | undefined;
   /**
-   * Sends a product event (see `telemetry.ts`). Stable, and a no-op unless
-   * the tool result configured telemetry and carried a view instance ID.
+   * Sends a product event: a general one or one of the view's `events` (see
+   * `telemetry.ts`). Stable, and a no-op unless the tool result configured
+   * telemetry and carried a view instance ID.
    */
-  track: Track;
+  track: Track<ViewEvents<Own>>;
   /**
    * Returns a `track` fixed to the current view instance, for an event sent
    * after an await: a newer tool result while it waits doesn't take the event
    * over. Stable.
    */
-  snapshotTrack: () => Track;
+  snapshotTrack: () => Track<ViewEvents<Own>>;
   /**
    * Calls a tool on the originating server; undefined until the app is
    * connected, and when the host can't proxy tool calls.
@@ -120,91 +158,51 @@ export type McpView<T> = {
   updateModelContext: UpdateModelContext | undefined;
 };
 
-/** What `track` sends with: the telemetry config, view instance and app. */
-type TelemetryState = {
-  config?: McpAppsTelemetry.Config;
-  viewInstanceId?: string;
-  app?: App;
-};
-
 /**
  * Connects a view to its host. Returns the state of the tool call the view
  * was opened for (its result once it arrives, as the view's `read` option
- * reads it: the JSON text by default), the app, the tool input, the host context and
- * capabilities, and helpers built on them (`callTool`, `inputText`,
+ * reads it: the JSON text by default), the app, the tool input, the host context
+ * (and a way to hear each change of it) and capabilities, and helpers built on them (`callTool`, `inputText`,
  * `openLink`, `sendMessage`, `updateModelContext`, `track`). A helper is
  * undefined when the host can't do what it does. Also registers the view's
- * `tools`, applies the host's styles (see `useHostStyles`) and, where
- * telemetry is configured, tracks the view's mount once per view instance.
+ * `tools`, applies the host's styles (see `useHostStyles`), reports the
+ * view's size to the host while the view sets its own height and, where
+ * telemetry is configured, tracks the view's mount once per view instance and
+ * each change of display mode after it.
  */
-export function useMcpView<T>(
+export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
   name: string,
-  options: McpViewOptions<T>
-): McpView<T> {
+  options: McpViewOptions<T, Own>
+): McpView<T, Own> {
   const [toolCall, setToolCall] = useState<ToolCallState<T>>({
     status: 'loading',
   });
   const [input, setInput] = useState<Record<string, unknown>>();
-  const [hostContext, setHostContext] = useState<McpUiHostContext>();
+  const { hostContext, onHostContextChange, readHostContext } =
+    useHostContext();
   // Older servers don't send it; they only link to production.
   const [dashboardUrl, setDashboardUrl] = useState(
     'https://supabase.com/dashboard'
   );
   const [viewInstanceId, setViewInstanceId] = useState<string>();
-
-  // What `track` sends with, as of the latest tool result and connection, so
-  // `track` can stay stable.
-  const telemetry = useRef<TelemetryState>({});
-  const telemetryView = options.view;
-  const trackWith = useCallback(
-    (state: TelemetryState): Track =>
-      (event, properties) => {
-        const { config, viewInstanceId, app } = state;
-        if (!config || !viewInstanceId || !app) return;
-        let host: { name?: string; version?: string } | undefined;
-        try {
-          host = app.getHostVersion();
-        } catch {
-          host = undefined;
-        }
-        capture(
-          { config, view: telemetryView, viewInstanceId, host },
-          event,
-          properties
-        );
-      },
-    [telemetryView]
-  );
-  const track = useCallback<Track>(
-    (event, properties) => trackWith(telemetry.current)(event, properties),
-    [trackWith]
-  );
-  const snapshotTrack = useCallback(
-    () => trackWith({ ...telemetry.current }),
-    [trackWith]
-  );
-
-  // `tools` as of the latest render: calls run its handlers, and a tool it
-  // disables stays disabled.
-  const latestTools = useRef(options.tools);
-  // All of them, so disabling reaches each: `<StrictMode>` creates the app
-  // twice in development.
-  const registrations = useRef<{ name: string; handle: ViewToolHandle }[]>([]);
-  const disabledTools = useRef(new Set<string>());
-  useEffect(() => {
-    latestTools.current = options.tools;
-    for (const tool of options.tools?.() ?? []) {
-      if (!tool.disabled || disabledTools.current.has(tool.name)) continue;
-      disabledTools.current.add(tool.name);
-      for (const { name, handle } of registrations.current) {
-        if (name === tool.name) handle.disable();
-      }
-    }
+  // Read before the app is created: the handshake declares them.
+  const [displayModes] = useState(declaredDisplayModes);
+  const telemetry = useViewTelemetry<Own>({
+    view: options.view,
+    events: options.events,
   });
+  const { track, snapshotTrack } = telemetry;
+  // Before `useApp`, so its effect registers the tools with what this
+  // render disabled.
+  const registerTools = useViewTools({ tools: options.tools });
 
   const { app, error } = useApp({
     appInfo: { name, version: '0.0.0' },
-    capabilities: { availableDisplayModes: ['inline'] },
+    capabilities: { availableDisplayModes: [...displayModes] },
+    // Size reports are started and stopped below, by layout.
+    autoResize: false,
+    // Runs before the app connects: every handler and tool set here is in
+    // place for the handshake, so no notification after it is missed.
     onAppCreated: (app) => {
       app.ontoolinput = ({ arguments: args }) => setInput(args);
       app.ontoolresult = (result) => {
@@ -212,8 +210,10 @@ export function useMcpView<T>(
         const metaUrl = result._meta?.['supabase.com/dashboardUrl'];
         if (typeof metaUrl === 'string') setDashboardUrl(metaUrl);
         const instanceId = readViewInstanceId(result);
-        telemetry.current.viewInstanceId = instanceId;
-        telemetry.current.config = readTelemetryConfig(result);
+        telemetry.update({
+          viewInstanceId: instanceId,
+          config: readTelemetryConfig(result),
+        });
         setViewInstanceId(instanceId);
         if (result.isError) {
           setToolCall({
@@ -236,44 +236,46 @@ export function useMcpView<T>(
       app.ontoolcancelled = ({ reason }) => {
         setToolCall({ status: 'cancelled', reason });
       };
-      app.onhostcontextchanged = (changed) =>
-        setHostContext((current) => ({ ...current, ...changed }));
-      for (const tool of latestTools.current?.() ?? []) {
-        const handle = registerViewTool(app, {
-          name: tool.name,
-          description: tool.description,
-          handler: () =>
-            (
-              latestTools.current?.().find(({ name }) => name === tool.name) ??
-              tool
-            ).handler(),
-        });
-        registrations.current.push({ name: tool.name, handle });
-        if (disabledTools.current.has(tool.name)) handle.disable();
-      }
+      app.onhostcontextchanged = () => readHostContext(app);
+      registerTools(app);
     },
   });
 
+  const updateTelemetry = telemetry.update;
   useEffect(() => {
-    telemetry.current.app = app ?? undefined;
-    if (app) setHostContext((current) => app.getHostContext() ?? current);
-  }, [app]);
+    updateTelemetry({ app: app ?? undefined });
+    // After `app` is set for `track`, so a listener can send an event.
+    if (app) readHostContext(app);
+  }, [app, updateTelemetry, readHostContext]);
+
+  const reportsSize = layoutOf(hostContext ?? app?.getHostContext()) === 'fit';
+  useEffect(() => {
+    if (!app || !reportsSize) return;
+    return app.setupSizeChangedNotifications();
+  }, [app, reportsSize]);
 
   // Once per view instance: not again on a re-render or under <StrictMode>,
   // but again for a later tool result with a new instance ID.
   const mountedInstance = useRef<string>(undefined);
   const ready = toolCall.status === 'ready';
   const displayMode = hostContext?.displayMode;
+  const telemetryNow = telemetry.current;
   useEffect(() => {
-    const { config, viewInstanceId: instanceId } = telemetry.current;
+    const { config, viewInstanceId: instanceId } = telemetryNow();
     if (!ready || !app || !config || !instanceId) return;
     if (mountedInstance.current === instanceId) return;
     mountedInstance.current = instanceId;
     // The host context may not be in state yet when the result comes first.
-    track('mcp_app_view_mounted', {
+    generalOnly(track)('mcp_app_view_mounted', {
       display_mode: displayMode ?? app.getHostContext()?.displayMode,
     });
-  }, [ready, app, viewInstanceId, displayMode, track]);
+  }, [ready, app, viewInstanceId, displayMode, track, telemetryNow]);
+
+  // After the mount event, so a change in the same commit is sent after it.
+  const { currentDisplayMode, requestDisplayMode } = useTrackedDisplayMode({
+    displayMode,
+    telemetry,
+  });
 
   useHostStyles(app, hostContext);
 
@@ -283,7 +285,11 @@ export function useMcpView<T>(
     app,
     input,
     hostContext,
+    onHostContextChange,
+    displayModes,
     hostCapabilities,
+    currentDisplayMode,
+    requestDisplayMode: app ? requestDisplayMode : undefined,
     dashboardUrl,
     viewInstanceId,
     track,
@@ -295,10 +301,10 @@ export function useMcpView<T>(
               app,
               name,
               args,
-              telemetry.current.viewInstanceId
+              telemetry.current().viewInstanceId
                 ? {
                     [VIEW_INSTANCE_ID_META_KEY]:
-                      telemetry.current.viewInstanceId,
+                      telemetry.current().viewInstanceId,
                   }
                 : undefined
             )
@@ -311,8 +317,9 @@ export function useMcpView<T>(
       app && hostCapabilities.openLinks
         ? (url) => {
             // Records the click (intent), not that the host opened the link.
-            track('mcp_app_link_requested', {
+            generalOnly(track)('mcp_app_link_requested', {
               destination: linkDestination(url, dashboardUrl),
+              display_mode: currentDisplayMode(),
             });
             void app.openLink({ url });
           }

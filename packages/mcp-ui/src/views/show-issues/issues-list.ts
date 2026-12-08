@@ -1,8 +1,12 @@
 /**
  * What the issues view has loaded, is loading, or failed to load. Pure: the
- * wiring runs the `fetchPage` effects and sends back `pageLoaded` or
- * `pageFailed` with the request's id. Which view page is on screen is view
- * state, outside this machine; `pageWindow` maps one onto the loaded items.
+ * caller hands out request ids (each event that may make a request carries
+ * the id it would get), the wiring runs the `fetchPage` effects and sends
+ * back `pageLoaded` or `pageFailed` with the request's id. Which view page is on screen is view
+ * state, outside this machine; `pageWindow` maps one onto the loaded items
+ * in fit layout, and fill layout shows them all (`presentAppending` in
+ * `list-model.ts`). Both layouts draw the same listing, so switching between
+ * them keeps every loaded row.
  */
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
 import type { InvalidCursorCode } from '@supabase/mcp-server-supabase/show-issues';
@@ -30,8 +34,12 @@ export type Tail =
   /** More exist, none requested. */
   | { status: 'more'; cursor: string }
   | { status: 'loading'; cursor: string }
-  /** Loading more failed. Refresh starts over from the first page. */
-  | { status: 'failed'; message: string }
+  /**
+   * Loading more failed. Refresh starts over from the first page; `retry`
+   * asks for the same page again with `cursor`, which is absent when the
+   * server rejected it.
+   */
+  | { status: 'failed'; message: string; cursor?: string }
   /** More exist, but this host can't fetch them: the list stays partial. */
   | { status: 'unreachable' };
 
@@ -59,8 +67,11 @@ export type Listing =
 
 export type State = {
   listing: Listing;
-  /** The id of the newest request: only its answer is accepted. */
-  lastRequest: number;
+  /**
+   * The id of the request in flight, whose answer is the only one accepted.
+   * Absent when none is: then every answer is stale.
+   */
+  awaiting?: number;
 };
 
 export type Event =
@@ -76,9 +87,15 @@ export type Event =
     }
   /** The tool call that opened the view gave no list, and why. */
   | { type: 'openFailed'; reason: string }
-  /** Load the next server page. */
-  | { type: 'more' }
-  | { type: 'refresh' }
+  /** Load the next server page, as request `id`. */
+  | { type: 'more'; id: number }
+  /**
+   * Load the next server page again, as request `id`, after it failed with a
+   * cursor to retry.
+   */
+  | { type: 'retry'; id: number }
+  /** Load the first page again, as request `id`. */
+  | { type: 'refresh'; id: number }
   /** The answer to the request with this `id`. */
   | { type: 'pageLoaded'; id: number; page: ParsedIssuesPage; dropped: number }
   | {
@@ -104,20 +121,38 @@ export const INVALID_CURSOR_CODE: InvalidCursorCode = 'invalid_cursor';
 
 export const initialIssuesList: State = {
   listing: { status: 'opening' },
-  lastRequest: 0,
 };
 
-/** Moves to `listing` and fetches the page after `cursor`, as the newest request. */
+/**
+ * Moves to `listing` and fetches the page after `cursor` as request `id`,
+ * the one answer then accepted.
+ */
 function fetching(
-  state: State,
   listing: Listing,
+  id: number,
   cursor: string | null
 ): { state: State; effects: Effect[] } {
-  const request: PageRequest = { id: state.lastRequest + 1, cursor };
+  const request: PageRequest = { id, cursor };
   return {
-    state: { ...state, listing, lastRequest: request.id },
+    state: { listing, awaiting: id },
     effects: [{ type: 'fetchPage', request }],
   };
+}
+
+/** Moves to `listing` on the awaited answer: nothing is in flight after it. */
+const answered = (listing: Listing): { state: State } => ({
+  state: { listing },
+});
+
+/**
+ * A new list that loads its first page as request `id`: a category the view
+ * has not loaded yet.
+ */
+export function loadingList(id: number): {
+  state: State;
+  effects: Effect[];
+} {
+  return fetching({ status: 'loading' }, id, null);
 }
 
 const tailOf = (page: ParsedIssuesPage, canFetch: boolean): Tail => {
@@ -183,74 +218,76 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
         return null;
       }
       return fetching(
-        state,
         {
           ...listing,
           tail: { status: 'loading', cursor: listing.tail.cursor },
         },
+        event.id,
+        listing.tail.cursor
+      );
+
+    case 'retry':
+      if (
+        listing.status !== 'ready' ||
+        listing.tail.status !== 'failed' ||
+        !listing.tail.cursor
+      ) {
+        return null;
+      }
+      return fetching(
+        {
+          ...listing,
+          tail: { status: 'loading', cursor: listing.tail.cursor },
+        },
+        event.id,
         listing.tail.cursor
       );
 
     case 'refresh':
       // Already loading the first page: don't fetch it twice.
       if (listing.status === 'loading') return null;
-      return fetching(state, { status: 'loading' }, null);
+      return fetching({ status: 'loading' }, event.id, null);
 
     case 'pageLoaded': {
-      if (event.id !== state.lastRequest) return null;
+      if (event.id !== state.awaiting) return null;
       if (listing.status === 'loading') {
-        return {
-          state: {
-            ...state,
-            listing: firstPage(event.page, event.dropped, true),
-          },
-        };
+        return answered(firstPage(event.page, event.dropped, true));
       }
       if (listing.status !== 'ready' || listing.tail.status !== 'loading') {
         return null;
       }
       const { page } = event;
-      return {
-        state: {
-          ...state,
-          listing: {
-            ...listing,
-            items: appendNew(listing.items, page.issues),
-            // The newest total wins; the server sends it on every page.
-            total: page.total ?? listing.total,
-            checks: page.checks,
-            dropped: listing.dropped + event.dropped,
-            tail: tailOf(page, true),
-          },
-        },
-      };
+      return answered({
+        ...listing,
+        items: appendNew(listing.items, page.issues),
+        // The newest total wins; the server sends it on every page.
+        total: page.total ?? listing.total,
+        checks: page.checks,
+        dropped: listing.dropped + event.dropped,
+        tail: tailOf(page, true),
+      });
     }
 
     case 'pageFailed': {
-      if (event.id !== state.lastRequest) return null;
+      if (event.id !== state.awaiting) return null;
       if (listing.status === 'loading') {
-        return {
-          state: {
-            ...state,
-            listing: { status: 'failed', message: event.message },
-          },
-        };
+        return answered({ status: 'failed', message: event.message });
       }
       if (listing.status !== 'ready' || listing.tail.status !== 'loading') {
         return null;
       }
       // A rejected cursor means the list changed shape (or a server of
-      // another version): say so, rather than the server's message.
-      const message =
+      // another version): say so, rather than the server's message, and
+      // keep no cursor to retry with.
+      const tail: Tail =
         event.code === INVALID_CURSOR_CODE
-          ? LIST_CHANGED_MESSAGE
-          : event.message;
-      return {
-        state: {
-          ...state,
-          listing: { ...listing, tail: { status: 'failed', message } },
-        },
-      };
+          ? { status: 'failed', message: LIST_CHANGED_MESSAGE }
+          : {
+              status: 'failed',
+              message: event.message,
+              cursor: listing.tail.cursor,
+            };
+      return answered({ ...listing, tail });
     }
   }
 };

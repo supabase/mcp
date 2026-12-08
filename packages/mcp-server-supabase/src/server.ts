@@ -51,7 +51,9 @@ import { getStorageTools } from './tools/storage-tools.js';
 import { viewOnlyToolSet, writeToolSet } from './tools/tool-schemas.js';
 import {
   CURRENT_ELICITATION_TOOLS,
+  CURRENT_VIEW_TOOLS,
   type ElicitationToolName,
+  type ViewToolName,
   type FeatureGroup,
 } from './types.js';
 import { DEFAULT_DASHBOARD_URL, parseFeatureGroups } from './util.js';
@@ -251,6 +253,7 @@ function buildSupabaseMcpServer(
     readOnly,
     features,
     experimentalApps = false,
+    openaiPluginExtensions = false,
     contentApiUrl = 'https://supabase.com/docs/api/graphql',
     dashboardUrl: rawDashboardUrl = DEFAULT_DASHBOARD_URL,
     onToolCall,
@@ -333,6 +336,9 @@ function buildSupabaseMcpServer(
                   : 'hidden',
               enabledFeatures,
               telemetry: appsTelemetry,
+              allowedDisplayModes: openaiPluginExtensions
+                ? ['fullscreen', 'inline']
+                : ['inline'],
             });
           }
         : undefined,
@@ -356,7 +362,9 @@ function buildSupabaseMcpServer(
     classifyTool: (name) =>
       (CURRENT_ELICITATION_TOOLS as readonly string[]).includes(name)
         ? (name as ElicitationToolName)
-        : 'other',
+        : (CURRENT_VIEW_TOOLS as readonly string[]).includes(name)
+          ? (name as ViewToolName)
+          : 'other',
     requestState: verificationCodec && {
       // The codec checks the MAC before expiry, so 'expired' means an
       // authentic token. Every other failure still becomes the SDK's -32602.

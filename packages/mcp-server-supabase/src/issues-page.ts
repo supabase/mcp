@@ -30,14 +30,36 @@ export const issueSummarySchema = z.object({
   affected_count: z.number().int().nonnegative(),
 });
 
+const countSchema = z.number().int().nonnegative();
+
+/**
+ * How many issues each category of the whole project has, whatever `type` a
+ * page is cut for, counted as pages count them (without `info`). A category
+ * whose check failed is `null`, not 0, and one the platform does not offer
+ * (`health`, on some platforms) is absent.
+ */
+export const issueCountsSchema = z.object({
+  /** The issues of every category that could be read. */
+  all: countSchema,
+  security: countSchema.nullable().optional(),
+  performance: countSchema.nullable().optional(),
+  health: countSchema.nullable().optional(),
+});
+
 export const issuesPageSchema = z.object({
   issues: z.array(issueSummarySchema),
-  total: z.number().int().nonnegative(),
+  total: countSchema,
+  /**
+   * Only on a first page: from `show_issues`, and from `app_paginate_issues`
+   * without a cursor, which is how the view refreshes.
+   */
+  counts: issueCountsSchema.optional(),
   checks: issuesResultSchema.shape.checks,
   next_cursor: z.string().nullable(),
 });
 
 export type IssueSummary = z.infer<typeof issueSummarySchema>;
+export type IssueCounts = z.infer<typeof issueCountsSchema>;
 export type IssuesPage = z.infer<typeof issuesPageSchema>;
 
 export type SortKey = [
@@ -126,6 +148,40 @@ function toSummary(issue: Issue): IssueSummary | undefined {
     severity: issue.severity,
     affected_count: issue.affected_count,
   };
+}
+
+/** The part of a whole project's `result` that `type` covers. */
+export function issuesOfType(
+  result: IssuesResult,
+  type: IssueType
+): IssuesResult {
+  if (type === 'all') return result;
+  return {
+    issues: result.issues.filter((issue) => issue.category === type),
+    checks: result.checks.filter((check) => check.type === type),
+  };
+}
+
+/**
+ * Counts each category of `result`, which must cover the whole project, as
+ * `readIssues(…, 'all')` returns it.
+ */
+export function countIssues(result: IssuesResult): IssueCounts {
+  const summaries = result.issues.flatMap((issue) => toSummary(issue) ?? []);
+  const counts: IssueCounts = { all: summaries.length };
+  for (const category of issueCategorySchema.options) {
+    const statuses = result.checks
+      .filter((check) => check.type === category)
+      .map((check) => check.status);
+    if (statuses.includes('unavailable')) {
+      counts[category] = null;
+    } else if (statuses.includes('complete')) {
+      counts[category] = summaries.filter(
+        (issue) => issue.category === category
+      ).length;
+    }
+  }
+  return counts;
 }
 
 export type PageIssuesOptions = {

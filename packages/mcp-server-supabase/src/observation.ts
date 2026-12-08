@@ -3,13 +3,13 @@ import type {
   RequestObservation as CoreRequestObservation,
   RequestObserver as CoreRequestObserver,
 } from '@supabase/mcp-utils';
-import type { ElicitationToolName } from './types.js';
+import type { ElicitationToolName, ViewToolName } from './types.js';
 import type { McpAppTrigger, McpAppView } from './apps/index.js';
 import type { IssuesTelemetrySummary } from './issues.js';
 
 export type { ObservationEnd, ObservedMethod } from '@supabase/mcp-utils';
 
-export type ObservedTool = ElicitationToolName | 'other';
+export type ObservedTool = ElicitationToolName | ViewToolName | 'other';
 
 export type ConfirmationFeature = 'cost' | 'destructive_sql' | 'notebook';
 
@@ -35,6 +35,7 @@ export type McpAppsToolCallFact = Readonly<{
   view: McpAppView;
   apps_enabled: boolean;
   view_instance_id?: string;
+  /** Who caused the load: the agent, or the view (`ui`). */
   trigger?: McpAppTrigger;
 }>;
 

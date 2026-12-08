@@ -1,18 +1,27 @@
 /**
- * Handing the selected issues to the assistant with one message: how the
- * last one went, and how this host offers it. The view machine
+ * Handing issues to the assistant with one message: how the last one went,
+ * where it was sent from, and how this host offers it. The view machine
  * (`view-state.ts`) moves between these states.
  */
+import type { IssueKey } from './issues-schema';
+
+/**
+ * Where a hand-off was sent from: the selection bar's "Review selected", or
+ * one issue's "Review this issue" in its detail.
+ */
+export type HandoffOrigin =
+  | { from: 'selection_bar' }
+  | { from: 'detail'; issue: IssueKey };
 
 export type Handoff =
   | { status: 'idle' }
-  | { status: 'sending' }
+  | ({ status: 'sending' } & HandoffOrigin)
   /**
    * The host took the message. It may still ask the user before sending it,
    * so this means "handed to chat", not "sent".
    */
-  | { status: 'handed' }
-  | { status: 'failed'; message: string };
+  | ({ status: 'handed' } & HandoffOrigin)
+  | ({ status: 'failed'; message: string } & HandoffOrigin);
 
 /** How the user hands the selected issues to the assistant on this host. */
 export type ReviewAction =

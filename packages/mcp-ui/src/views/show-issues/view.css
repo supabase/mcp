@@ -4,6 +4,8 @@
    * footer with the pager and the selection. Every row is one line of title
    * and one of meta, so the view's height is known without measuring, and it
    * never scrolls inside (hosts clip inline views rather than scroll them).
+   * That is fit layout; fill layout, where the host fixes the height, is at
+   * the end of this rule.
    */
   :where(.show-issues) {
     /* One row's height, borders included. */
@@ -37,7 +39,8 @@
        `@container style(…)` beside its other rules. Narrow is the width
        too small for the pager and the actions on one line; very narrow,
        also too small for "Handed to chat" beside Review (and is narrow
-       too). */
+       too). Wide (fill layout only) is room for an issue's detail beside
+       the list rather than in its place. */
     :where([data-slot="content"]) {
       display: flex;
       flex-direction: column;
@@ -49,6 +52,10 @@
 
       @container show-issues (width < 19rem) {
         --sb-view-show-issues-very-narrow: true;
+      }
+
+      @container show-issues (width >= 45rem) {
+        --sb-view-show-issues-wide: true;
       }
     }
 
@@ -68,7 +75,16 @@
     }
 
     /* Icon-only and square, as tall as the footer's small buttons. The
-       border stays, transparent, so the size matches the other buttons. */
+       border stays, transparent, so the size matches the other buttons.
+       Expand, when the host offers fullscreen, sits just before Refresh. */
+    :where([data-slot="header"] [data-slot="expand"]) {
+      flex: none;
+      justify-content: center;
+      margin-inline-start: auto;
+      padding: var(--sb-control-compact-padding-block);
+      border-color: transparent;
+    }
+
     :where([data-slot="header"] [data-slot="refresh"]) {
       flex: none;
       justify-content: center;
@@ -84,6 +100,28 @@
       @container style(--sb-view-show-issues-narrow: true) {
         margin-inline-end: calc(-1.7px - 5px - var(--border-width-regular));
         padding-inline-end: 5px;
+      }
+    }
+
+    /* Expand already pushes both to the end. */
+    :where([data-slot="expand"] + [data-slot="refresh"]) {
+      margin-inline-start: 0;
+    }
+
+    /* Back from an issue's detail, before the title: icon-only like
+       Refresh, its chevron's stroke on the content edge. A wide view shows
+       the list beside the detail, and the detail's own Close instead. */
+    :where([data-slot="header"] [data-slot="back"]) {
+      flex: none;
+      justify-content: center;
+      margin-inline: calc(-1 * var(--sb-view-show-issues-optical-inset))
+        calc(-1 * var(--sb-space-1));
+      padding: var(--sb-control-compact-padding-block);
+      border-color: transparent;
+
+      /* biome-ignore format: Biome writes "style (", a container name */
+      @container style(--sb-view-show-issues-wide: true) {
+        display: none;
       }
     }
 
@@ -136,6 +174,112 @@
         align-items: stretch;
         row-gap: var(--sb-space-2);
         padding-block-start: var(--sb-space-1);
+      }
+    }
+
+    /* Fill layout, where the host fixes the height: the view fills the
+       viewport and pads it by the host's safe area, so the selection bar,
+       pinned at the bottom, clears a composer drawn over it. No frame, so
+       the content reaches the edges. Under the header and the category
+       filter, `main` takes the rest of the height, and its list pane is the
+       only thing that scrolls. `main` is a grid of one column, which a wide
+       view can split to put a detail beside the list pane. */
+    &:where([data-layout="fill"]) {
+      position: fixed;
+      inset: 0;
+      padding: calc(var(--sb-inset-top) + var(--sb-space-3))
+        var(--sb-inset-right) calc(var(--sb-inset-bottom) + var(--sb-space-3))
+        var(--sb-inset-left);
+      border: 0;
+      border-radius: 0;
+      background: none;
+
+      :where([data-slot="content"]) {
+        block-size: 100%;
+      }
+
+      :where([data-slot="header"], .category-filter) {
+        flex: none;
+      }
+
+      :where([data-slot="main"]) {
+        display: grid;
+        flex: 1;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        min-block-size: 0;
+      }
+
+      /* An issue's detail is open. A narrow view has room for one pane:
+         the detail takes the list pane's place, in the same cell, and the
+         filter, which acts on the list, goes too (see `.category-filter`).
+         The list pane stays,
+         hidden, so it keeps its scroll position for Back. A wide view puts
+         them side by side, the list narrower. With nothing open there is no
+         second column. */
+      :where([data-detail="open"] > [data-slot="main"]) {
+        /* biome-ignore format: Biome writes "style (", a container name */
+        @container style(--sb-view-show-issues-wide: true) {
+          grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        }
+      }
+
+      :where([data-detail="open"] [data-slot="list-pane"]) {
+        visibility: hidden;
+
+        /* biome-ignore format: Biome writes "style (", a container name */
+        @container style(--sb-view-show-issues-wide: true) {
+          visibility: visible;
+        }
+      }
+
+      /* Scrolls on its own, under the same line as the list pane, and in a
+         wide view after a line between the two. */
+      :where([data-slot="main"] [data-slot="detail-pane"]) {
+        grid-area: 1 / 1;
+        min-block-size: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        border-block-start: var(--border-width-regular) solid
+          var(--sb-color-border);
+
+        /* biome-ignore format: Biome writes "style (", a container name */
+        @container style(--sb-view-show-issues-wide: true) {
+          grid-area: 1 / 2;
+          border-inline-start: var(--border-width-regular) solid
+            var(--sb-color-border);
+        }
+      }
+
+      /* Under a line that stays put, so rows scrolled up end there rather
+         than at the pane's open edge. The list's own top line would double
+         it, and notices start a step below it. */
+      :where([data-slot="main"] [data-slot="list-pane"]) {
+        grid-area: 1 / 1;
+        display: flex;
+        flex-direction: column;
+        gap: var(--sb-space-2);
+        min-block-size: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        border-block-start: var(--border-width-regular) solid
+          var(--sb-color-border);
+      }
+
+      :where([data-slot="list-pane"] > .issues-list:first-child) {
+        border-block-start: 0;
+      }
+
+      :where([data-slot="list-pane"] > [data-slot="notices"]:first-child) {
+        margin-block-start: var(--sb-space-2);
+      }
+
+      /* Under a line, so the rows scrolling under it end there. */
+      :where([data-slot="footer"]) {
+        flex: none;
+        padding-block-start: var(--sb-space-2);
+        border-block-start: var(--border-width-regular) solid
+          var(--sb-color-border);
       }
     }
   }
@@ -198,6 +342,95 @@
     }
   }
 
+  /*
+   * The category filter in fill layout: a button per category, wrapping onto
+   * a second line in a narrow view rather than scrolling. The one shown is
+   * pressed: filled, with a border; the others are quiet until hovered.
+   */
+  :where(.category-filter) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sb-space-1);
+    padding-inline: var(--sb-view-show-issues-padding-inline);
+
+    /* A narrow view with an issue's detail open shows the detail in the
+       list's place, so not the filter, which acts on the list. */
+    :where([data-detail="open"]) > & {
+      display: none;
+
+      /* biome-ignore format: Biome writes "style (", a container name */
+      @container style(--sb-view-show-issues-wide: true) {
+        display: flex;
+      }
+    }
+
+    :where([data-slot="option"]) {
+      flex: none;
+      border-color: transparent;
+      color: var(--sb-color-muted-foreground);
+
+      &:where(:hover:not(:disabled)) {
+        color: var(--sb-color-foreground);
+      }
+
+      &:where([aria-pressed="true"]) {
+        border-color: var(--sb-color-input);
+        background: var(--sb-color-muted);
+        color: var(--sb-color-foreground);
+      }
+    }
+
+    /* The category's count after its name, in figures of one width. */
+    :where([data-slot="option"] [data-slot="count"]) {
+      display: inline-flex;
+      align-items: center;
+      color: var(--sb-color-muted-foreground);
+      font-variant-numeric: tabular-nums;
+
+      /* Its check failed: a warning in place of the number. */
+      &:where([data-state="failed"]) {
+        color: var(--sb-color-warning);
+      }
+
+      /* The counts are on their way: a short number's width. */
+      &:where([data-state="loading"]) {
+        inline-size: 2ch;
+        block-size: 0.8em;
+        border-radius: var(--border-radius-md);
+        background: var(--sb-skeleton-background);
+        animation: var(--sb-skeleton-animation);
+      }
+    }
+  }
+
+  /*
+   * The end of the list in fill layout: "Load more" in the middle, or why
+   * loading more failed, from the start edge, with Retry at the end.
+   */
+  :where(.load-more) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sb-space-1) var(--sb-space-3);
+    padding: var(--sb-space-1) var(--sb-view-show-issues-padding-inline)
+      var(--sb-space-2);
+
+    &:where([data-state="failed"]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    :where([data-slot="action"]) {
+      flex: none;
+
+      /* Loading: pressing it does nothing until the page is in. */
+      &:where([aria-disabled="true"]) {
+        cursor: progress;
+      }
+    }
+  }
+
   /* One issue: checkbox (where issues can be selected), severity bars, then
      title over meta. */
   :where(.issue-row) {
@@ -225,6 +458,46 @@
       flex: none;
       margin: 0;
       accent-color: var(--sb-color-foreground);
+    }
+
+    /* Fill layout: the row's main area, then a details button at its end,
+       joined to it like the last segment of a segmented control. Each is
+       its own control, so each has its own hover: the main area's covers
+       the checkbox, the button's only itself. */
+    &:where([data-details]) {
+      display: flex;
+
+      :where([data-slot="target"], [data-slot="body"]) {
+        flex: 1;
+        min-inline-size: 0;
+      }
+    }
+
+    /* The whole row's height, after a line. Its focus ring is drawn inside
+       it, since the pane clips anything past its end edge. */
+    :where([data-slot="details"]) {
+      flex: none;
+      justify-content: center;
+      inline-size: calc(var(--sb-control-size) + var(--sb-space-2));
+      block-size: 100%;
+      padding: 0;
+      border: 0;
+      border-inline-start: var(--border-width-regular) solid
+        var(--sb-color-border);
+      border-radius: 0;
+      color: var(--sb-color-muted-foreground);
+      outline-offset: -2px;
+
+      &:where(:hover:not(:disabled)) {
+        background: var(--sb-color-muted);
+        color: var(--sb-color-foreground);
+      }
+
+      /* The issue whose detail is open. */
+      &:where([aria-current="true"]) {
+        background: var(--sb-color-muted);
+        color: var(--sb-color-foreground);
+      }
     }
 
     :where([data-slot="text"]) {
@@ -572,6 +845,198 @@
       @container style(--sb-view-show-issues-narrow: true) {
         margin-inline-start: -2px;
       }
+    }
+  }
+
+  /*
+   * One issue in full (fill layout): the title, with Close at its end in a
+   * wide view, the severity and category, then the description, the
+   * affected objects, the docs link and the actions, in one column. Long
+   * names and text wrap rather than being cut short.
+   */
+  :where(.issue-detail) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sb-space-3);
+    padding: var(--sb-space-3) var(--sb-view-show-issues-padding-inline);
+    overflow-wrap: anywhere;
+
+    :where([data-slot="title-row"]) {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--sb-space-2);
+    }
+
+    :where([data-slot="title-row"] [data-slot="title"]) {
+      flex: 1;
+      margin: 0;
+      font-size: var(--font-text-md-size);
+      font-weight: var(--font-weight-medium);
+      line-height: var(--font-text-md-line-height);
+    }
+
+    /* Only in a wide view; a narrow one has Back in the view's header. Its
+       text ends on the content edge. */
+    :where([data-slot="title-row"] [data-slot="close"]) {
+      display: none;
+      flex: none;
+      margin-inline-end: calc(-1 * var(--sb-view-show-issues-optical-inset));
+
+      /* biome-ignore format: Biome writes "style (", a container name */
+      @container style(--sb-view-show-issues-wide: true) {
+        display: inline-flex;
+      }
+    }
+
+    :where([data-slot="meta"]) {
+      display: flex;
+      align-items: center;
+      gap: var(--sb-space-2);
+      margin-block-start: calc(-1 * var(--sb-space-2));
+      color: var(--sb-color-muted-foreground);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+    }
+
+    :where([data-slot="description"]) {
+      white-space: pre-line;
+    }
+
+    /* The description's lines and two objects, while the issue loads. */
+    :where([data-slot="skeleton-body"]) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sb-space-2);
+    }
+
+    :where([data-slot="skeleton-body"] [data-slot="skeleton"]) {
+      inline-size: 90%;
+      block-size: 0.8em;
+      border-radius: var(--border-radius-md);
+      background: var(--sb-skeleton-background);
+      animation: var(--sb-skeleton-animation);
+
+      &:where([data-width="short"]) {
+        inline-size: 50%;
+      }
+
+      &:where([data-width="block"]) {
+        inline-size: 100%;
+        block-size: 3em;
+      }
+    }
+
+    /* Why the issue couldn't be read, with Retry at the end. */
+    :where([data-slot="failure"]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: var(--sb-space-2) var(--sb-space-3);
+    }
+
+    :where([data-slot="affected"]) {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--sb-space-2);
+    }
+
+    :where([data-slot="affected"] [data-slot="affected-heading"]) {
+      margin: 0;
+      color: var(--sb-color-muted-foreground);
+      font-size: var(--font-text-xs-size);
+      font-weight: var(--font-weight-medium);
+      line-height: var(--font-text-xs-line-height);
+    }
+
+    /* One object a line: its type and name, its detail under them. */
+    :where([data-slot="objects"]) {
+      align-self: stretch;
+      margin: 0;
+      padding: 0;
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
+      list-style: none;
+    }
+
+    :where([data-slot="objects"] [data-slot="object"]) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--sb-space-1) var(--sb-space-2);
+      padding-block: var(--sb-space-2);
+      border-block-end: var(--border-width-regular) solid var(--sb-color-border);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+    }
+
+    :where([data-slot="object"] [data-slot="object-type"]) {
+      flex: none;
+      color: var(--sb-color-muted-foreground);
+    }
+
+    :where([data-slot="object"] [data-slot="object-name"]) {
+      min-inline-size: 0;
+    }
+
+    :where([data-slot="object"] [data-slot="object-detail"]) {
+      flex: 1 0 100%;
+      color: var(--sb-color-muted-foreground);
+    }
+
+    /* Its text on the content edge, like the other quiet buttons. */
+    :where([data-slot="affected"] [data-slot="show-more"]) {
+      margin-inline-start: calc(-1 * var(--sb-view-show-issues-optical-inset));
+    }
+
+    :where([data-slot="affected"] [data-slot="unsent"]) {
+      color: var(--sb-color-muted-foreground);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+    }
+
+    :where([data-slot="docs-link"]) {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      gap: var(--sb-space-1);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+    }
+
+    /* Under a line: the selection and Review, then the last hand-off of
+       this issue on a line of its own. */
+    :where([data-slot="actions"]) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sb-space-2);
+      padding-block-start: var(--sb-space-3);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
+    }
+
+    :where([data-slot="actions"] [data-slot="buttons"]) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sb-space-2);
+    }
+
+    :where([data-slot="actions"] [data-slot="handoff"]) {
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+
+      &:where([data-tone="success"]) {
+        color: var(--sb-color-primary);
+      }
+
+      &:where([data-tone="danger"]) {
+        color: var(--sb-color-destructive);
+      }
+    }
+
+    :where([data-slot="handoff"] [data-slot="handoff-icon"]) {
+      margin-inline-end: var(--sb-space-1);
+      vertical-align: -2px;
     }
   }
 }

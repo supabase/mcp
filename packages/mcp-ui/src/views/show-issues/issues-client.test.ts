@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CallTool } from '../../shared/call-tool';
-import { fetchIssuesPage } from './issues-client';
+import { fetchIssue, fetchIssuesPage } from './issues-client';
 import { OUT_OF_STEP_MESSAGE } from './issues-schema';
 
 function fakeCallTool(result: unknown) {
@@ -64,5 +64,60 @@ describe('fetchIssuesPage', () => {
     await expect(
       fetchIssuesPage(callTool, { type: 'all', cursor: null })
     ).rejects.toThrow('Project not found');
+  });
+});
+
+describe('fetchIssue', () => {
+  const summary = { id: row.id, category: 'security' } as const;
+  const object = (n: number) => ({
+    id: `object_${n}`,
+    resource: { type: 'table', name: `table_${n}`, schema: 'public' },
+    detail: `Detail ${n}`,
+    severity: 'warning',
+  });
+  const full = {
+    ...row,
+    description: 'Description',
+    source: 'lint',
+    docs_url: 'https://supabase.com/docs/lint',
+    affected: [object(1), { id: 'bad' }, object(2)],
+  };
+
+  it("asks for the row's issue by id and category, and the project when known", async () => {
+    const { callTool, mock } = fakeCallTool(full);
+    await fetchIssue(callTool, { issue: summary });
+    expect(mock).toHaveBeenLastCalledWith('app_get_issue', {
+      id: 'rls_disabled_in_public',
+      category: 'security',
+    });
+
+    await fetchIssue(callTool, {
+      issue: summary,
+      projectId: 'abcdefghijklmnopqrst',
+    });
+    expect(mock).toHaveBeenLastCalledWith('app_get_issue', {
+      id: 'rls_disabled_in_public',
+      project_id: 'abcdefghijklmnopqrst',
+      category: 'security',
+    });
+  });
+
+  it('returns the parsed issue, leaving out objects it cannot read', async () => {
+    const { callTool } = fakeCallTool(full);
+    await expect(fetchIssue(callTool, { issue: summary })).resolves.toEqual({
+      id: 'rls_disabled_in_public',
+      category: 'security',
+      description: 'Description',
+      docs_url: 'https://supabase.com/docs/lint',
+      affected_count: 3,
+      affected: [object(1), object(2)],
+    });
+  });
+
+  it('throws when the result is not an issue', async () => {
+    const { callTool } = fakeCallTool({ issues: [] });
+    await expect(fetchIssue(callTool, { issue: summary })).rejects.toThrow(
+      OUT_OF_STEP_MESSAGE
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 
 /**
@@ -104,8 +104,23 @@ function ignoreThrow(fn: () => void) {
   }
 }
 
+export type SupersessionOptions = {
+  /** Which views retire each other: only those with the same key. */
+  key: ViewKey;
+  /**
+   * When the server opened this view (its stamp's `at`). Until it is known,
+   * the view takes no part.
+   */
+  at: number | undefined;
+  /**
+   * Called once, when the view hears that a newer view with its key has
+   * opened: the view should retire, for good.
+   */
+  onSuperseded: () => void;
+};
+
 /**
- * Whether a newer view with the same key has opened, so this one should
+ * Tells the view when a newer view with the same key has opened, so it can
  * retire. Each tool call mounts a new view, and the older ones stay live
  * further up the chat.
  *
@@ -113,19 +128,29 @@ function ignoreThrow(fn: () => void) {
  * its key's channel (see `viewsChannelName`). A view that hears an older
  * stamp answers with its own, so an older view that mounts late (as when a
  * saved chat is reopened) still learns it is old. A view that hears a newer
- * stamp retires, for good.
+ * stamp is superseded.
  *
  * The scope keeps views in different conversations, where the host gives
  * one, apart. The channel opens only once its name is hashed. Without a stamp,
  * where the browser has no `BroadcastChannel` or `crypto.subtle`, or will not
- * let the view use them, the view takes no part and never retires. A channel
- * that opens but then fails to post still listens, and still answers if it
- * can.
+ * let the view use them, the view takes no part and is never superseded. A
+ * channel that opens but then fails to post still listens, and still answers
+ * if it can.
  */
-export function useSupersession(key: ViewKey, at: number | undefined) {
+export function useSupersession({
+  key,
+  at,
+  onSuperseded,
+}: SupersessionOptions) {
   const [id] = useState(newViewId);
-  const [retired, setRetired] = useState(false);
   const { view, project, scope } = key;
+
+  // The latest render's callback, without joining the channel again.
+  const latestOnSuperseded = useRef(onSuperseded);
+  useEffect(() => {
+    latestOnSuperseded.current = onSuperseded;
+  });
+  const superseded = useRef(false);
 
   useEffect(() => {
     if (at === undefined || typeof BroadcastChannel === 'undefined') return;
@@ -147,10 +172,13 @@ export function useSupersession(key: ViewKey, at: number | undefined) {
         if (!theirs) return;
         switch (compareStamps(mine, theirs)) {
           case 'newer':
-            setRetired(true);
+            if (superseded.current) break;
+            superseded.current = true;
+            latestOnSuperseded.current();
             break;
           case 'older':
-            // A retired view still answers: it is newer than the one asking.
+            // A superseded view still answers: it is newer than the one
+            // asking.
             ignoreThrow(() => opened.postMessage(mine));
             break;
         }
@@ -167,6 +195,4 @@ export function useSupersession(key: ViewKey, at: number | undefined) {
       if (open) ignoreThrow(() => open.close());
     };
   }, [view, project, scope, at, id]);
-
-  return retired;
 }

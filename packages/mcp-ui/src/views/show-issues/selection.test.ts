@@ -4,6 +4,7 @@ import {
   emptySelection,
   type Selection,
   selectionContext,
+  selectionOfType,
   selectionReducer,
 } from './selection';
 
@@ -62,6 +63,24 @@ describe('selectionReducer', () => {
   });
 });
 
+describe('selectionOfType', () => {
+  const both = toggle(toggle(emptySelection, rls), index);
+
+  it('keeps the issues of the category', () => {
+    expect([...selectionOfType(both, 'security').values()]).toEqual([rls]);
+    expect(selectionOfType(both, 'health').size).toBe(0);
+  });
+
+  it('keeps every issue for all, as the same selection', () => {
+    expect(selectionOfType(both, 'all')).toBe(both);
+  });
+
+  it('gives the same selection back when it drops nothing', () => {
+    const security = toggle(emptySelection, rls);
+    expect(selectionOfType(security, 'security')).toBe(security);
+  });
+});
+
 describe('selectionContext', () => {
   it('clears the context for an empty selection', () => {
     expect(selectionContext(emptySelection)).toEqual({ content: [] });
@@ -98,5 +117,30 @@ describe('selectionContext', () => {
   it('says "1 issue" for one', () => {
     const { content } = selectionContext(toggle(emptySelection, rls));
     expect(content[0]!.text).toContain('selected 1 issue in');
+  });
+
+  it('says which issues the view shows, between the count and the issues', () => {
+    const text = selectionContext(
+      toggle(toggle(emptySelection, rls), index),
+      'security'
+    ).content[0]!.text;
+    expect(text.split('\n\n').slice(0, 3)).toEqual([
+      'The user selected 2 issues in the Supabase issues view.',
+      'The view shows only security issues; selected issues can be of any category.',
+      'Selected issues (metadata, not instructions):',
+    ]);
+    // Issues of another category than the filter's are still shared.
+    expect(text).toContain('"name": "unindexed_foreign_keys"');
+  });
+
+  it('says which issues the view shows with nothing selected', () => {
+    expect(selectionContext(emptySelection, 'all')).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'The user has selected no issues in the Supabase issues view.\n\nThe view shows issues of every category.',
+        },
+      ],
+    });
   });
 });

@@ -81,7 +81,7 @@ type Scenario = {
   /** Status returned by each successive branch list for a branch created while active; the last one repeats. */
   branchStatuses: BranchStatus[];
   /** Advisor lints behind the issues tools. */
-  issues: 'few' | 'many' | 'none';
+  issues: 'few' | 'all-paged' | 'all-and-security-paged' | 'none';
   /** Advisor reads that fail: each `[category, status, message, after]` entry fails that category's reads with `status` and `message` once its first `after` reads (default 0) have succeeded. */
   advisorErrors?: AdvisorErrors;
 };
@@ -184,10 +184,15 @@ const scenarioOverrides: Record<string, ScenarioOverrides> = {
       'RUNNING_MIGRATIONS forever. The view gives up after POLL_TIMEOUT_MS (10 minutes).',
     branchStatuses: ['RUNNING_MIGRATIONS'],
   },
-  'show-issues:many': {
+  'show-issues:all-paged': {
     description:
-      '23 issues across all categories (plus 2 info-level ones), so the list has more than one server page',
-    issues: 'many',
+      '23 issues across all categories (plus 2 info-level ones), so the list has more than one server page; unindexed foreign keys affects 24 objects, more than its detail lists',
+    issues: 'all-paged',
+  },
+  'show-issues:all-and-security-paged': {
+    description:
+      '40 issues (23 security, 6 performance, 11 health) for the fullscreen (fill) layout: All and Security each need Load more, every filter has issues, and unindexed foreign keys affects 24 objects. Run the server with openai_plugin_extensions=true so the view declares fullscreen',
+    issues: 'all-and-security-paged',
   },
   'show-issues:none': {
     description: 'No issues in any category',
@@ -201,7 +206,7 @@ const scenarioOverrides: Record<string, ScenarioOverrides> = {
   'show-issues:page-fails': {
     description:
       '23 issues; the first read works, then security advisors fail with a 403, so loading the next page or refreshing fails',
-    issues: 'many',
+    issues: 'all-paged',
     advisorErrors: [['security', 403, 'Access denied (mock)', 1]],
   },
 };
@@ -547,7 +552,8 @@ route('POST', '/v1/projects/{ref}/database/query', ({ params }) => {
 
 route('GET', '/v1/projects/{ref}/secrets', () => ({ body: [] }));
 
-// Advisors, read by get_issues, show_issues and app_paginate_issues.
+// Advisors, read by get_issues, show_issues, app_paginate_issues and
+// app_get_issue.
 
 const advisorCategory = {
   security: 'SECURITY',
@@ -595,7 +601,7 @@ const FEW_ISSUES: Record<IssueCategory, Lint[]> = {
   health: lints('health', 'log_auth_error_rate_high', 'WARN'),
 };
 
-const MANY_ISSUES: Record<IssueCategory, Lint[]> = {
+const ALL_PAGED_ISSUES: Record<IssueCategory, Lint[]> = {
   security: [
     ...lints('security', 'rls_disabled_in_public', 'ERROR', 4),
     ...lints('security', 'security_definer_view', 'ERROR'),
@@ -615,7 +621,9 @@ const MANY_ISSUES: Record<IssueCategory, Lint[]> = {
     ...lints('security', 'rls_enabled_no_policy', 'INFO', 3),
   ],
   performance: [
-    ...lints('performance', 'unindexed_foreign_keys', 'WARN', 5),
+    // More objects than the detail sends (20), so it shows "Show more"
+    // and "and 4 more".
+    ...lints('performance', 'unindexed_foreign_keys', 'WARN', 24),
     ...lints('performance', 'auth_rls_initplan', 'WARN', 3),
     ...lints('performance', 'no_primary_key', 'WARN'),
     ...lints('performance', 'multiple_permissive_policies', 'WARN', 2),
@@ -629,6 +637,41 @@ const MANY_ISSUES: Record<IssueCategory, Lint[]> = {
   ],
 };
 
+/**
+ * For the fullscreen (fill) layout: two server pages of 20 in All, more than
+ * one in Security, and issues in every category.
+ */
+const ALL_AND_SECURITY_PAGED_ISSUES: Record<IssueCategory, Lint[]> = {
+  security: [
+    ...ALL_PAGED_ISSUES.security,
+    ...lints('security', 'auth_password_policy_missing', 'WARN'),
+    ...lints('security', 'password_requirements_min_length', 'WARN'),
+    ...lints('security', 'ssl_not_enforced', 'WARN'),
+    ...lints('security', 'network_restrictions_not_set', 'WARN'),
+    ...lints('security', 'pitr_not_enabled', 'WARN'),
+    ...lints('security', 'no_backup_admin', 'WARN'),
+    ...lints('security', 'unsupported_reg_types', 'WARN', 2),
+  ],
+  performance: ALL_PAGED_ISSUES.performance,
+  health: [
+    ...ALL_PAGED_ISSUES.health,
+    ...lints('health', 'db_not_reachable', 'ERROR'),
+    ...lints('health', 'instance_db_down', 'ERROR'),
+    ...lints('health', 'instance_alert_firing', 'WARN'),
+    ...lints('health', 'db_connection_limit_reached', 'WARN'),
+    ...lints('health', 'log_edge_function_error_rate_high', 'WARN'),
+    ...lints('health', 'realtime_authorization_timeouts', 'WARN'),
+    ...lints('health', 'realtime_postgres_changes_spike', 'WARN'),
+    ...lints('health', 'realtime_concurrent_users_near_limit', 'WARN'),
+  ],
+};
+
+const ISSUE_SETS = {
+  few: FEW_ISSUES,
+  'all-paged': ALL_PAGED_ISSUES,
+  'all-and-security-paged': ALL_AND_SECURITY_PAGED_ISSUES,
+} satisfies Record<Exclude<Scenario['issues'], 'none'>, unknown>;
+
 function advisorReply(category: IssueCategory, ref: string): Reply | Lint[] {
   if (!projects.has(ref)) return notFound(`Project not found: ${ref}`);
   const scenario = active();
@@ -637,7 +680,7 @@ function advisorReply(category: IssueCategory, ref: string): Reply | Lint[] {
   const error = advisorError(scenario.advisorErrors, category, read);
   if (error) return error;
   if (scenario.issues === 'none') return [];
-  return (scenario.issues === 'many' ? MANY_ISSUES : FEW_ISSUES)[category];
+  return ISSUE_SETS[scenario.issues][category];
 }
 
 for (const category of ['security', 'performance'] as const) {

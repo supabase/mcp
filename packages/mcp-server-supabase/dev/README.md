@@ -46,7 +46,8 @@ also starts its own sequence, advancing one step per poll.
 | `create-branch:create-failed` | creating the branch fails (400), so the tool call returns an error |
 | `create-branch:polling-error` | first poll is a 503 "Service temporarily unavailable"; retry then follows the happy sequence |
 | `create-branch:polling-timeout` | RUNNING_MIGRATIONS forever (10 minute timeout) |
-| `show-issues:many` | 23 issues across all categories (plus 2 info-level ones), more than one server page |
+| `show-issues:all-paged` | 23 issues across all categories (plus 2 info-level ones): only All needs Load more (Security has 16); unindexed foreign keys affects 24 objects, more than its detail lists |
+| `show-issues:all-and-security-paged` | 40 issues (23 security, 6 performance, 11 health) for the fullscreen (fill) layout: All and Security each need Load more, and unindexed foreign keys affects 24 objects. Pair it with `openai_plugin_extensions=true` (below) |
 | `show-issues:none` | no issues in any category |
 | `show-issues:category-down` | health advisors fail with a 503, so the health check is unavailable |
 | `show-issues:page-fails` | 23 issues; the first read works, then security advisors fail with a 403, so the next page or a refresh fails |
@@ -65,6 +66,11 @@ parameters on the MCP URL (CLI flags like `--features` don't apply). Set
 - Project-scoped server: `MCP_QUERY='project_ref=abcdefghijklmnopqrst' pnpm dev:mock`
   (the seeded parent project), so `project_id` is injected and dropped from
   tool inputs.
+- Fullscreen issues view: `MCP_QUERY='openai_plugin_extensions=true' pnpm dev:mock`,
+  then the `show-issues:all-and-security-paged` scenario. The resource then declares
+  `fullscreen` and `inline`, and the view shows its expand button. Inspector
+  is not a stand-in for how Claude or ChatGPT present fullscreen; see
+  [`packages/mcp-ui/README.md`](../../mcp-ui/README.md#fullscreen-and-the-fill-layout).
 
 ## MCP Apps telemetry
 

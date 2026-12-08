@@ -1,14 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   capture,
+  type EventSchemas,
+  generalEvents,
   linkDestination,
   normalizeHost,
   type TelemetryContext,
+  viewEvents,
 } from './telemetry';
 
 const CONTEXT: TelemetryContext = {
+  events: generalEvents,
   config: { posthogHost: 'https://eu.i.posthog.com', posthogKey: 'phc_key' },
-  view: 'issues',
+  view: 'create_project',
   viewInstanceId: 'inst-1',
   host: { name: 'Claude', version: '1.2.3' },
 };
@@ -22,13 +27,37 @@ function sentBody(fetch: ReturnType<typeof vi.fn>) {
   return JSON.parse(init.body as string);
 }
 
+/** The event's own properties as sent: without the common ones. */
+function sentOwn<Events extends EventSchemas, E extends keyof Events & string>(
+  context: TelemetryContext<Events>,
+  event: E,
+  properties: z.input<Events[E]>
+) {
+  const fetch = vi.fn().mockResolvedValue(new Response());
+  capture(context, event, properties, { fetch, now: NOW });
+  const {
+    view,
+    view_instance_id,
+    host,
+    host_name,
+    host_version,
+    $process_person_profile,
+    $geoip_disable,
+    ...own
+  } = sentBody(fetch).properties;
+  return own;
+}
+
+/** A value the types forbid, as a host or server could still send. */
+const unknown = (value: string) => value as never;
+
 describe('capture', () => {
   it('posts the event to the PostHog capture endpoint', () => {
     const fetch = vi.fn().mockResolvedValue(new Response());
     capture(
       CONTEXT,
-      'mcp_app_view_refreshed',
-      { trigger: 'user', outcome: 'success' },
+      'mcp_app_link_requested',
+      { destination: 'docs', display_mode: 'inline' },
       { fetch, now: NOW }
     );
 
@@ -41,13 +70,13 @@ describe('capture', () => {
     });
     expect(sentBody(fetch)).toStrictEqual({
       api_key: 'phc_key',
-      event: 'mcp_app_view_refreshed',
+      event: 'mcp_app_link_requested',
       distinct_id: 'inst-1',
       timestamp: '2026-01-02T03:04:05.000Z',
       properties: {
-        trigger: 'user',
-        outcome: 'success',
-        view: 'issues',
+        destination: 'docs',
+        display_mode: 'inline',
+        view: 'create_project',
         view_instance_id: 'inst-1',
         host: 'claude',
         host_name: 'Claude',
@@ -58,21 +87,15 @@ describe('capture', () => {
     });
   });
 
-  it('sends only the enumerated properties, whatever else the object has', () => {
+  it('sends only the declared properties, whatever else the object has', () => {
     const fetch = vi.fn().mockResolvedValue(new Response());
     const properties = {
-      lint_name: 'rls_disabled_in_public',
-      category: 'security',
-      severity: 'critical',
-      affected_count: 2,
-      selected_count: 1,
-      selected: true,
+      destination: 'studio' as const,
       // Structural typing lets these through a variable; they must not leave.
-      title: 'Table public.secret_table has RLS disabled',
-      project_ref: 'abcdefghijklmnopqrst',
       url: 'https://supabase.com/dashboard/project/abcdefghijklmnopqrst',
+      project_ref: 'abcdefghijklmnopqrst',
     };
-    capture(CONTEXT, 'mcp_app_issue_selected', properties, {
+    capture(CONTEXT, 'mcp_app_link_requested', properties, {
       fetch,
       now: NOW,
     });
@@ -87,12 +110,7 @@ describe('capture', () => {
     ]);
     expect(Object.keys(body.properties).sort()).toEqual(
       [
-        'lint_name',
-        'category',
-        'severity',
-        'affected_count',
-        'selected_count',
-        'selected',
+        'destination',
         'view',
         'view_instance_id',
         'host',
@@ -102,76 +120,140 @@ describe('capture', () => {
         '$geoip_disable',
       ].sort()
     );
-    expect(JSON.stringify(body)).not.toMatch(/secret_table|abcdefghij|https:/);
+    expect(JSON.stringify(body)).not.toMatch(/abcdefghij|https:/);
   });
 
-  it('sends a known lint name', () => {
+  it('sends nothing for an event the view does not declare', () => {
     const fetch = vi.fn().mockResolvedValue(new Response());
     capture(
       CONTEXT,
-      'mcp_app_issue_selected',
-      {
-        lint_name: 'unindexed_foreign_keys',
-        category: 'performance',
-        severity: 'warning',
-        affected_count: 1,
-        selected_count: 1,
-        selected: true,
-      },
+      'mcp_app_other_view_event' as 'mcp_app_link_requested',
+      { destination: 'docs' },
       { fetch, now: NOW }
     );
-
-    expect(sentBody(fetch).properties.lint_name).toBe('unindexed_foreign_keys');
-  });
-
-  it('redacts an unknown lint name, which may name a table', () => {
-    const fetch = vi.fn().mockResolvedValue(new Response());
     capture(
       CONTEXT,
-      'mcp_app_issue_selected',
-      {
-        lint_name: 'custom_check_public.secret_table',
-        category: 'security',
-        severity: 'critical',
-        affected_count: 1,
-        selected_count: 1,
-        selected: true,
-      },
+      'toString' as 'mcp_app_link_requested',
+      { destination: 'docs' },
       { fetch, now: NOW }
     );
-
-    const { properties } = sentBody(fetch);
-    expect(properties.lint_name).toBe('<redacted>');
-    expect(properties.selected_count).toBe(1);
-    expect(JSON.stringify(properties)).not.toMatch(/secret_table/);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('redacts the unknown lint names of a review, once', () => {
-    const fetch = vi.fn().mockResolvedValue(new Response());
-    capture(
-      CONTEXT,
-      'mcp_app_followup_sent',
-      {
-        action: 'review_selected',
-        outcome: 'sent',
-        selected_count: 4,
-        lint_names: [
-          'rls_disabled_in_public',
-          'custom_check_public.secret_table',
-          'pitr_not_enabled',
-          'another_custom.table',
-        ],
-      },
-      { fetch, now: NOW }
-    );
+  it('checks each property against its own event: one name can allow different values', () => {
+    const context = {
+      ...CONTEXT,
+      events: viewEvents({
+        test_shape_picked: z.object({ kind: z.enum(['circle', 'square']) }),
+        test_color_picked: z.object({ kind: z.enum(['red', 'blue']) }),
+      }),
+    };
+    expect(sentOwn(context, 'test_shape_picked', { kind: 'circle' })).toEqual({
+      kind: 'circle',
+    });
+    expect(sentOwn(context, 'test_color_picked', { kind: 'red' })).toEqual({
+      kind: 'red',
+    });
+    expect(
+      sentOwn(context, 'test_shape_picked', { kind: unknown('red') })
+    ).toStrictEqual({});
+    expect(
+      sentOwn(context, 'test_color_picked', { kind: unknown('circle') })
+    ).toStrictEqual({});
+    // @ts-expect-error A color is not a shape.
+    sentOwn(context, 'test_shape_picked', { kind: 'red' });
+  });
 
-    const { properties } = sentBody(fetch);
-    expect(properties.lint_names).toEqual([
-      'rls_disabled_in_public',
-      '<redacted>',
-      'pitr_not_enabled',
-    ]);
-    expect(properties.selected_count).toBe(4);
+  it('sends what a property schema outputs', () => {
+    const context = {
+      ...CONTEXT,
+      events: viewEvents({
+        test_named: z.object({
+          name: z
+            .string()
+            .catch('<other>')
+            .transform((name) => (name === 'known' ? name : '<other>')),
+        }),
+      }),
+    };
+    expect(sentOwn(context, 'test_named', { name: 'known' })).toEqual({
+      name: 'known',
+    });
+    expect(sentOwn(context, 'test_named', { name: 'free text' })).toEqual({
+      name: '<other>',
+    });
+  });
+
+  it('keeps the general events when a view adds its own', () => {
+    const events = viewEvents({ test_event: z.object({}) });
+    expect(Object.keys(events).sort()).toEqual(
+      [...Object.keys(generalEvents), 'test_event'].sort()
+    );
+    // @ts-expect-error A view can't redeclare a general event.
+    viewEvents({ mcp_app_view_mounted: z.object({}) });
+  });
+
+  describe('general events', () => {
+    it('sends a display mode change, and drops a mode or source it does not know', () => {
+      expect(
+        sentOwn(CONTEXT, 'mcp_app_display_mode_changed', {
+          from: 'inline',
+          to: 'fullscreen',
+          source: 'expand_button',
+        })
+      ).toStrictEqual({
+        from: 'inline',
+        to: 'fullscreen',
+        source: 'expand_button',
+      });
+      expect(
+        sentOwn(CONTEXT, 'mcp_app_display_mode_changed', {
+          from: unknown('sidebar'),
+          to: 'pip',
+          source: unknown('auto_request'),
+        })
+      ).toStrictEqual({ to: 'pip' });
+    });
+
+    it('sends a declined expand with no properties of its own', () => {
+      expect(
+        sentOwn(CONTEXT, 'mcp_app_display_mode_declined', {
+          // Structural typing could let one through a variable.
+          ...({ mode: 'inline' } as unknown as Record<string, never>),
+        })
+      ).toStrictEqual({});
+    });
+
+    it('drops a link destination it does not know', () => {
+      expect(
+        sentOwn(CONTEXT, 'mcp_app_link_requested', {
+          destination: unknown('https://example.com/secret'),
+        })
+      ).toStrictEqual({});
+    });
+
+    it.each([
+      ['mcp_app_view_mounted', {}],
+      ['mcp_app_link_requested', { destination: 'docs' }],
+    ] as const)('%s sends a known display mode only', (event, properties) => {
+      const send = (display_mode: string) =>
+        sentOwn(
+          CONTEXT,
+          event,
+          // Each of these events has the same optional `display_mode`.
+          {
+            ...properties,
+            display_mode: unknown(display_mode),
+          } as never
+        );
+      expect(send('fullscreen')).toStrictEqual({
+        ...properties,
+        display_mode: 'fullscreen',
+      });
+      expect(send('inline').display_mode).toBe('inline');
+      expect(send('pip').display_mode).toBe('pip');
+      expect(send('Claude side panel')).toStrictEqual(properties);
+    });
   });
 
   it('omits an unknown host name and version, as "other"', () => {

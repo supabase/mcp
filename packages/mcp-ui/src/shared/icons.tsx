@@ -55,11 +55,32 @@ export function RefreshIcon(props: IconProps) {
   );
 }
 
+/** Two arrows pointing out to opposite corners: open larger. */
+export function ExpandIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M9.5 2.5h4v4" />
+      <path d="m13.5 2.5-4.5 4.5" />
+      <path d="M6.5 13.5h-4v-4" />
+      <path d="m2.5 13.5 4.5-4.5" />
+    </Icon>
+  );
+}
+
 export function XCircleIcon(props: IconProps) {
   return (
     <Icon {...props}>
       <circle cx="8" cy="8" r="6" />
       <path d="m6 6 4 4m0-4-4 4" />
+    </Icon>
+  );
+}
+
+export function WarningIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M7.1 2.6 1.7 12a1 1 0 0 0 .9 1.5h10.8a1 1 0 0 0 .9-1.5L8.9 2.6a1 1 0 0 0-1.8 0Z" />
+      <path d="M8 6.5v2.5m0 2.2v.1" />
     </Icon>
   );
 }

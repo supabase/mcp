@@ -28,7 +28,12 @@ import {
   VIEW_DATA_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
 } from './apps/index.js';
-import type { IssuesPage, ShowIssuesViewData } from './apps/show-issues.js';
+import type {
+  Issue,
+  IssuesPage,
+  ShowIssuesViewData,
+} from './apps/show-issues.js';
+import type { IssuesResult } from './issues.js';
 import { createSupabaseApiPlatform } from './platform/api-platform.js';
 import type { SupabasePlatform } from './platform/types.js';
 import {
@@ -36,6 +41,8 @@ import {
   CREATE_PROJECT_UI_URI,
   getAppResources,
   SHOW_ISSUES_UI_URI,
+  viewMeta,
+  withDisplayModes,
 } from './resources/app-resources.js';
 import { createSupabaseMcpServer } from './server.js';
 
@@ -226,6 +233,7 @@ describe('MCP Apps', () => {
         const names = tools.map((tool) => tool.name);
         expect(names).not.toContain('show_issues');
         expect(names).not.toContain('app_paginate_issues');
+        expect(names).not.toContain('app_get_issue');
 
         const resourcesRes = await sendLegacyHttp(handler, 'resources/list');
         if (experimentalApps) {
@@ -245,7 +253,11 @@ describe('MCP Apps', () => {
           }
         }
 
-        for (const name of ['show_issues', 'app_paginate_issues']) {
+        for (const name of [
+          'show_issues',
+          'app_paginate_issues',
+          'app_get_issue',
+        ]) {
           const callRes = await sendLegacyHttp(handler, 'tools/call', {
             name,
             arguments: { project_id: project.id },
@@ -296,6 +308,7 @@ describe('MCP Apps', () => {
       const names = toolsRes.tools.map((tool) => tool.name);
       expect(names).not.toContain('show_issues');
       expect(names).not.toContain('app_paginate_issues');
+      expect(names).not.toContain('app_get_issue');
 
       if (experimentalApps) {
         const resourcesRes = (await client.request({
@@ -323,7 +336,11 @@ describe('MCP Apps', () => {
         ).rejects.toThrow();
       }
 
-      for (const name of ['show_issues', 'app_paginate_issues']) {
+      for (const name of [
+        'show_issues',
+        'app_paginate_issues',
+        'app_get_issue',
+      ]) {
         const callRes = (await client.request({
           method: 'tools/call',
           params: {
@@ -719,6 +736,178 @@ describe('OpenAI plugin extensions', () => {
     expect(await linkedViewUris(client)).toEqual([...VIEW_URIS].sort());
   });
 
+  test.each([
+    {
+      name: 'flag off: the issues view is inline only',
+      openaiPluginExtensions: false,
+      preference: {},
+      availableDisplayModes: ['inline'],
+      declared: 'inline',
+    },
+    {
+      name: 'flag on: the issues view prefers fullscreen and keeps inline',
+      openaiPluginExtensions: true,
+      preference: { preferredDisplayMode: 'fullscreen' },
+      availableDisplayModes: ['fullscreen', 'inline'],
+      declared: 'fullscreen inline',
+    },
+  ])(
+    '$name',
+    async ({
+      openaiPluginExtensions,
+      preference,
+      availableDisplayModes,
+      declared,
+    }) => {
+      const { client } = await harness.setupModern({
+        experimentalApps: true,
+        openaiPluginExtensions,
+        clientCapabilities: APPS_CLIENT_CAPABILITIES,
+      });
+
+      const expectedMeta = {
+        ui: {
+          csp: { connectDomains: [], resourceDomains: [] },
+          prefersBorder: false,
+          permissions: { clipboardWrite: {} },
+          ...preference,
+        },
+        'openai/ui': { availableDisplayModes },
+      };
+
+      const { resources } = await client.listResources();
+      const listed = resources.find((r) => r.uri === SHOW_ISSUES_UI_URI);
+      expect(listed?._meta).toEqual(expectedMeta);
+
+      const { contents } = await client.readResource({
+        uri: SHOW_ISSUES_UI_URI,
+      });
+      const [content] = contents;
+      expect(content?._meta).toEqual(expectedMeta);
+      const html = content && 'text' in content ? content.text : '';
+      const markers = [
+        ...html.matchAll(
+          /<meta name="supabase-display-modes" content="([^"]*)"/g
+        ),
+      ].map(([, modes]) => modes);
+      expect(markers).toEqual([declared]);
+    }
+  );
+
+  test('flag on leaves the other views inline only', async () => {
+    const { client } = await harness.setupModern({
+      experimentalApps: true,
+      openaiPluginExtensions: true,
+      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+    });
+
+    for (const uri of [CREATE_PROJECT_UI_URI, CREATE_BRANCH_UI_URI]) {
+      const { contents } = await client.readResource({ uri });
+      const [content] = contents;
+      expect(content?._meta?.['openai/ui'], uri).toEqual({
+        availableDisplayModes: ['inline'],
+      });
+      expect(content?._meta?.ui, uri).not.toHaveProperty(
+        'preferredDisplayMode'
+      );
+      const html = content && 'text' in content ? content.text : '';
+      expect(html, uri).not.toContain(
+        'name="supabase-display-modes" content="fullscreen'
+      );
+    }
+  });
+
+  describe('withDisplayModes and viewMeta', () => {
+    const MARKER = (modes: string) =>
+      `<meta name="supabase-display-modes" content="${modes}" /><p>view</p>`;
+
+    test.each([
+      {
+        name: 'an inline-only view leaves the HTML and metadata as they were',
+        displayModes: ['inline'],
+        allowedDisplayModes: ['inline'],
+        served: ['inline'],
+        marker: 'inline',
+        preference: {},
+      },
+      {
+        name: 'a view that lists fullscreen first prefers it when allowed',
+        displayModes: ['fullscreen', 'inline'],
+        allowedDisplayModes: ['fullscreen', 'inline'],
+        served: ['fullscreen', 'inline'],
+        marker: 'fullscreen inline',
+        preference: { preferredDisplayMode: 'fullscreen' },
+      },
+      {
+        name: 'a view with fullscreen stays inline when only inline is allowed',
+        displayModes: ['fullscreen', 'inline'],
+        allowedDisplayModes: ['inline'],
+        served: ['inline'],
+        marker: 'inline',
+        preference: {},
+      },
+      {
+        name: 'an inline-only view stays inline when fullscreen is allowed',
+        displayModes: ['inline'],
+        allowedDisplayModes: ['fullscreen', 'inline'],
+        served: ['inline'],
+        marker: 'inline',
+        preference: {},
+      },
+      {
+        name: "the view's order of preference wins over the allowed order",
+        displayModes: ['inline', 'fullscreen'],
+        allowedDisplayModes: ['fullscreen', 'inline'],
+        served: ['inline', 'fullscreen'],
+        marker: 'inline fullscreen',
+        preference: {},
+      },
+      {
+        name: 'a view with no allowed mode falls back to inline',
+        displayModes: ['fullscreen'],
+        allowedDisplayModes: ['pip'],
+        served: ['inline'],
+        marker: 'inline',
+        preference: {},
+      },
+    ] as const)(
+      '$name',
+      ({ displayModes, allowedDisplayModes, served, marker, preference }) => {
+        const result = withDisplayModes({
+          html: MARKER('inline'),
+          displayModes: [...displayModes],
+          allowedDisplayModes: [...allowedDisplayModes],
+        });
+        expect(result).toEqual({
+          html: MARKER(marker),
+          displayModes: served,
+        });
+        expect(viewMeta({ displayModes: result.displayModes })).toEqual({
+          ui: {
+            csp: { connectDomains: [], resourceDomains: [] },
+            prefersBorder: false,
+            permissions: { clipboardWrite: {} },
+            ...preference,
+          },
+          'openai/ui': { availableDisplayModes: served },
+        });
+      }
+    );
+
+    test('a view without the marker falls back to inline in both', () => {
+      const html = '<!doctype html><title>x</title>';
+      const served = withDisplayModes({
+        html,
+        displayModes: ['fullscreen', 'inline'],
+        allowedDisplayModes: ['fullscreen', 'inline'],
+      });
+      expect(served).toEqual({ html, displayModes: ['inline'] });
+      const meta = viewMeta({ displayModes: served.displayModes });
+      expect(meta.ui).not.toHaveProperty('preferredDisplayMode');
+      expect(meta['openai/ui']).toEqual({ availableDisplayModes: ['inline'] });
+    });
+  });
+
   test('flag on grants nothing without the MCP Apps capability', async () => {
     const incapable = await harness.setupModern({
       experimentalApps: true,
@@ -807,6 +996,7 @@ describe('issues view tools', () => {
     expect(names).toContain('get_issues');
     expect(names).not.toContain('show_issues');
     expect(names).not.toContain('app_paginate_issues');
+    expect(names).not.toContain('app_get_issue');
     expect(tools.filter((tool) => tool._meta?.ui !== undefined)).toEqual([]);
 
     const showResult = await callView(client, 'show_issues', {
@@ -841,7 +1031,11 @@ describe('issues view tools', () => {
       const { tools } = await client.listTools();
       const names = tools.map((tool) => tool.name);
       expect(names).toContain('get_issues');
-      for (const name of ['show_issues', 'app_paginate_issues']) {
+      for (const name of [
+        'show_issues',
+        'app_paginate_issues',
+        'app_get_issue',
+      ]) {
         expect(names).not.toContain(name);
         const result = await callView(client, name, { project_id: project.id });
         expect(result.isError, name).toBe(true);
@@ -850,12 +1044,21 @@ describe('issues view tools', () => {
     }
   );
 
-  test('app_paginate_issues is listed for the view only', async () => {
+  test.each(['app_paginate_issues', 'app_get_issue'])(
+    '%s is listed for the view only',
+    async (name) => {
+      const { client } = await setupApps();
+
+      const { tools } = await client.listTools();
+      const tool = tools.find((tool) => tool.name === name);
+      expect(tool?._meta).toEqual({ ui: { visibility: ['app'] } });
+    }
+  );
+
+  test('the issues view tools are read-only', async () => {
     const { client } = await setupApps();
 
     const { tools } = await client.listTools();
-    const tool = tools.find(({ name }) => name === 'app_paginate_issues');
-    expect(tool?._meta).toEqual({ ui: { visibility: ['app'] } });
     const annotationsOf = (name: string) =>
       tools.find((tool) => tool.name === name)?.annotations;
     const { title: _, ...readOnly } = annotationsOf('get_issues') ?? {};
@@ -867,6 +1070,10 @@ describe('issues view tools', () => {
     expect(annotationsOf('app_paginate_issues')).toEqual({
       ...readOnly,
       title: 'Page project issues',
+    });
+    expect(annotationsOf('app_get_issue')).toEqual({
+      ...readOnly,
+      title: 'Get project issue',
     });
   });
 
@@ -914,6 +1121,7 @@ describe('issues view tools', () => {
         },
       ],
       total: 2,
+      counts: { all: 2, security: 2, performance: 0, health: 0 },
       checks: [
         { type: 'security', status: 'complete' },
         { type: 'performance', status: 'complete' },
@@ -930,7 +1138,7 @@ describe('issues view tools', () => {
     });
   });
 
-  test('show_issues reads only the requested type and reports the connection scope', async () => {
+  test('show_issues pages only the requested type, counts every category and reports the connection scope', async () => {
     mockLints('performance', [{ name: 'slow', level: 'WARN' }]);
     const read: string[] = [];
     harness.mockServer?.events.on('request:start', ({ request }) => {
@@ -950,11 +1158,18 @@ describe('issues view tools', () => {
     expect(textOf(result)).toBe(
       'Opened the issues view for the user. It lists 0 issues. To read the issues yourself, use get_issues.'
     );
-    expect(read).toEqual(['security']);
+    // Every category is read for the counts.
+    expect(read.sort()).toEqual(['performance', 'run', 'security']);
     const data = viewDataOf(result);
     // A project-scoped server's paging tool takes no project_id.
     expect(data.paging).toEqual({ type: 'security', project_id: null });
     expect(data.page.total).toBe(0);
+    expect(data.page.counts).toEqual({
+      all: 1,
+      security: 0,
+      performance: 1,
+      health: 0,
+    });
     expect(data.page.checks).toEqual([
       { type: 'security', status: 'complete' },
     ]);
@@ -989,7 +1204,75 @@ describe('issues view tools', () => {
       { type: 'performance', status: 'complete' },
       { type: 'health', status: 'unavailable', reason: expect.any(String) },
     ]);
+    // The failed category is null, not 0.
+    expect(page.counts).toEqual({
+      all: 1,
+      security: 1,
+      performance: 0,
+      health: null,
+    });
   });
+
+  test('a page of another type still counts the failed category as null', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    harness.mockServer?.use(
+      http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
+        HttpResponse.json({ message: 'Health is down' }, { status: 500 })
+      )
+    );
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'show_issues', {
+      project_id: project.id,
+      type: 'performance',
+    });
+
+    // The performance page is complete, so it is not partial.
+    expect(textOf(result)).toBe(
+      'Opened the issues view for the user. It lists 0 issues. To read the issues yourself, use get_issues.'
+    );
+    const { page } = viewDataOf(result);
+    expect(page.checks).toEqual([{ type: 'performance', status: 'complete' }]);
+    expect(page.counts).toEqual({
+      all: 1,
+      security: 1,
+      performance: 0,
+      health: null,
+    });
+  });
+
+  test.each(['all', 'security', 'performance', 'health'])(
+    'the first page for type %s counts the whole project',
+    async (type) => {
+      mockLints('security', [
+        { name: 'sec_a', level: 'WARN' },
+        { name: 'sec_b', level: 'ERROR' },
+      ]);
+      mockLints('performance', [
+        { name: 'perf_a', level: 'WARN' },
+        { name: 'perf_info', level: 'INFO' },
+      ]);
+      const { project } = await createProjectFixture();
+      const { client } = await setupApps();
+      const counts = { all: 3, security: 2, performance: 1, health: 0 };
+
+      const shown = viewDataOf(
+        await callView(client, 'show_issues', { project_id: project.id, type })
+      ).page;
+      expect(shown.counts).toEqual(counts);
+
+      // A refresh is a first page with no cursor.
+      const refreshed = await callView(client, 'app_paginate_issues', {
+        project_id: project.id,
+        type,
+      });
+      expect(refreshed.isError).toBeFalsy();
+      expect((JSON.parse(textOf(refreshed)) as IssuesPage).counts).toEqual(
+        counts
+      );
+    }
+  );
 
   test('show_issues is an error, not 0 issues, when no check can be read', async () => {
     harness.mockServer?.use(
@@ -1082,15 +1365,22 @@ describe('issues view tools', () => {
     const seen = pages.flatMap((page) => page.issues.map(({ id }) => id));
     expect(new Set(seen).size).toBe(45);
     expect(pages.every((page) => page.total === 45)).toBe(true);
+    // Only the first page counts; a later page leaves them out.
+    const counts = { all: 45, security: 45, performance: 0, health: 0 };
+    expect(first.counts).toEqual(counts);
+    expect(pages.slice(1).map((page) => page.counts)).toEqual([
+      undefined,
+      undefined,
+    ]);
 
     // No cursor reads the first page again, which is how the view refreshes.
     const refreshed = await callView(client, 'app_paginate_issues', {
       project_id: project.id,
       limit: 50,
     });
-    expect(
-      JSON.parse(textOf(refreshed)).issues.map(({ id }: { id: string }) => id)
-    ).toEqual(seen);
+    const refreshedPage = JSON.parse(textOf(refreshed)) as IssuesPage;
+    expect(refreshedPage.issues.map(({ id }) => id)).toEqual(seen);
+    expect(refreshedPage.counts).toEqual(counts);
   });
 
   test.each([
@@ -1185,14 +1475,24 @@ describe('issues view tools', () => {
       },
     ];
 
+    // Health is absent from the counts, as from show_issues' type.
+    const counts = { all: 1, security: 1, performance: 0 };
+
     const health = await pageOf('health');
     expect(health).toMatchObject({ issues: [], total: 0, next_cursor: null });
-    // A filtered page reads, and reports, only its own category.
+    // A filtered page reports only its own category.
     expect(health.checks).toEqual([checks[2]]);
+    expect(health.counts).toEqual(counts);
 
     const all = await pageOf('all');
     expect(all.issues.map(({ id }) => id)).toEqual(['only_check']);
     expect(all.checks).toEqual(checks);
+    expect(all.counts).toEqual(counts);
+
+    const shown = await callView(client, 'show_issues', {
+      project_id: 'legacy',
+    });
+    expect(viewDataOf(shown).page.counts).toEqual(counts);
   });
 
   test('app_paginate_issues caps the limit at 50', async () => {
@@ -1205,5 +1505,194 @@ describe('issues view tools', () => {
     });
 
     expect(result.isError).toBe(true);
+  });
+
+  test('app_get_issue returns one issue in full, as get_issues does', async () => {
+    mockLints('performance', [{ name: 'slow', level: 'WARN' }]);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'slow',
+    });
+
+    expect(result.isError).toBeFalsy();
+    const issue = JSON.parse(textOf(result)) as Issue;
+    expect(issue).toEqual({
+      id: 'slow',
+      title: 'Title slow',
+      description: 'Description',
+      severity: 'warning',
+      category: 'performance',
+      source: 'lint',
+      docs_url: expect.any(String),
+      affected_count: 1,
+      affected: [
+        {
+          id: expect.any(String),
+          resource: { type: 'project', name: 'Project', schema: null },
+          detail: 'Detail',
+          severity: 'warning',
+        },
+      ],
+    });
+    const all = await callView(client, 'get_issues', {
+      project_id: project.id,
+    });
+    const { issues } = JSON.parse(textOf(all)) as IssuesResult;
+    expect(issue).toEqual(issues.find(({ id }) => id === 'slow'));
+  });
+
+  test('app_get_issue sends at most 20 affected objects, most severe first, and the true affected_count', async () => {
+    const table = (i: number) => `t_${String(i).padStart(2, '0')}`;
+    harness.mockServer?.use(
+      http.get(`${API_URL}/v1/projects/:projectId/advisors/security`, () =>
+        HttpResponse.json({
+          lints: Array.from({ length: 25 }, (_, i) => ({
+            name: 'rls_disabled',
+            title: 'RLS disabled',
+            description: 'Description',
+            detail: `Table ${table(i)}`,
+            // The last five are the most severe, so sorting must lift them.
+            level: i >= 20 ? 'ERROR' : 'WARN',
+            cache_key: `rls_disabled_${table(i)}`,
+            metadata: { schema: 'public', name: table(i), type: 'table' },
+          })),
+        })
+      )
+    );
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'rls_disabled',
+    });
+
+    expect(result.isError).toBeFalsy();
+    const issue = JSON.parse(textOf(result)) as Issue;
+    expect(issue.severity).toBe('critical');
+    expect(issue.affected_count).toBe(25);
+    expect(issue.affected).toHaveLength(20);
+    expect(issue.affected.map(({ severity }) => severity)).toEqual([
+      ...Array(5).fill('critical'),
+      ...Array(15).fill('warning'),
+    ]);
+  });
+
+  test('app_get_issue with a category reads only that check', async () => {
+    mockLints('security', [{ name: 'shared_name', level: 'ERROR' }]);
+    mockLints('performance', [{ name: 'shared_name', level: 'WARN' }]);
+    const read: string[] = [];
+    harness.mockServer?.events.on('request:start', ({ request }) => {
+      const advisor = new URL(request.url).pathname.match(
+        /\/advisors\/(security|performance|run)$/
+      )?.[1];
+      if (advisor) read.push(advisor);
+    });
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'shared_name',
+      category: 'performance',
+    });
+
+    expect(result.isError).toBeFalsy();
+    const issue = JSON.parse(textOf(result)) as Issue;
+    // The row's issue, not the other category's of the same id.
+    expect(issue).toMatchObject({
+      id: 'shared_name',
+      category: 'performance',
+      severity: 'warning',
+    });
+    expect(read).toEqual(['performance']);
+  });
+
+  test('app_get_issue with the wrong category is not found', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'only_check',
+      category: 'performance',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(textOf(result))).toEqual({
+      error: {
+        name: 'ToolCallerError',
+        message:
+          'The project has no issue "only_check". It may have been fixed since the issues were read.',
+        code: 'issue_not_found',
+      },
+    });
+  });
+
+  test('app_get_issue is an error with a code for an unknown id', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'no_such_check',
+    });
+
+    expect(result.isError).toBe(true);
+    // The view can say the issue is gone on the code; the text is for the model.
+    expect(JSON.parse(textOf(result))).toEqual({
+      error: {
+        name: 'ToolCallerError',
+        message:
+          'The project has no issue "no_such_check". It may have been fixed since the issues were read.',
+        code: 'issue_not_found',
+      },
+    });
+  });
+
+  test('app_get_issue does not call an issue unknown when a check failed', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    harness.mockServer?.use(
+      http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
+        HttpResponse.json({ message: 'Health is down' }, { status: 500 })
+      )
+    );
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'no_such_check',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(textOf(result))).toEqual({
+      error: {
+        name: 'ToolCallerError',
+        message:
+          'Could not find issue "no_such_check", but the health check could not be read, so it may still exist.',
+      },
+    });
+  });
+
+  test('app_get_issue takes no project_id on a project-scoped server', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps({ projectId: project.id });
+
+    const { tools } = await client.listTools();
+    const tool = tools.find(({ name }) => name === 'app_get_issue');
+    expect(tool?.inputSchema.properties).not.toHaveProperty('project_id');
+
+    const result = await callView(client, 'app_get_issue', {
+      id: 'only_check',
+    });
+    expect(result.isError).toBeFalsy();
+    expect((JSON.parse(textOf(result)) as Issue).id).toBe('only_check');
   });
 });

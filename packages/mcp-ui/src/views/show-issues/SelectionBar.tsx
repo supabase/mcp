@@ -111,6 +111,10 @@ function HandoffResult({
   handoff,
   count,
 }: { handoff: Handoff; count: number }) {
+  // One issue reviewed from its detail shows its result there.
+  if (handoff.status !== 'idle' && handoff.from !== 'selection_bar') {
+    return null;
+  }
   switch (handoff.status) {
     case 'failed':
       return (
