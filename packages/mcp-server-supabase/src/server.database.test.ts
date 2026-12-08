@@ -392,6 +392,76 @@ describe('tools', () => {
     );
   });
 
+  test('list tables marks columns with a single-column unique index as unique', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create table uniques (
+        id integer primary key,
+        by_constraint text unique,
+        by_index text,
+        by_partial_index text,
+        by_expression_index text,
+        by_composite_a text,
+        by_composite_b text,
+        by_plain_index text
+      );
+      create unique index on uniques (by_index);
+      create unique index on uniques (by_partial_index) where id > 0;
+      create unique index on uniques (lower(by_expression_index));
+      create unique index on uniques (by_composite_a, by_composite_b);
+      create index on uniques (by_plain_index);
+
+      -- An index on only the parent stays invalid until every partition has one
+      create table uniques_part (k int) partition by range (k);
+      create table uniques_part_1 partition of uniques_part for values from (0) to (10);
+      create unique index on only uniques_part (k);
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+        verbose: true,
+      },
+    });
+
+    const uniquesTable = result.tables.find(
+      (t: { name: string }) => t.name === 'public.uniques'
+    );
+    expect(
+      uniquesTable.columns.map((c: { name: string; options: string[] }) => [
+        c.name,
+        c.options.includes('unique'),
+      ])
+    ).toEqual([
+      ['id', false],
+      ['by_constraint', true],
+      ['by_index', true],
+      ['by_partial_index', false],
+      ['by_expression_index', false],
+      ['by_composite_a', false],
+      ['by_composite_b', false],
+      ['by_plain_index', false],
+    ]);
+
+    const partitionedTable = result.tables.find(
+      (t: { name: string }) => t.name === 'public.uniques_part'
+    );
+    expect(
+      partitionedTable.columns.map((c: { name: string; options: string[] }) => [
+        c.name,
+        c.options.includes('unique'),
+      ])
+    ).toEqual([['k', false]]);
+  });
+
   test('composite FK is grouped as one constraint with positionally ordered columns', async () => {
     const { callTool } = await setup();
 
