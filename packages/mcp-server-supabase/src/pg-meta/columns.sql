@@ -78,12 +78,14 @@ FROM
   LEFT JOIN (
     -- Unique constraints are backed by a unique index, so this also covers
     -- unique indexes created without a constraint. Partial and expression
-    -- indexes do not make the column unique.
+    -- indexes do not make the column unique. An invalid index (a failed
+    -- concurrent build, or `on only` a partitioned table) enforces nothing.
     SELECT DISTINCT ON (table_id, ordinal_position)
       indrelid AS table_id,
       indkey[0] AS ordinal_position
     FROM pg_catalog.pg_index
     WHERE indisunique
+      AND indisvalid
       AND NOT indisprimary
       AND indnkeyatts = 1
       AND indkey[0] <> 0
