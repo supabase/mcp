@@ -24,6 +24,7 @@ import {
 import type { components as ManagementApiV2Components } from '../management-api-v2/types.js';
 import { generatePassword } from '../password.js';
 import { createFeedbackOperations } from './feedback.js';
+import { HIDDEN_HEALTH_ADVISOR_RESULT_NAMES } from '../issues.js';
 import {
   applyMigrationOptionsSchema,
   createNotebookOptionsSchema,
@@ -74,11 +75,6 @@ const healthAdvisorNames = [
   'log_storage_error_rate_high',
   'log_edge_function_error_rate_high',
 ] as const satisfies readonly HealthAdvisorName[];
-
-const hiddenHealthAdvisorResultNames: ReadonlySet<string> = new Set([
-  'project_not_active',
-  'advisor_check_unavailable',
-]);
 
 export type SupabaseApiPlatformOptions = {
   /**
@@ -401,7 +397,7 @@ export function createSupabaseApiPlatform(
         lints: options?.includeUnavailable
           ? attributes.lints
           : attributes.lints.filter(
-              ({ name }) => !hiddenHealthAdvisorResultNames.has(name)
+              ({ name }) => !HIDDEN_HEALTH_ADVISOR_RESULT_NAMES.has(name)
             ),
       };
     },

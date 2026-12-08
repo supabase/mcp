@@ -1,4 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/client';
+import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 
 const FALLBACK_ERROR = 'The tool call failed.';
 
@@ -69,4 +70,57 @@ export const VIEW_DATA_META_KEY = 'supabase.com/view';
  */
 export function readViewData(result: CallToolResult): unknown {
   return result._meta?.[VIEW_DATA_META_KEY];
+}
+
+/**
+ * The `_meta` key carrying the server-minted view instance ID for telemetry
+ * joins. `VIEW_INSTANCE_ID_META_KEY` in mcp-server-supabase `src/apps/index.ts`.
+ */
+export const VIEW_INSTANCE_ID_META_KEY = 'supabase.com/viewInstanceId';
+
+/**
+ * Reads the server-minted view instance ID from a tool result's `_meta`, or
+ * `undefined` when absent or not a string.
+ */
+export function readViewInstanceId(result: CallToolResult): string | undefined {
+  const value = result._meta?.[VIEW_INSTANCE_ID_META_KEY];
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * The `_meta` key carrying the PostHog config views send product events to.
+ * `TELEMETRY_META_KEY` in mcp-server-supabase `src/apps/index.ts`.
+ */
+export const TELEMETRY_META_KEY =
+  'supabase.com/telemetry' satisfies McpAppsTelemetry.MetaKey;
+
+/** A PostHog project key: the `phc_` prefix and at least one more character. */
+const POSTHOG_PROJECT_KEY = /^phc_./;
+
+/**
+ * The telemetry config from a tool result's `_meta`, or `undefined` unless it
+ * has a `posthogKey` that, trimmed, is a PostHog project key (`phc_` followed
+ * by at least one character), and a `posthogHost` that is a bare `https:`
+ * origin (no credentials, and no path but `/`, query or fragment). As the server's
+ * `normalizeAppsTelemetry`. Absent whenever the embedder didn't configure
+ * telemetry.
+ */
+export function readTelemetryConfig(
+  result: CallToolResult
+): McpAppsTelemetry.Config | undefined {
+  const value = result._meta?.[TELEMETRY_META_KEY];
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { posthogHost, posthogKey: rawKey } = value as Record<string, unknown>;
+  const posthogKey = typeof rawKey === 'string' ? rawKey.trim() : '';
+  if (!POSTHOG_PROJECT_KEY.test(posthogKey)) return undefined;
+  if (typeof posthogHost !== 'string') return undefined;
+  try {
+    const url = new URL(posthogHost);
+    if (url.protocol !== 'https:') return undefined;
+    if (url.username || url.password) return undefined;
+    if (url.pathname !== '/' || url.search || url.hash) return undefined;
+    return { posthogHost: url.origin, posthogKey };
+  } catch {
+    return undefined;
+  }
 }

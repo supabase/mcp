@@ -4,6 +4,7 @@ import {
   filterAndSortIssues,
   normalizeIssues,
   readIssues,
+  summarizeIssuesTelemetry,
 } from './issues.js';
 import type { DebuggingOperations } from './platform/types.js';
 
@@ -210,5 +211,48 @@ describe('readIssues', () => {
     expect(result.checks).toEqual([
       { type: 'health', status: 'unavailable', reason: 'Health is down' },
     ]);
+  });
+});
+
+describe('summarizeIssuesTelemetry', () => {
+  test('counts severities, categories, and unavailable checks', () => {
+    const security = normalizeIssues(
+      {
+        lints: [
+          { ...lint, name: 'sec_err', level: 'ERROR', detail: 'secret_table' },
+          { ...lint, name: 'sec_warn', level: 'WARN', detail: 'secret_col' },
+        ],
+      },
+      'security'
+    );
+    const perf = normalizeIssues(
+      {
+        lints: [{ ...lint, name: 'perf_info', level: 'INFO' }],
+      },
+      'performance'
+    );
+
+    const summary = summarizeIssuesTelemetry({
+      issues: [...security.issues, ...perf.issues],
+      checks: [
+        { type: 'security', status: 'complete' },
+        { type: 'performance', status: 'unavailable', reason: 'timeout' },
+        { type: 'performance', status: 'unavailable', reason: 'dup' },
+        { type: 'health', status: 'unsupported', reason: 'not supported' },
+      ],
+    });
+
+    expect(summary).toEqual({
+      total_count: 3,
+      error_count: 1,
+      warning_count: 1,
+      info_count: 1,
+      security_count: 2,
+      performance_count: 1,
+      health_count: 0,
+      unavailable_checks: ['performance'],
+    });
+    expect(JSON.stringify(summary)).not.toContain('secret_table');
+    expect(JSON.stringify(summary)).not.toContain('timeout');
   });
 });

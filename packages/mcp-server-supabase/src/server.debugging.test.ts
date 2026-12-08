@@ -848,6 +848,64 @@ test.each(['security', 'performance'] as const)(
   }
 );
 
+test.each(['security', 'performance'] as const)(
+  'get_advisors preserves thrown %s errors while get_issues maps includeUnavailable',
+  async (type) => {
+    const getAdvisors = async (
+      _projectId: string,
+      options?: { includeUnavailable?: boolean }
+    ) => {
+      if (!options?.includeUnavailable) {
+        throw new Error('Advisor query timed out');
+      }
+      return {
+        lints: [
+          {
+            name: 'advisor_check_unavailable',
+            title: 'Advisor check unavailable',
+            description: 'Timed out.',
+            detail: 'Timed out.',
+            level: 'WARN',
+          },
+        ],
+      };
+    };
+    const platform: SupabasePlatform = {
+      debugging: {
+        async getLogs() {
+          return [];
+        },
+        getSecurityAdvisors: getAdvisors,
+        getPerformanceAdvisors: getAdvisors,
+      },
+    };
+    const { client, callTool } = await setup({
+      platform,
+      features: ['debugging'],
+    });
+    expect(
+      await callTool({
+        name: 'get_issues',
+        arguments: { project_id: 'slow', type },
+      })
+    ).toEqual({
+      issues: [],
+      checks: [
+        {
+          type,
+          status: 'unavailable',
+          reason: expect.stringContaining('Timed out.'),
+        },
+      ],
+    });
+    const result = await client.callTool({
+      name: 'get_advisors',
+      arguments: { project_id: 'slow', type },
+    });
+    expect(result.isError).toBe(true);
+  }
+);
+
 test.each([500, 429])(
   'issues preserve security findings when health fails with %s',
   async (status) => {

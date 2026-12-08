@@ -2,9 +2,12 @@ import type {
   CallToolResult,
   ServerContext,
 } from '@modelcontextprotocol/server';
-import { ToolCallerError } from '@supabase/mcp-utils';
+import { ToolCallerError, type ToolObservation } from '@supabase/mcp-utils';
 import { z } from 'zod/v4';
-import { VIEW_DATA_META_KEY } from '../apps/index.js';
+import {
+  VIEW_DATA_META_KEY,
+  VIEW_INSTANCE_ID_META_KEY,
+} from '../apps/index.js';
 import {
   INVALID_CURSOR_CODE,
   type PaginateIssuesToolName,
@@ -16,7 +19,10 @@ import {
   issueSeveritySchema,
   issueTypeSchema,
   issuesResultSchema,
+  mustPropagateCheckFailure,
+  normalizeIssues,
   readIssues,
+  summarizeIssuesTelemetry,
   type IssueCategory,
   type IssuesResult,
   type IssueType,
@@ -28,6 +34,7 @@ import {
   issuesPageSchema,
   pageIssues,
 } from '../issues-page.js';
+import type { ObservationFact } from '../observation.js';
 import { resolveLogWindow } from '../logs.js';
 import {
   logsServiceSchema,
@@ -433,12 +440,20 @@ export function getDebuggingTools({
         ? getIssuesInputSchema
         : legacyIssuesInputSchema,
       inject: { project_id },
-      execute: async ({ project_id, type, severity }) => {
+      execute: async (
+        { project_id, type, severity },
+        _ctx: ServerContext,
+        observation?: ToolObservation<ObservationFact>
+      ) => {
         const { issues, checks } = await readIssues(
           debugging,
           project_id,
           type
         );
+        observation?.record({
+          kind: 'mcp_apps_issues',
+          ...summarizeIssuesTelemetry({ issues, checks }),
+        });
         const result: IssuesResult = {
           issues: filterAndSortIssues(issues, severity),
           checks,
@@ -452,9 +467,17 @@ export function getDebuggingTools({
         ? showIssuesInputSchema
         : legacyShowIssuesInputSchema,
       inject: { project_id },
-      execute: async ({ project_id, type }, ctx): Promise<CallToolResult> => {
+      execute: async (
+        { project_id, type },
+        ctx: ServerContext,
+        observation?: ToolObservation<ObservationFact>
+      ): Promise<CallToolResult> => {
         // Read only the advisors for `type`.
         const result = await readIssues(debugging, project_id, type);
+        observation?.record({
+          kind: 'mcp_apps_issues',
+          ...summarizeIssuesTelemetry(result),
+        });
         const now = new Date();
         const page = pageIssues(result, {
           type,
@@ -513,10 +536,30 @@ export function getDebuggingTools({
     app_paginate_issues: injectableTool({
       ...debuggingToolDefs.app_paginate_issues,
       inject: { project_id },
-      execute: async ({ project_id, type, cursor, limit }) => {
+      execute: async (
+        { project_id, type, cursor, limit },
+        ctx: ServerContext,
+        observation?: ToolObservation<ObservationFact>
+      ) => {
+        const viewInstanceId = parseViewInstanceId(
+          ctx.mcpReq._meta?.[VIEW_INSTANCE_ID_META_KEY]
+        );
+        observation?.record({
+          kind: 'mcp_apps_tool_call',
+          view: 'issues',
+          ...(viewInstanceId && { view_instance_id: viewInstanceId }),
+          apps_enabled: true,
+          ...(cursor === undefined ? { trigger: 'ui_refresh' } : {}),
+        });
         // Reject a bad cursor before reading any advisors.
         const after = cursor ? decodeCursorForTool(cursor, type) : undefined;
         const result = await readIssues(debugging, project_id, type);
+        if (cursor === undefined) {
+          observation?.record({
+            kind: 'mcp_apps_issues',
+            ...summarizeIssuesTelemetry(result),
+          });
+        }
         return pageIssues(result, { type, after, limit });
       },
     }),
@@ -526,16 +569,40 @@ export function getDebuggingTools({
         ? getAdvisorsInputSchema
         : legacyAdvisorsInputSchema,
       inject: { project_id },
-      execute: async ({
-        project_id,
-        type,
-      }: z.infer<typeof getAdvisorsInputSchema>) => {
+      execute: async (
+        { project_id, type }: z.infer<typeof getAdvisorsInputSchema>,
+        _ctx: ServerContext,
+        observation?: ToolObservation<ObservationFact>
+      ) => {
         const adapter = advisorAdapters[type];
         if (!adapter)
           throw new ToolCallerError(
             'Health advisors are not supported by this platform'
           );
-        const result = await adapter(project_id);
+        let result: unknown;
+        try {
+          result = await adapter(project_id);
+        } catch (error) {
+          if (!mustPropagateCheckFailure(error)) {
+            observation?.record({
+              kind: 'mcp_apps_issues',
+              ...summarizeIssuesTelemetry({
+                issues: [],
+                checks: [{ type, status: 'unavailable', reason: '' }],
+              }),
+            });
+          }
+          throw error;
+        }
+        try {
+          // Only marks a check unavailable when the adapter throws.
+          observation?.record({
+            kind: 'mcp_apps_issues',
+            ...summarizeIssuesTelemetry(normalizeIssues(result, type)),
+          });
+        } catch {
+          // Ignore unrecognised advisor shapes so telemetry never fails the tool call.
+        }
         return { result: groupAdvisorsResult(result) };
       },
     }),
@@ -550,6 +617,13 @@ export function getDebuggingTools({
 function conversationScopeOf(ctx: ServerContext) {
   const session = ctx.mcpReq._meta?.['openai/session'];
   return typeof session === 'string' && session ? session : undefined;
+}
+
+const viewInstanceIdSchema = z.uuid();
+
+function parseViewInstanceId(value: unknown): string | undefined {
+  const parsed = viewInstanceIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** "health", "security and health", "security, performance and health". */

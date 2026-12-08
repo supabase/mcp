@@ -21,6 +21,28 @@ describe('callTool', () => {
     });
   });
 
+  it('forwards _meta when provided and omits it when empty', async () => {
+    const { app, callServerTool } = fakeApp({ content: [text('{}')] });
+    await callTool(
+      app,
+      'app_paginate_issues',
+      { type: 'all' },
+      { 'supabase.com/viewInstanceId': 'inst-123' }
+    );
+    expect(callServerTool).toHaveBeenCalledWith({
+      name: 'app_paginate_issues',
+      arguments: { type: 'all' },
+      _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
+    });
+
+    callServerTool.mockClear();
+    await callTool(app, 'app_paginate_issues', { type: 'all' }, {});
+    expect(callServerTool).toHaveBeenCalledWith({
+      name: 'app_paginate_issues',
+      arguments: { type: 'all' },
+    });
+  });
+
   it('returns the parsed JSON on success', async () => {
     const { app } = fakeApp({ content: [text('{"id":"abc","n":1}')] });
     await expect(callTool(app, 't', {})).resolves.toEqual({ id: 'abc', n: 1 });

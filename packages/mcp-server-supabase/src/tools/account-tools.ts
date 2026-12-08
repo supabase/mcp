@@ -10,6 +10,8 @@ import {
 } from '@supabase/mcp-utils';
 import type { ObservationFact } from '../observation.js';
 import { z } from 'zod/v4';
+import type { developmentToolDefs } from './development-tools.js';
+import type { edgeFunctionToolDefs } from './edge-function-tools.js';
 import type { ToolDefs } from './util.js';
 import {
   actionOnlyElicitationSchema,
@@ -42,7 +44,18 @@ type AccountToolsOptions = {
   confirmation?: {
     codec: RequestStateCodec<ElicitationState>;
   };
+  availableFeatures?: { development?: boolean; functions?: boolean };
 };
+
+const getProjectTool: keyof typeof accountToolDefs = 'get_project';
+const projectUrlTool: keyof typeof developmentToolDefs = 'get_project_url';
+const publishableKeysTool: keyof typeof developmentToolDefs =
+  'get_publishable_keys';
+const deployEdgeFunctionTool: keyof typeof edgeFunctionToolDefs =
+  'deploy_edge_function';
+
+const connectNextStep = `Once ${getProjectTool} reports status ACTIVE_HEALTHY, call ${projectUrlTool} and ${publishableKeysTool} to connect the user's app to this project.`;
+const edgeFunctionNextStep = `If the app needs server-side logic (webhooks, or calls to third-party APIs that need secrets), deploy it with ${deployEdgeFunctionTool}.`;
 
 const listOrganizationsInputSchema = z.object({});
 
@@ -111,7 +124,9 @@ const createProjectInputSchema = z.object({
     .describe(confirmCostIdDescription),
 });
 
-const createProjectOutputSchema = projectSchema;
+const createProjectOutputSchema = projectSchema.extend({
+  next_steps: z.array(z.string()).optional(),
+});
 
 const createProjectInputSchemaWithElicitation = createProjectInputSchema.extend(
   {
@@ -259,7 +274,13 @@ export function getAccountTools({
   account,
   readOnly,
   confirmation,
+  availableFeatures,
 }: AccountToolsOptions) {
+  const nextSteps = [
+    ...(availableFeatures?.development ? [connectNextStep] : []),
+    ...(availableFeatures?.functions ? [edgeFunctionNextStep] : []),
+  ];
+
   return {
     list_organizations: tool({
       ...accountToolDefs.list_organizations,
@@ -320,6 +341,18 @@ export function getAccountTools({
         observation?: ToolObservation<ObservationFact>
       ) => {
         const receivedAt = Date.now();
+        const createProject = async (
+          options: Parameters<AccountOperations['createProject']>[0]
+        ) => {
+          const project = await observeOperation(
+            'cost',
+            observation?.record,
+            () => account.createProject(options)
+          );
+          return nextSteps.length > 0
+            ? { ...project, next_steps: nextSteps }
+            : project;
+        };
         if (readOnly) {
           observation?.record({
             kind: 'confirmation_decision',
@@ -343,9 +376,7 @@ export function getAccountTools({
               route: 'bypass',
               reason: 'zero_cost',
             });
-            return await observeOperation('cost', observation?.record, () =>
-              account.createProject({ name, region, organization_id })
-            );
+            return await createProject({ name, region, organization_id });
           }
 
           observation?.record({
@@ -408,13 +439,11 @@ export function getAccountTools({
             case 'terminal':
               return confirmationState.result;
             case 'proceed':
-              return await observeOperation('cost', observation?.record, () =>
-                account.createProject({
-                  name: confirmationState.state.name,
-                  region: confirmationState.state.region,
-                  organization_id: confirmationState.state.organization_id,
-                })
-              );
+              return await createProject({
+                name: confirmationState.state.name,
+                region: confirmationState.state.region,
+                organization_id: confirmationState.state.organization_id,
+              });
           }
         }
 
@@ -427,9 +456,7 @@ export function getAccountTools({
             route: 'bypass',
             reason: 'zero_cost',
           });
-          return await observeOperation('cost', observation?.record, () =>
-            account.createProject({ name, region, organization_id })
-          );
+          return await createProject({ name, region, organization_id });
         }
 
         // Without this, a missing ID would hit the opaque hash-mismatch error below.
@@ -455,9 +482,7 @@ export function getAccountTools({
           );
         }
 
-        return await observeOperation('cost', observation?.record, () =>
-          account.createProject({ name, region, organization_id })
-        );
+        return await createProject({ name, region, organization_id });
       },
     }),
     pause_project: tool({

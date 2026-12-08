@@ -42,7 +42,7 @@ Example client config:
 }
 ```
 
-The dev server supports the same [query params as the hosted endpoint](https://supabase.com/docs/guides/ai-tools/mcp#configuration-options). Set `project_ref`, `read_only`, and `features` in the HTTP URL, not through stdio CLI flags. The access token comes from the client's `Authorization` header on each request.
+The dev server supports the same [query params as the hosted endpoint](https://supabase.com/docs/guides/ai-tools/mcp#configuration-options). Set `project_ref`, `read_only`, and `features` in the HTTP URL, not through stdio CLI flags. The access token comes from the client's `Authorization` header on each request, unless `--http-token` is set.
 
 Secret creation is configured by default over HTTP, subject to the `functions` feature, read-only mode, and client and platform support. The production API remains the default and uses `https://supabase.com/dashboard/mcp/secrets?ref={ref}&name={name}`. Selecting `--api-url https://api.supabase.green` uses `https://supabase.green/dashboard/mcp/secrets?ref={ref}&name={name}` without an override.
 
@@ -56,7 +56,15 @@ pnpm dev:http --api-url 'http://127.0.0.1:<port>' --secret-url-template '<absolu
 
 In this package's local HTTP server, signed `requestState` used by cost confirmation, destructive SQL confirmation, mutating notebook run confirmation, and notebook deletion confirmation expires after 600 seconds; URL secret-collection state expires after 120 seconds. The secret tool retains a separate 600-second timestamp-based recovery window for fresh calls; this does not extend URL or token validity. Watch restarts invalidate pending state. Restart the server in your MCP client after each change.
 
-Flags: `--http`, `--port` (default 3111), `--api-url`, `--content-api-url`, `--secret-url-template`, `--version`.
+Flags: `--http`, `--port` (default 3111), `--api-url`, `--content-api-url`, `--secret-url-template`, `--bind-address`, `--allowed-host`, `--features`, `--skip-elicitations`, `--http-token`, `--version`.
+
+The server binds `127.0.0.1` and accepts only localhost `Host` headers by default. To reach it from a container, bind another address and allow the host name the container uses. A non-loopback `--bind-address` requires `--http-token`. Clients then send that token as the bearer, and the server calls the API with `--access-token` or `SUPABASE_ACCESS_TOKEN`. `--features` and `--skip-elicitations` fix those settings for every request, and a request that sets them in the URL gets a 400.
+
+```bash
+mcp-server-supabase --http --port 0 --bind-address 0.0.0.0 --allowed-host host.docker.internal \
+  --http-token "$(openssl rand -hex 32)" --access-token "$SUPABASE_ACCESS_TOKEN" \
+  --features database,docs --skip-elicitations execute_sql,apply_migration
+```
 
 For this package's local HTTP server, the optional `skip_elicitations` query parameter accepts comma-separated values (`create_project`, `create_branch`, `execute_sql`, `apply_migration`, `run_notebook`, `delete_notebook`). Skipping `create_project` or `create_branch` uses legacy cost confirmation instead of elicitation; it does not bypass cost confirmation. Skipping `execute_sql` or `apply_migration` disables destructive SQL elicitation, so SQL may execute without a prompt or legacy confirmation fallback. Skipping `run_notebook` runs notebook cells without a prompt. Skipping `delete_notebook` deletes notebooks without a prompt. Notebook creation never prompts. By default, read-only notebook runs and runs without mutating database cells do not prompt; mutating runs require form elicitation and are rejected before any cell runs if the client lacks form support. Notebook deletion always requires form elicitation and is rejected if the client lacks form support. Omitting the parameter or leaving it blank preserves the configured or default eligible tools.
 
@@ -92,7 +100,7 @@ The stdio transport is available without `--http`. Configure your MCP client to 
 
 Tools can have an interactive [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) view, built from `packages/mcp-ui` (Vite and React) into self-contained HTML that the server bundle inlines (HTML is not committed). `pnpm build` builds the views before the server and `pnpm dev:http` rebuilds them on change. Like the other workspace packages, they must be built before running the server's tests. See [`packages/mcp-ui/README.md`](packages/mcp-ui/README.md) for developing views in MCP Inspector.
 
-MCP Apps are off by default: add `?experimental_apps=true` to the `--http` dev URL to turn them on. Clients will need to advertise the MCP Apps extension to access these views.Legacy-era clients deliberately never qualify because their capabilities arrive only at `initialize` + not every client sends the session back, so results aren't reliable.
+MCP Apps are off by default: add `?experimental_apps=true` to the `--http` dev URL to turn them on. Clients must negotiate the modern protocol era and advertise the MCP Apps extension to access views. When `experimentalApps` is `false`, the server stops advertising views, `_meta.ui` tool metadata, and view-only tools while still serving direct `tools/call` requests from modern Apps-capable clients; the hosted HTTP handler (`createSupabaseMcpHandler`) also keeps serving direct `resources/read` requests for those clients so open views and cached tool lists can drain cleanly during rollback (direct `createSupabaseMcpServer` instances, including `pnpm dev:http`, do not register `resources` when the flag is off). Legacy-era clients never qualify, even if they forward capability metadata, because their capabilities arrive only at `initialize` and are not reliably sent on every request.
 
 ## Testing
 

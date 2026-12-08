@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseList } from './util.js';
+import { appsTelemetryFromEnv, parseList } from './util.js';
 
 describe('parseList', () => {
   test('should parse comma-delimited list', () => {
@@ -40,5 +40,28 @@ describe('parseList', () => {
   test('should handle semicolon delimiter', () => {
     const result = parseList('item1; item2; item3', ';');
     expect(result).toEqual(['item1', 'item2', 'item3']);
+  });
+});
+
+describe('appsTelemetryFromEnv', () => {
+  test('returns the config when both variables are set', () => {
+    expect(
+      appsTelemetryFromEnv({
+        SUPABASE_MCP_POSTHOG_KEY: 'phc_key',
+        SUPABASE_MCP_POSTHOG_HOST: 'https://us.i.posthog.com',
+      })
+    ).toEqual({
+      posthogHost: 'https://us.i.posthog.com',
+      posthogKey: 'phc_key',
+    });
+  });
+
+  test.each([
+    {},
+    { SUPABASE_MCP_POSTHOG_KEY: 'phc_key' },
+    { SUPABASE_MCP_POSTHOG_HOST: 'https://us.i.posthog.com' },
+    { SUPABASE_MCP_POSTHOG_KEY: '', SUPABASE_MCP_POSTHOG_HOST: 'https://x' },
+  ])('returns undefined unless both are set: %o', (env) => {
+    expect(appsTelemetryFromEnv(env)).toBeUndefined();
   });
 });

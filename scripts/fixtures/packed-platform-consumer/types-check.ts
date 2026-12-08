@@ -7,6 +7,13 @@ import {
 } from '@supabase/mcp-server-supabase';
 import type * as Supabase from '@supabase/mcp-server-supabase';
 import {
+  regexClassifier,
+  SqlClassifierCallError,
+  SqlClassifierUnavailableError,
+  withFallback,
+  type SqlConfirmationClassifier,
+} from '@supabase/mcp-server-supabase/sql-confirmation';
+import {
   createMcpServer,
   tool,
   type McpServerOptions,
@@ -47,6 +54,13 @@ void handler.bus;
 // packed public declaration surface: a shape drift here must fail this
 // typecheck rather than surface only in an internal test.
 const enabledTools: readonly ElicitationToolName[] = CURRENT_ELICITATION_TOOLS;
+
+// The SQL classifier contract comes from its own subpath, and the server
+// option takes what that subpath builds.
+const classifier: SqlConfirmationClassifier = withFallback(async () => {
+  throw new SqlClassifierUnavailableError('parser failed to load');
+}, regexClassifier);
+void SqlClassifierCallError;
 
 const optionsWithElicitation: SupabaseMcpServerOptions = {
   platform: { account },
@@ -162,6 +176,24 @@ const sqlFacts = [
     errored: 1,
     budget_exhausted: true,
   },
+  {
+    kind: 'mcp_apps_tool_call',
+    view: 'issues',
+    view_instance_id: '00000000-0000-4000-8000-000000000000',
+    apps_enabled: true,
+    trigger: 'agent',
+  },
+  {
+    kind: 'mcp_apps_issues',
+    total_count: 3,
+    error_count: 1,
+    warning_count: 1,
+    info_count: 1,
+    security_count: 1,
+    performance_count: 1,
+    health_count: 1,
+    unavailable_checks: ['health'],
+  },
 ] satisfies Supabase.ObservationFact[];
 void sqlFacts;
 const supabaseObserver: Supabase.RequestObserver = (context) => {
@@ -196,6 +228,21 @@ const supabaseObserver: Supabase.RequestObserver = (context) => {
         }
         return;
       }
+      if (fact.kind === 'mcp_apps_tool_call') {
+        const appCall: Readonly<{
+          view: Supabase.McpAppView;
+          view_instance_id?: string;
+          apps_enabled: boolean;
+          trigger?: Supabase.McpAppTrigger;
+        }> = fact;
+        void appCall;
+        return;
+      }
+      if (fact.kind === 'mcp_apps_issues') {
+        const issuesSummary: Supabase.IssuesTelemetrySummary = fact;
+        void issuesSummary;
+        return;
+      }
       const feature: 'cost' | 'destructive_sql' | 'notebook' = fact.feature;
       void feature;
       if (fact.kind === 'operation' && fact.disposition !== 'started') {
@@ -214,3 +261,13 @@ const observedSupabaseOptions: SupabaseMcpServerOptions = {
 };
 void createSupabaseMcpServer(observedSupabaseOptions);
 void createSupabaseMcpHandler(observedSupabaseOptions);
+
+// The option that carries the views' telemetry config. The wire types the
+// views read it with are internal.
+void createSupabaseMcpServer({
+  ...options,
+  appsTelemetry: {
+    posthogHost: 'https://us.i.posthog.com',
+    posthogKey: 'phc_public',
+  },
+});

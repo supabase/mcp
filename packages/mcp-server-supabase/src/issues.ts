@@ -51,6 +51,65 @@ export type IssueCategory = z.infer<typeof issueCategorySchema>;
 export type IssueSeverity = z.infer<typeof issueSeveritySchema>;
 export type IssuesResult = z.infer<typeof issuesResultSchema>;
 
+/** Payload-free advisor counts and failed check categories for telemetry. */
+export type IssuesTelemetrySummary = Readonly<{
+  total_count: number;
+  error_count: number;
+  warning_count: number;
+  info_count: number;
+  security_count: number;
+  performance_count: number;
+  health_count: number;
+  unavailable_checks: readonly IssueCategory[];
+}>;
+
+export function summarizeIssuesTelemetry(
+  result: IssuesResult
+): IssuesTelemetrySummary {
+  let error_count = 0;
+  let warning_count = 0;
+  let info_count = 0;
+  let security_count = 0;
+  let performance_count = 0;
+  let health_count = 0;
+
+  for (const issue of result.issues) {
+    if (issue.severity === 'critical') error_count += 1;
+    else if (issue.severity === 'warning') warning_count += 1;
+    else info_count += 1;
+
+    if (issue.category === 'security') security_count += 1;
+    else if (issue.category === 'performance') performance_count += 1;
+    else health_count += 1;
+  }
+
+  const unavailable_checks: IssueCategory[] = [];
+  for (const check of result.checks) {
+    if (
+      check.status === 'unavailable' &&
+      !unavailable_checks.includes(check.type)
+    ) {
+      unavailable_checks.push(check.type);
+    }
+  }
+
+  return {
+    total_count: result.issues.length,
+    error_count,
+    warning_count,
+    info_count,
+    security_count,
+    performance_count,
+    health_count,
+    unavailable_checks,
+  };
+}
+
+export const HIDDEN_HEALTH_ADVISOR_RESULT_NAMES: ReadonlySet<string> = new Set([
+  'project_not_active',
+  'advisor_check_unavailable',
+]);
+
 const lintSchema = z.object({
   name: z.string().min(1),
   title: z.string(),
@@ -101,9 +160,8 @@ export function normalizeIssues(
         : z.object({ lints: z.unknown() }).parse(result).lints
     );
   const issues = new Map<string, Issue>();
-  const unavailable = lints.filter(
-    ({ name }) =>
-      name === 'advisor_check_unavailable' || name === 'project_not_active'
+  const unavailable = lints.filter(({ name }) =>
+    HIDDEN_HEALTH_ADVISOR_RESULT_NAMES.has(name)
   );
   for (const lint of lints) {
     if (unavailable.includes(lint)) continue;
@@ -200,7 +258,7 @@ export function filterAndSortIssues(
 export const issueTypeSchema = z.enum(['all', ...issueCategorySchema.options]);
 export type IssueType = z.infer<typeof issueTypeSchema>;
 
-function mustPropagateCheckFailure(error: unknown): boolean {
+export function mustPropagateCheckFailure(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const value = error as {
     status?: unknown;

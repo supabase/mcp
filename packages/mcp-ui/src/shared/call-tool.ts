@@ -28,9 +28,14 @@ export class ToolCallError extends Error {
 export async function callTool<T>(
   app: App,
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  meta?: Record<string, unknown>
 ): Promise<T> {
-  const result = await app.callServerTool({ name, arguments: args });
+  const result = await app.callServerTool({
+    name,
+    arguments: args,
+    ...(meta && Object.keys(meta).length > 0 ? { _meta: meta } : {}),
+  });
   if (result.isError) {
     const { message, code } = readToolError(result);
     throw new ToolCallError(message, code);

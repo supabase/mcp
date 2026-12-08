@@ -6,7 +6,7 @@ import packageJson from '../package.json' with { type: 'json' };
 import { createSupabaseApiPlatform } from './platform/api-platform.js';
 import { createSupabaseMcpServer } from './server.js';
 import { startLocalHttpEntry } from './transports/local-http-entry.js';
-import { parseList } from './transports/util.js';
+import { appsTelemetryFromEnv, parseList } from './transports/util.js';
 import { dashboardUrlForApiUrl, parseFeatureGroups } from './util.js';
 
 const { version } = packageJson;
@@ -24,6 +24,10 @@ async function main() {
       ['features']: cliFeatures,
       ['http']: http,
       ['port']: cliPort,
+      ['bind-address']: bindAddress,
+      ['allowed-host']: allowedHosts,
+      ['skip-elicitations']: cliSkipElicitations,
+      ['http-token']: httpToken,
     },
   } = parseArgs({
     options: {
@@ -60,6 +64,19 @@ async function main() {
         type: 'string',
         default: '3111',
       },
+      ['bind-address']: {
+        type: 'string',
+      },
+      ['allowed-host']: {
+        type: 'string',
+        multiple: true,
+      },
+      ['skip-elicitations']: {
+        type: 'string',
+      },
+      ['http-token']: {
+        type: 'string',
+      },
     },
   });
 
@@ -68,8 +85,15 @@ async function main() {
     process.exit(0);
   }
 
-  if (secretUrlTemplate !== undefined && !http) {
-    console.error('--secret-url-template requires --http.');
+  const httpOnlyFlag = Object.entries({
+    'secret-url-template': secretUrlTemplate,
+    'bind-address': bindAddress,
+    'allowed-host': allowedHosts,
+    'skip-elicitations': cliSkipElicitations,
+    'http-token': httpToken,
+  }).find(([, value]) => value !== undefined)?.[0];
+  if (httpOnlyFlag && !http) {
+    console.error(`--${httpOnlyFlag} requires --http.`);
     process.exitCode = 1;
     return;
   }
@@ -78,14 +102,27 @@ async function main() {
 
   const contentApiUrl =
     cliContentApiUrl ?? process.env.SUPABASE_CONTENT_API_URL;
+  const appsTelemetry = appsTelemetryFromEnv(process.env);
+
+  const accessToken = cliAccessToken ?? process.env.SUPABASE_ACCESS_TOKEN;
 
   if (http) {
     try {
       const entry = await startLocalHttpEntry({
         port: Number(cliPort),
+        bindAddress,
+        allowedHosts,
+        features,
+        skipElicitations:
+          cliSkipElicitations === undefined
+            ? undefined
+            : parseList(cliSkipElicitations),
+        httpToken,
+        accessToken,
         apiUrl,
         contentApiUrl,
         secretUrlTemplate,
+        appsTelemetry,
       });
       console.error(`Supabase MCP server listening on ${entry.url}`);
     } catch (error) {
@@ -94,8 +131,6 @@ async function main() {
     }
     return;
   }
-
-  const accessToken = cliAccessToken ?? process.env.SUPABASE_ACCESS_TOKEN;
 
   if (!accessToken) {
     console.error(
@@ -125,6 +160,7 @@ async function main() {
         features,
         contentApiUrl,
         dashboardUrl: dashboardUrlForApiUrl(apiUrl),
+        appsTelemetry,
       }),
     { onerror: console.error }
   );

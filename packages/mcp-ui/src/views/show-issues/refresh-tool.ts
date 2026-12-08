@@ -46,6 +46,14 @@ function joinChecks(types: IssueCategory[]) {
 export const noChecksReadMessage = (unavailable: IssueCategory[]) =>
   `Issues could not be reloaded: the ${joinChecks(unavailable)} ${unavailable.length === 1 ? 'check is' : 'checks are'} unavailable. This does not mean the project has no issues.`;
 
+/**
+ * Whether none of the checks could be read: some were unavailable and none
+ * complete. Then a reload fails rather than give a count that reads as clean.
+ */
+export const noChecksRead = (checks: IssueCheck[] = []) =>
+  checks.some((check) => check.status === 'unavailable') &&
+  !checks.some((check) => check.status === 'complete');
+
 /** "Issues reloaded: 21 issues, was 23.", or as much of it as is known. */
 function countSummary(before: number | undefined, after: number | undefined) {
   if (after === undefined) {
@@ -68,7 +76,7 @@ export function reloadSummary({ before, after, checks = [] }: ReloadResult) {
     .filter((check) => check.status === 'unavailable')
     .map((check) => check.type);
   if (unavailable.length === 0) return countSummary(before, after);
-  if (!checks.some((check) => check.status === 'complete')) {
+  if (noChecksRead(checks)) {
     throw new Error(noChecksReadMessage(unavailable));
   }
   const one = unavailable.length === 1;
