@@ -70,6 +70,12 @@ const CHECKS = [
     argv: [process.execPath, 'modern-call.mjs'],
     marker: 'MODERN_CALL_OK',
   },
+  {
+    // The MCP Apps views are lazily imported chunks of the package.
+    name: 'apps-views',
+    argv: [process.execPath, 'apps-views.mjs'],
+    marker: 'APPS_VIEWS_OK',
+  },
 ];
 
 /** Runs a command, streaming its own stdout/stderr straight to the console. */

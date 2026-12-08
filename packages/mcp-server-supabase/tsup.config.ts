@@ -14,6 +14,9 @@ export default defineConfig([
     sourcemap: true,
     dts: true,
     minify: true,
+    // The MCP Apps views are imported dynamically (src/resources/view-html.ts);
+    // splitting keeps each document in its own chunk, so a server that never
+    // reads a view never parses it.
     splitting: true,
     loader: {
       '.sql': 'text',

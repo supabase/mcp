@@ -39,6 +39,9 @@ checkToolCallerErrorAcrossBuilds()
     checkSqlConfirmationExports(sqlConfirmation);
     return runConsumer(createSupabaseMcpHandler);
   })
+  // The views are lazy chunks too, so read them through the CJS build as well.
+  .then(() => import('./apps-views.mjs'))
+  .then(({ readViews }) => readViews(createSupabaseMcpHandler))
   .then(() => console.log('CJS_OK'))
   .catch((error) => {
     console.error(error);

@@ -13,7 +13,7 @@
   "types": "dist/index.d.ts",
   "sideEffects": false,
   "scripts": {
-    "build": "tsup --clean",
+    "build": "tsup --clean && node scripts/prune-view-sourcemaps.mjs && node scripts/check-bundle.mjs",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "prebuild": "pnpm typecheck",

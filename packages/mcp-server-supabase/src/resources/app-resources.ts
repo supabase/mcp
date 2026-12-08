@@ -3,17 +3,17 @@
  * that hosts (Claude, ChatGPT, etc.) render for tool results.
  *
  * Each view is built from `packages/mcp-ui` into a self-contained HTML file
- * and inlined into this bundle as a string at build time, so serving one is a
- * static read. Tools link to a view with `_meta: { ui: { resourceUri } }`.
+ * and inlined into this bundle as a string at build time. The string is loaded
+ * on the first `resources/read` for the view (see `view-html.ts`), so listing
+ * the resources stays free. Tools link to a view with
+ * `_meta: { ui: { resourceUri } }`.
  */
 import type { McpUiResourceMeta } from '@modelcontextprotocol/ext-apps';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { resource, type Resource } from '@supabase/mcp-utils';
-import createBranchHtml from '@supabase/mcp-ui/create-branch.html';
-import createProjectHtml from '@supabase/mcp-ui/create-project.html';
-import showIssuesHtml from '@supabase/mcp-ui/show-issues.html';
 import type { McpAppsTelemetry } from '../apps/telemetry.js';
 import type { FeatureGroup } from '../types.js';
+import { loadViewHtml } from './view-html.js';
 
 export const CREATE_PROJECT_UI_URI = 'ui://supabase/create-project';
 export const CREATE_BRANCH_UI_URI = 'ui://supabase/create-branch';
@@ -57,7 +57,7 @@ function appResource(
   uri: string,
   name: string,
   description: string,
-  html: string,
+  html: () => Promise<string>,
   meta: ViewMeta,
   hidden = false
 ): Resource {
@@ -71,7 +71,7 @@ function appResource(
     read: async () => ({
       uri,
       mimeType: RESOURCE_MIME_TYPE,
-      text: html,
+      text: await html(),
       _meta: meta,
     }),
   });
@@ -95,7 +95,7 @@ export function getAppResources({
         CREATE_PROJECT_UI_URI,
         'Create project view',
         'Live provisioning progress for the create_project tool.',
-        createProjectHtml,
+        () => loadViewHtml('create-project'),
         meta,
         hidden
       ),
@@ -106,7 +106,7 @@ export function getAppResources({
         CREATE_BRANCH_UI_URI,
         'Create branch view',
         'Live setup progress for the create_branch tool.',
-        createBranchHtml,
+        () => loadViewHtml('create-branch'),
         meta,
         hidden
       ),
@@ -117,7 +117,7 @@ export function getAppResources({
         SHOW_ISSUES_UI_URI,
         'Issues view',
         "A project's security, performance and health issues for the show_issues tool.",
-        showIssuesHtml,
+        () => loadViewHtml('show-issues'),
         meta,
         hidden
       ),
