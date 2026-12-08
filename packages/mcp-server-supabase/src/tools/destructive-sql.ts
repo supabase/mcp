@@ -21,7 +21,10 @@ const alterTableStart = new RegExp(
   String.raw`(?:^|;)\s*alter\s+table${gap}`,
   'i'
 );
-const dropColumn = new RegExp(String.raw`${gap}drop\s+column${gap}`, 'i');
+const dropColumn = new RegExp(
+  String.raw`(?<![\w$\u0080-￿])drop\s+column${wordEnd}`,
+  'i'
+);
 const quotedDestructiveStart =
   /['"]\s*(drop\b|delete\b|truncate\b|alter\s+table\b)/gi;
 const dollarDestructiveStart =

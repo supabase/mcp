@@ -382,6 +382,14 @@ describe('isDestructiveSql', () => {
     expect(isDestructiveSql(withComments)).toBe(false);
     expect(isDestructiveSql(withDollars)).toBe(true);
   });
+
+  test('handles a long whitespace run after ALTER TABLE', () => {
+    const start = performance.now();
+    expect(isDestructiveSql(`alter table t x${' '.repeat(80_000)}y`)).toBe(
+      false
+    );
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });
 
 describe('keyword directly before a quoted identifier', () => {
@@ -400,6 +408,7 @@ describe('keyword directly before a quoted identifier', () => {
     'update"films" set bio = $$a; b$$',
     'alter table"films" drop column x',
     'alter table "films"drop column x',
+    'alter table"films" add column y int, drop column x',
     'alter table films drop column"title"',
     'alter table films drop"title"',
     'explain analyze update"films" set id = 2',
