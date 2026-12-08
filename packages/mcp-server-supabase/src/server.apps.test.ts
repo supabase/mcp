@@ -11,6 +11,7 @@ import {
   CLIENT_CAPABILITIES_META_KEY,
   createMcpHandler,
   PROTOCOL_VERSION_META_KEY,
+  ProtocolErrorCode,
 } from '@modelcontextprotocol/server';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -250,10 +251,10 @@ describe('MCP Apps', () => {
             name,
             arguments: { project_id: project.id },
           });
-          expect(callRes.result?.isError, name).toBe(true);
-          expect(callRes.result?.content?.[0]?.text, name).toContain(
-            'tool not found'
-          );
+          expect(callRes.error, name).toMatchObject({
+            code: ProtocolErrorCode.InvalidParams,
+            message: expect.stringContaining('tool not found'),
+          });
         }
 
         const createRes = await sendLegacyHttp(handler, 'tools/call', {
@@ -324,19 +325,20 @@ describe('MCP Apps', () => {
       }
 
       for (const name of ['show_issues', 'app_paginate_issues']) {
-        const callRes = (await client.request({
-          method: 'tools/call',
-          params: {
-            name,
-            arguments: { project_id: project.id },
-            _meta: forgedMeta,
-          },
-        })) as CallToolResult;
-        expect(callRes.isError, name).toBe(true);
-        const [content] = callRes.content;
-        expect(content?.type === 'text' ? content.text : '', name).toContain(
-          'tool not found'
-        );
+        await expect(
+          client.request({
+            method: 'tools/call',
+            params: {
+              name,
+              arguments: { project_id: project.id },
+              _meta: forgedMeta,
+            },
+          }),
+          name
+        ).rejects.toMatchObject({
+          code: ProtocolErrorCode.InvalidParams,
+          message: expect.stringContaining('tool not found'),
+        });
       }
     }
   );
@@ -843,9 +845,13 @@ describe('issues view tools', () => {
       expect(names).toContain('get_issues');
       for (const name of ['show_issues', 'app_paginate_issues']) {
         expect(names).not.toContain(name);
-        const result = await callView(client, name, { project_id: project.id });
-        expect(result.isError, name).toBe(true);
-        expect(textOf(result), name).toContain('tool not found');
+        await expect(
+          callView(client, name, { project_id: project.id }),
+          name
+        ).rejects.toMatchObject({
+          code: ProtocolErrorCode.InvalidParams,
+          message: expect.stringContaining('tool not found'),
+        });
       }
     }
   );

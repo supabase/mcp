@@ -13,7 +13,10 @@ import { createServerHarness } from '../test/server-harness.js';
 import { isToolCallerError } from '@supabase/mcp-utils';
 import { createSupabaseApiPlatform } from './platform/api-platform.js';
 import type { SupabasePlatform } from './platform/types.js';
-import { createMcpHandler } from '@modelcontextprotocol/server';
+import {
+  createMcpHandler,
+  ProtocolErrorCode,
+} from '@modelcontextprotocol/server';
 import { createSupabaseMcpServer, instructions } from './server.js';
 import {
   supabaseMcpToolSchemas,
@@ -774,13 +777,18 @@ describe('feature groups', () => {
       name: 'list_organizations',
       arguments: { extra: true },
     });
-    const unknownToolResult = await client.callTool({
-      name: 'no_such_tool',
-      arguments: { foo: 'bar' },
+    await expect(
+      client.callTool({
+        name: 'no_such_tool',
+        arguments: { foo: 'bar' },
+      })
+    ).rejects.toMatchObject({
+      code: ProtocolErrorCode.InvalidParams,
+      message: expect.stringContaining('tool not found'),
     });
 
-    // zod's issue for `.strict()` rejecting the extra key, as JSON text.
-    const extraKeyIssue = 'Unrecognized key: \\"extra\\"';
+    // zod's prettified issue for `.strict()` rejecting the extra key.
+    const extraKeyIssue = 'Unrecognized key: "extra"';
     expect(failures).toMatchObject([
       {
         name: 'list_organizations',
@@ -799,24 +807,19 @@ describe('feature groups', () => {
     ]);
     expect(failures[1]?.error).not.toHaveProperty('cause');
 
-    const clientErrors = [parseResult, unknownToolResult].map((result) => {
-      const content = result.content.at(0);
-      return {
-        isError: result.isError,
-        error:
-          content?.type === 'text' ? JSON.parse(content.text).error : content,
-      };
-    });
-    expect(clientErrors).toMatchObject([
-      {
-        isError: true,
-        error: {
-          name: 'ZodError',
-          message: expect.stringContaining(extraKeyIssue),
-        },
+    const content = parseResult.content.at(0);
+    const clientError = {
+      isError: parseResult.isError,
+      error:
+        content?.type === 'text' ? JSON.parse(content.text).error : content,
+    };
+    expect(clientError).toMatchObject({
+      isError: true,
+      error: {
+        name: 'ToolCallerError',
+        message: expect.stringContaining(extraKeyIssue),
       },
-      { isError: true, error: { name: 'Error', message: 'tool not found' } },
-    ]);
+    });
   });
 
   test('feedback tools are hidden in read-only mode', async () => {
