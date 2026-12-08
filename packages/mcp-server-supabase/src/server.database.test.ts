@@ -360,11 +360,14 @@ describe('tools', () => {
       project: { name: 'Project 1', region: 'us-east-1' },
     });
 
-    await project.db.exec('create table people (id integer, name text);');
+    await project.db.exec(
+      'create table people (id integer, name text); create table places (id integer, name text, lat real, lng real);'
+    );
 
     type PlanNode = {
       Output?: string[];
       'Actual Rows': number;
+      'Actual Loops': number;
       Plans?: PlanNode[];
     };
     const { query, parameters } = listTablesSql(['public']);
@@ -379,8 +382,14 @@ describe('tools', () => {
       (node) => node.Output?.[0]?.startsWith('array_agg(row_to_json(')
     );
 
+    expect(columnsAggregate).toBeDefined();
+    const input = columnsAggregate?.Plans?.[0];
+
     // Filtering inside the aggregate fed it every column in the database.
-    expect(columnsAggregate?.Plans?.[0]?.['Actual Rows']).toBe(2);
+    // `Actual Rows` is an average per loop, so the total is rows times loops.
+    expect((input?.['Actual Rows'] ?? 0) * (input?.['Actual Loops'] ?? 0)).toBe(
+      6
+    );
   });
 
   test('composite FK is grouped as one constraint with positionally ordered columns', async () => {
