@@ -1,6 +1,8 @@
 import {
   isCallToolResult,
   isInputRequiredResult,
+  ProtocolError,
+  ProtocolErrorCode,
   Server,
 } from '@modelcontextprotocol/server';
 import type {
@@ -646,21 +648,25 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
             success: false,
             error: new ToolCallerError('tool not found'),
           });
-          throw new Error('tool not found');
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            'tool not found'
+          );
         }
 
         const parsed = tool.parameters.strict().safeParse(rawArgs);
         if (!parsed.success) {
+          const message = z.prettifyError(parsed.error);
           reportToolCall({
             name: toolName,
             arguments: rawArgs,
             annotations: tool.annotations,
             success: false,
-            error: new ToolCallerError(parsed.error.message, {
+            error: new ToolCallerError(message, {
               cause: parsed.error,
             }),
           });
-          throw parsed.error;
+          throw new ToolCallerError(message, { cause: parsed.error });
         }
         const args = parsed.data;
 
@@ -722,6 +728,9 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
         outcome = scope?.outcome() ?? 'completed';
         return resultMeta ? { content, _meta: resultMeta } : { content };
       } catch (error) {
+        if (error instanceof ProtocolError) {
+          throw error;
+        }
         const result = {
           isError: true,
           content: [

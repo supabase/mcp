@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/client';
 import type { CallToolRequestParams } from '@modelcontextprotocol/client';
+import { ProtocolErrorCode } from '@modelcontextprotocol/server';
 import type { Server } from '@modelcontextprotocol/server';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod/v4';
@@ -466,6 +467,53 @@ describe('tools', () => {
     expect(second._meta).toEqual({ 'example.com/id': 2 });
     expect(failed.isError).toBe(true);
     expect(failed._meta).toBeUndefined();
+  });
+
+  test('unknown tool returns an InvalidParams protocol error', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {},
+    });
+
+    const { client } = await setup({ server });
+
+    await expect(
+      client.callTool({ name: 'no_such_tool', arguments: {} })
+    ).rejects.toMatchObject({
+      code: ProtocolErrorCode.InvalidParams,
+      message: expect.stringContaining('tool not found'),
+    });
+  });
+
+  test('invalid arguments return a readable validation error', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {
+        echo: tool({
+          description: 'Echoes a string',
+          parameters: z.object({ foo: z.string() }),
+          outputSchema: z.object({ foo: z.string() }),
+          execute: async (args) => args,
+        }),
+      },
+    });
+
+    const { client } = await setup({ server });
+    const result = await client.callTool({
+      name: 'echo',
+      arguments: { foo: 123 },
+    });
+
+    expect(result.isError).toBe(true);
+    const [content] = result.content;
+    if (content?.type !== 'text') throw new Error('expected text content');
+    const { error } = JSON.parse(content.text);
+    expect(error.name).toBe('ToolCallerError');
+    expect(error.message).toContain('expected string, received number');
+    expect(error.message).toContain('at foo');
+    expect(error.message).not.toContain('"code": "invalid_type"');
   });
 
   test("error results carry a caller error's code and no other error's", async () => {
