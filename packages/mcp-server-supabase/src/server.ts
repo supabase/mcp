@@ -249,6 +249,7 @@ function buildSupabaseMcpServer(
     readOnly,
     features,
     experimentalApps = false,
+    openaiPluginExtensions = false,
     contentApiUrl = 'https://supabase.com/docs/api/graphql',
     dashboardUrl: rawDashboardUrl = DEFAULT_DASHBOARD_URL,
     onToolCall,
@@ -331,6 +332,9 @@ function buildSupabaseMcpServer(
                   : 'hidden',
               enabledFeatures,
               telemetry: appsTelemetry,
+              allowedDisplayModes: openaiPluginExtensions
+                ? ['fullscreen', 'inline']
+                : ['inline'],
             });
           }
         : undefined,
