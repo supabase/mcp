@@ -269,12 +269,14 @@ const runQueryOutputSchema = z.object({
   duration_ms: z.number(),
 });
 
-/** Most bytes of JSON rows `show_query` reads for its view. */
-const SHOW_QUERY_MAX_RESULT_BYTES = 1_000_000;
+/** Most bytes of JSON rows `show_query` sends to its view. */
+const SHOW_QUERY_MAX_RESULT_BYTES = 5_000_000;
 
 /**
  * Runs SQL for a query view, read-only whatever the server's mode: the view
- * only displays data. Keeps at most `SHOW_QUERY_ROW_LIMIT` rows.
+ * only displays data. Keeps at most `SHOW_QUERY_ROW_LIMIT` rows and
+ * `SHOW_QUERY_MAX_RESULT_BYTES` of JSON, dropping the rest and marking the
+ * result truncated.
  */
 async function runQueryForView(
   database: DatabaseOperations,
@@ -291,15 +293,14 @@ async function runQueryForView(
   if (!Array.isArray(rows)) {
     throw new Error('The query did not return rows.');
   }
-  if (
-    new TextEncoder().encode(JSON.stringify(rows)).byteLength >
-    SHOW_QUERY_MAX_RESULT_BYTES
-  ) {
-    throw new ToolCallerError(
-      'The result is larger than 1 MB. Add a LIMIT or select fewer columns.'
-    );
+  const encoder = new TextEncoder();
+  const shown: Record<string, unknown>[] = [];
+  let bytes = 2; // the array's brackets
+  for (const row of rows.slice(0, SHOW_QUERY_ROW_LIMIT)) {
+    bytes += encoder.encode(JSON.stringify(row)).byteLength + 1; // + comma
+    if (bytes > SHOW_QUERY_MAX_RESULT_BYTES) break;
+    shown.push(row);
   }
-  const shown = rows.slice(0, SHOW_QUERY_ROW_LIMIT);
   return {
     rows: shown,
     truncated: rows.length > shown.length,

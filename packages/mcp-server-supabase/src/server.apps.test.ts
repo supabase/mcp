@@ -1298,20 +1298,26 @@ describe('show_query', () => {
     expect(data.truncated).toBe(true);
   });
 
-  test('tells the model to narrow a result over 1 MB instead of sending it', async () => {
+  test('keeps the rows that fit in the size budget and marks the result truncated', async () => {
     const { project } = await createProjectFixture();
     const { client, platform } = await setup();
-    vi.spyOn(platform.database!, 'executeSql').mockResolvedValue([
-      { blob: 'x'.repeat(1_100_000) },
-    ]);
+    const row = { blob: 'x'.repeat(1_000_000) };
+    vi.spyOn(platform.database!, 'executeSql').mockResolvedValue(
+      Array.from({ length: 8 }, () => row)
+    );
 
     const result = await show(client, {
       project_id: project.id,
       sql: 'select 1',
     });
 
-    expect(result.isError).toBe(true);
-    expect(result._meta?.[VIEW_DATA_META_KEY]).toBeUndefined();
+    const data = result._meta?.[VIEW_DATA_META_KEY] as {
+      rows: unknown[];
+      truncated: boolean;
+    };
+    expect(result.isError).toBeFalsy();
+    expect(data.rows).toHaveLength(4);
+    expect(data.truncated).toBe(true);
   });
 
   test('is neither listed nor callable without MCP Apps', async () => {
