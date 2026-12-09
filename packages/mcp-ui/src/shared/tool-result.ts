@@ -4,6 +4,10 @@ import {
   VIEW_DATA_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
 } from '@supabase/mcp-server-supabase/apps-meta-keys';
+import {
+  normalizeAppsTelemetry,
+  TELEMETRY_META_KEY,
+} from '@supabase/mcp-server-supabase/apps-telemetry-config';
 
 export { VIEW_DATA_META_KEY, VIEW_INSTANCE_ID_META_KEY };
 
@@ -80,40 +84,17 @@ export function readViewInstanceId(result: CallToolResult): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/**
- * The `_meta` key carrying the PostHog config views send product events to.
- * `TELEMETRY_META_KEY` in mcp-server-supabase `src/apps/index.ts`.
- */
-export const TELEMETRY_META_KEY =
-  'supabase.com/telemetry' satisfies McpAppsTelemetry.MetaKey;
-
-/** A PostHog project key: the `phc_` prefix and at least one more character. */
-const POSTHOG_PROJECT_KEY = /^phc_./;
+/** The `_meta` key carrying the PostHog config views send product events to. */
+export { TELEMETRY_META_KEY };
 
 /**
  * The telemetry config from a tool result's `_meta`, or `undefined` unless it
- * has a `posthogKey` that, trimmed, is a PostHog project key (`phc_` followed
- * by at least one character), and a `posthogHost` that is a bare `https:`
- * origin (no credentials, and no path but `/`, query or fragment). As the server's
- * `normalizeAppsTelemetry`. Absent whenever the embedder didn't configure
- * telemetry.
+ * passes the server's own check (`normalizeAppsTelemetry`), run again here in
+ * case a server or host sends something else. Absent whenever the embedder
+ * didn't configure telemetry.
  */
 export function readTelemetryConfig(
   result: CallToolResult
 ): McpAppsTelemetry.Config | undefined {
-  const value = result._meta?.[TELEMETRY_META_KEY];
-  if (typeof value !== 'object' || value === null) return undefined;
-  const { posthogHost, posthogKey: rawKey } = value as Record<string, unknown>;
-  const posthogKey = typeof rawKey === 'string' ? rawKey.trim() : '';
-  if (!POSTHOG_PROJECT_KEY.test(posthogKey)) return undefined;
-  if (typeof posthogHost !== 'string') return undefined;
-  try {
-    const url = new URL(posthogHost);
-    if (url.protocol !== 'https:') return undefined;
-    if (url.username || url.password) return undefined;
-    if (url.pathname !== '/' || url.search || url.hash) return undefined;
-    return { posthogHost: url.origin, posthogKey };
-  } catch {
-    return undefined;
-  }
+  return normalizeAppsTelemetry(result._meta?.[TELEMETRY_META_KEY]);
 }

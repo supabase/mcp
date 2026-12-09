@@ -1,3 +1,5 @@
+import type { McpAppsTelemetry } from '../apps/telemetry.js';
+
 /**
  * Parses a delimited list of items into an array,
  * trimming whitespace and filtering out empty items.
@@ -16,7 +18,7 @@ export function parseList(list: string, delimiter = ','): string[] {
  */
 export function appsTelemetryFromEnv(
   env: Record<string, string | undefined>
-): { posthogHost: string; posthogKey: string } | undefined {
+): McpAppsTelemetry.Config | undefined {
   const posthogKey = env.SUPABASE_MCP_POSTHOG_KEY;
   const posthogHost = env.SUPABASE_MCP_POSTHOG_HOST;
   return posthogKey && posthogHost ? { posthogHost, posthogKey } : undefined;

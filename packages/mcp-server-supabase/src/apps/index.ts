@@ -55,12 +55,10 @@ export {
   VIEW_INSTANCE_ID_META_KEY,
 } from './meta-keys.js';
 
-/**
- * Tool result `_meta` key with the PostHog config a view sends its product
- * events to. Only present when the embedder configured `appsTelemetry`.
- */
-export const TELEMETRY_META_KEY =
-  'supabase.com/telemetry' satisfies McpAppsTelemetry.MetaKey;
+export {
+  normalizeAppsTelemetry,
+  TELEMETRY_META_KEY,
+} from './telemetry-config.js';
 
 /** Canonical view names shared by backend logs and frontend events. */
 export type McpAppView = McpAppsTelemetry.View;
@@ -75,35 +73,4 @@ const MCP_APP_VIEW_BY_URI: Readonly<Record<string, McpAppView>> = {
 
 export function getMcpAppViewForUri(uri: unknown): McpAppView | undefined {
   return typeof uri === 'string' ? MCP_APP_VIEW_BY_URI[uri] : undefined;
-}
-
-/** A PostHog project key: the `phc_` prefix and at least one more character. */
-const POSTHOG_PROJECT_KEY = /^phc_./;
-
-/**
- * The embedder's telemetry config if it is usable, else `undefined`. The key,
- * trimmed, must be a PostHog project key: `phc_` followed by at least one
- * character. Anything else (a personal API key, `phx_`, included) is rejected,
- * so a secret never reaches the views. The host must be a bare `https:`
- * origin: no credentials, and no path (but `/`), query or fragment. Bad config
- * turns telemetry off rather than failing the server.
- */
-export function normalizeAppsTelemetry(
-  config: Partial<McpAppsTelemetry.Config> | undefined
-): McpAppsTelemetry.Config | undefined {
-  const posthogKey =
-    typeof config?.posthogKey === 'string' ? config.posthogKey.trim() : '';
-  const posthogHost = config?.posthogHost;
-  if (!POSTHOG_PROJECT_KEY.test(posthogKey)) return;
-  if (typeof posthogHost !== 'string') return;
-  let url: URL;
-  try {
-    url = new URL(posthogHost);
-  } catch {
-    return;
-  }
-  if (url.protocol !== 'https:') return;
-  if (url.username || url.password) return;
-  if (url.pathname !== '/' || url.search || url.hash) return;
-  return { posthogHost: url.origin, posthogKey };
 }

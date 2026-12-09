@@ -23,6 +23,7 @@ import {
   clientSupportsApps,
   normalizeAppsTelemetry,
 } from './apps/index.js';
+import type { McpAppsTelemetry } from './apps/telemetry.js';
 import { withAppView } from './apps/with-app-view.js';
 import { createContentApiClient } from './content-api/index.js';
 import type { SupabasePlatform } from './platform/types.js';
@@ -119,12 +120,7 @@ export type SupabaseMcpServerOptions = {
    * unless `experimentalApps` is also true. The server never reads environment
    * variables for this; the embedder passes it in.
    */
-  appsTelemetry?: {
-    /** PostHog ingest origin, e.g. `https://us.i.posthog.com`. */
-    posthogHost: string;
-    /** PostHog project API key (public, write-only). */
-    posthogKey: string;
-  };
+  appsTelemetry?: McpAppsTelemetry.Config;
 
   /**
    * Features to enable.

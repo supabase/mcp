@@ -23,6 +23,12 @@ export const serverSourceAliases = {
   '@supabase/mcp-server-supabase/apps-meta-keys': fileURLToPath(
     new URL('../mcp-server-supabase/src/apps/meta-keys.ts', import.meta.url)
   ),
+  '@supabase/mcp-server-supabase/apps-telemetry-config': fileURLToPath(
+    new URL(
+      '../mcp-server-supabase/src/apps/telemetry-config.ts',
+      import.meta.url
+    )
+  ),
 };
 
 export default defineConfig({
