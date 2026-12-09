@@ -3,6 +3,12 @@ import type { IssueSummary } from './issues-schema';
 import { issueMeta } from './labels';
 import { SeverityIndicator } from './SeverityIndicator';
 
+/** How `usePaneFocus` finds rows in the list pane, and their checkboxes. */
+export const ROW_SELECTORS = {
+  row: '.issue-row',
+  checkbox: 'input[data-slot="checkbox"]',
+} as const;
+
 /**
  * One issue: the severity bars, the title on one line and its category,
  * severity and findings under it. Where issues can be selected, a checkbox

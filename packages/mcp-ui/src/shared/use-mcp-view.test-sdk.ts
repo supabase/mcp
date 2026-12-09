@@ -18,6 +18,8 @@ export const sdk = {
   autoResize: undefined as boolean | undefined,
   /** Size reports started (`on`) and stopped (`off`) on the app, in order. */
   sizeReports: [] as ('on' | 'off')[],
+  /** Sizes the view sent itself (`sendSizeChanged`), in order. */
+  sizesSent: [] as unknown[],
   hostContext: undefined as unknown,
   /** Runs right after `onAppCreated`, before the app is in state. */
   afterCreate: undefined as ((app: App) => void) | undefined,
@@ -78,6 +80,9 @@ export async function mockExtAppsReact() {
             async (params: { mode: string }) =>
               (await sdk.answerDisplayMode?.(params)) ?? { mode: params.mode }
           ),
+          sendSizeChanged: vi.fn(async (params: unknown) => {
+            sdk.sizesSent.push(params);
+          }),
           setupSizeChangedNotifications: vi.fn(() => {
             sdk.sizeReports.push('on');
             return () => sdk.sizeReports.push('off');
@@ -103,4 +108,5 @@ export function resetSdk() {
   sdk.log = [];
   sdk.apps = [];
   sdk.sizeReports = [];
+  sdk.sizesSent = [];
 }

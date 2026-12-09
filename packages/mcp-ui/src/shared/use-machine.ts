@@ -19,7 +19,8 @@ export type Transition<State, Event, Effect> = (
  *
  * Transitions read the machine's current state synchronously, not the last
  * rendered one, so two events in quick succession (a double click) see each
- * other.
+ * other. `current` returns that state too, for a caller that needs it right
+ * after a `send` (stable).
  *
  * `transition` must be stable (e.g. defined at module level): `send` changes
  * identity whenever it does. `run` may change every render.
@@ -28,7 +29,7 @@ export function useMachine<State, Event, Effect>(
   transition: Transition<State, Event, Effect>,
   initial: State,
   run: (effect: Effect, send: (event: Event) => boolean) => void
-): [State, (event: Event) => boolean] {
+): [State, (event: Event) => boolean, () => State] {
   const [state, setState] = useState(initial);
   const current = useRef(initial);
 
@@ -49,6 +50,7 @@ export function useMachine<State, Event, Effect>(
     },
     [transition]
   );
+  const latest = useCallback(() => current.current, []);
 
-  return [state, send];
+  return [state, send, latest];
 }

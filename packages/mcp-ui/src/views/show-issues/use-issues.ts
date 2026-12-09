@@ -1,13 +1,17 @@
 /**
  * The issues view's wiring: runs the view's state machine (the list, the
- * selection and the handoff, until a newer view retires this one), performs
- * its effects (server calls, messages and model context), holds the visible
- * page, and presents the list for the components (`presentList`). The only
+ * selection, the handoff and the page shown, until a newer
+ * view retires this one), feeds it the host's layout as it changes, performs
+ * its effects (server calls, messages and model context), and presents the
+ * list for the components (`presentList`, `presentAppending`). The only
  * place in the view that catches errors: each failure becomes an event, and
  * the machine keeps the message in state for the components to draw.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
+import { useEffect, useMemo, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { ToolCallError } from '../../shared/call-tool';
+import { layoutOf } from '../../shared/use-display-mode';
 import { useMachine } from '../../shared/use-machine';
 import type { McpView } from '../../shared/use-mcp-view';
 import { useSupersession } from '../../shared/use-supersession';
@@ -20,11 +24,12 @@ import { fetchIssuesPage } from './issues-client';
 import {
   type Event,
   type Listing,
+  PAGE_SIZE,
   type PageRequest,
   pageSizeFor,
 } from './issues-list';
 import type { IssueSummary, IssueType } from './issues-schema';
-import { type ListModel, presentList } from './list-model';
+import { type ListModel, presentAppending, presentList } from './list-model';
 import { openingOf, promptContextOf } from './opening';
 import { reviewIssuesPrompt } from './prompts';
 import {
@@ -39,6 +44,7 @@ import {
   trackEffect,
 } from './telemetry';
 import {
+  type Frame,
   initialViewState,
   type ViewEffect,
   type ViewEvent,
@@ -54,6 +60,12 @@ const NO_TOOL_CALLS_MESSAGE = "This host can't load more issues.";
 const errorMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
 
+/** How `hostContext` frames the list: its layout, and fit's page size. */
+const frameOf = (hostContext: McpUiHostContext | undefined): Frame => ({
+  layout: layoutOf(hostContext),
+  pageSize: pageSizeFor(hostContext?.containerDimensions),
+});
+
 /** How a page fetch ended, as the event the list machine gets. */
 type PageOutcome = Extract<Event, { type: 'pageLoaded' | 'pageFailed' }>;
 
@@ -65,6 +77,11 @@ function listingCount(listing: Listing) {
     (listing.tail.status === 'end' ? listing.items.length : undefined)
   );
 }
+
+/** Whether a page fetch for `listing` is on its way. */
+const loadingPage = (listing: Listing) =>
+  listing.status === 'loading' ||
+  (listing.status === 'ready' && listing.tail.status === 'loading');
 
 /** What the host and the opening data let the view load from the server. */
 export type ServerAccess =
@@ -97,12 +114,21 @@ export type Selecting = {
 
 export type ActiveIssuesView = {
   status: 'active';
+  /** The type the view opened with. */
   type: IssueType;
   /** The list as drawn. */
   list: ListModel;
-  /** Move the visible page. */
+  /** Move the visible page (fit layout). */
   previous: () => void;
   next: () => void;
+  /**
+   * Appends the next server page (fill layout, `list.loadMore`), and asks for
+   * it again after it failed. Each settles once the page's answer is drawn,
+   * with whether it was: `false` at once unless the list is in that state,
+   * and `false` when the answer came too late (a refresh dropped the list).
+   */
+  loadMore: () => Promise<boolean>;
+  retryMore: () => Promise<boolean>;
   /**
    * Absent on a host that can neither take a message from the view nor show
    * the assistant the selection: selecting would do nothing there, so the
@@ -123,11 +149,17 @@ export type IssuesView = ActiveIssuesView | RetiredIssuesView;
 /**
  * State and actions for the issues view, from the `useMcpView` connection.
  * The type and project every page fetch asks for come from the opening data's
- * `paging` (see `openingOf`), never from the tool input.
+ * `paging` (see `openingOf`), never from the tool input. `onRestart` runs
+ * when the list starts over from its top: a refresh starts (from Refresh or
+ * `refresh_issues_view`).
  */
-export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
+export function useIssues(
+  view: McpView<unknown, IssuesEvents>,
+  { onRestart }: { onRestart?: () => void } = {}
+): IssuesView {
   const {
     toolCall,
+    app,
     input,
     hostContext,
     callTool,
@@ -167,8 +199,9 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
     }
   }
 
-  // The first-page fetch in flight, if any, for a reload to wait on.
-  const firstPage = useRef<Promise<PageOutcome | undefined>>(undefined);
+  // The newest page fetch: the one the list awaits, while it awaits one
+  // (the list awaits at most one request).
+  const inflight = useRef<Promise<PageOutcome | undefined>>(undefined);
 
   /** Builds the prompt for `issues` and sends it as the user. */
   async function handOff(
@@ -179,7 +212,8 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
       send({ type: 'sendFailed', message: SEND_FAILED_MESSAGE });
       return;
     }
-    // The view instance as of the review, not a newer one by the time it settles.
+    // The view instance and display mode as of the review, not newer ones
+    // by the time it settles.
     const trackReview = snapshotTrack();
     const followup = (outcome: 'sent' | 'refused' | 'invalid') =>
       trackReview('mcp_app_followup_sent', {
@@ -199,22 +233,22 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
     }
   }
 
-  const [state, send] = useMachine<ViewState, ViewEvent, ViewEffect>(
+  const [state, send, current] = useMachine<ViewState, ViewEvent, ViewEffect>(
     viewTransition,
-    initialViewState,
+    // Framed by the host context as of the first render; each change after
+    // it arrives as `reframed`.
+    { ...initialViewState, frame: frameOf(hostContext) },
     (effect, send) => {
       switch (effect.type) {
         case 'fetchPage': {
-          // Nothing, when the machine refuses the result: it has retired.
+          // Nothing, when the machine refuses the result: it has retired,
+          // or a refresh asked again. Drawn at once (`flushSync`), so
+          // whoever waits on the fetch finds its answer on the page: Load
+          // more moves focus by what it drew.
           const loading = readPage(effect.request).then((event) =>
-            send({ type: 'list', event }) ? event : undefined
+            flushSync(() => send({ type: 'list', event })) ? event : undefined
           );
-          if (effect.request.cursor === null) {
-            firstPage.current = loading;
-            void loading.then(() => {
-              if (firstPage.current === loading) firstPage.current = undefined;
-            });
-          }
+          inflight.current = loading;
           break;
         }
         case 'sendMessage':
@@ -236,6 +270,18 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
       }
     }
   );
+
+  /**
+   * The page fetch the list awaits, if any, as of the machine's latest
+   * state: the one the event just sent asked for, or the first page already
+   * on its way.
+   */
+  const awaited = () => {
+    const latest = current();
+    if (latest.status !== 'active') return undefined;
+    return loadingPage(latest.list.listing) ? inflight.current : undefined;
+  };
+
   // The tool call that opened the view settles the opening listing. Sent
   // again on each new reading, which the machine refuses once it is settled.
   const canFetch = !!callTool && !!pageQueryScope;
@@ -259,21 +305,19 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
     }
   }, [opening, canFetch, send]);
 
-  // The visible page is view state: Previous and Next move it, and the list
-  // machine only learns that more rows are needed (`more`).
-  const [page, setPage] = useState(0);
-  const pageSize = pageSizeFor(hostContext?.containerDimensions);
-  const list =
-    state.status === 'active'
-      ? presentList(state.list.listing, page, pageSize)
-      : undefined;
-
-  // Next past the loaded rows (or a smaller page size) needs the next server
-  // page. A failed tail doesn't ask again by itself: Refresh starts over.
-  const needsMore = !!list?.needsMore;
+  // The host context read on connect, then each change, in the same tick as
+  // `hostContext` takes it. The SDK has merged a change into
+  // `getHostContext()` before it tells listeners.
   useEffect(() => {
-    if (needsMore) send({ type: 'list', event: { type: 'more' } });
-  }, [needsMore, send]);
+    if (!app) return;
+    const reframe = () => {
+      const next = app.getHostContext();
+      if (next) send({ type: 'reframed', frame: frameOf(next) });
+    };
+    reframe();
+    app.addEventListener('hostcontextchanged', reframe);
+    return () => app.removeEventListener('hostcontextchanged', reframe);
+  }, [app, send]);
 
   // A newer issues view of this project, in the same conversation where the
   // host says which, retires this one.
@@ -288,9 +332,14 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
     onSuperseded: () => send({ type: 'retire' }),
   });
 
-  if (state.status === 'retired' || !list) return { status: 'retired' };
+  if (state.status === 'retired') return { status: 'retired' };
 
+  const { layout, pageSize } = state.frame;
   const { listing } = state.list;
+  const list =
+    layout === 'fill'
+      ? presentAppending(listing, PAGE_SIZE)
+      : presentList(listing, state.page, pageSize);
 
   /**
    * Reloads from the first page. Tracked once the refresh's fetch settles,
@@ -298,11 +347,15 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
    * machine refuse the refresh, or when it is refused once the view retires.
    */
   const startOver = (trigger: RefreshTrigger) => {
-    setPage(0);
-    if (!send({ type: 'list', event: { type: 'refresh' } })) return;
-    // The view instance as of the refresh, not a newer one by the time it settles.
+    if (!send({ type: 'list', event: { type: 'refresh' } })) return undefined;
+    onRestart?.();
+    // The reloaded list's first page: the refresh's fetch or the one already
+    // in flight.
+    const loading = awaited();
+    // The view instance and display mode as of the refresh, not newer ones
+    // by the time it settles.
     const trackRefresh = snapshotTrack();
-    void firstPage.current?.then((outcome) => {
+    void loading?.then((outcome) => {
       if (!outcome) return;
       // A page none of whose checks could be read fails the reload too.
       const loaded =
@@ -312,13 +365,14 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
         outcome: loaded ? 'success' : 'error',
       });
     });
+    return loading;
   };
 
   const reload: Reload = async () => {
     const before = listingCount(listing);
-    startOver('agent');
-    // The refresh's fetch, or the first-page fetch already in flight.
-    const loading = firstPage.current;
+    // The refresh's fetch or, where the machine refused it, the first page
+    // already in flight. Nothing while the view opens.
+    const loading = startOver('agent') ?? awaited();
     if (!loading) throw new Error('The issues view did not reload.');
     const outcome = await loading;
     if (!outcome) throw new Error(CANNOT_RELOAD_MESSAGE);
@@ -350,12 +404,18 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
       ? { kind: 'hint' }
       : undefined;
 
+  /** Asks for the next page, and settles once its answer is drawn. */
+  const append = async (event: { type: 'more' } | { type: 'retry' }) =>
+    send({ type: 'list', event }) && (await awaited()) !== undefined;
+
   return {
     status: 'active',
     type: pageQueryScope?.type ?? 'all',
     list,
-    previous: () => setPage(Math.max(0, list.page - 1)),
-    next: () => setPage(list.page + 1),
+    previous: () => send({ type: 'showPage', page: list.page - 1 }),
+    next: () => send({ type: 'showPage', page: list.page + 1 }),
+    loadMore: () => append({ type: 'more' }),
+    retryMore: () => append({ type: 'retry' }),
     selecting: review && {
       selection: state.selection,
       toggle: (issue) => {

@@ -146,8 +146,9 @@ export type McpView<T, Own extends OwnEvents = NoOwnEvents> = {
  * `inputText`, `openLink`, `sendMessage`, `updateModelContext`, `track`). A
  * helper is undefined when the host can't do what it does. Also registers
  * the view's `tools`, applies the host's styles (see `useHostStyles`),
- * reports the view's size to the host while the view sets its own height
- * and, where telemetry is configured, tracks the view's mount once per view
+ * reports the view's size to the host while the view sets its own height or
+ * takes the host's cap on it (see `DisplayMode.cappedHeight`) and, where
+ * telemetry is configured, tracks the view's mount once per view
  * instance and each change of display mode after it.
  */
 export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
@@ -242,11 +243,18 @@ export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
     telemetry,
   });
 
+  // The view reports the size it sets itself while it fits, and the cap it
+  // takes in fill under one; a fixed height it just fills.
   const reportsSize = display.layout === 'fit';
   useEffect(() => {
     if (!app || !reportsSize) return;
     return app.setupSizeChangedNotifications();
   }, [app, reportsSize]);
+  const { cappedHeight } = display;
+  useEffect(() => {
+    if (!app || cappedHeight === undefined) return;
+    void app.sendSizeChanged({ height: cappedHeight });
+  }, [app, cappedHeight]);
 
   useHostStyles(app, hostContext);
 
