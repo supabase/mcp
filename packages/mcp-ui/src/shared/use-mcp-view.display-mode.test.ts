@@ -88,7 +88,10 @@ describe('useMcpView', () => {
   });
 
   describe('size reports', () => {
-    const FIT = { containerDimensions: { width: 600, maxHeight: 800 } };
+    const FIT = {
+      displayMode: 'inline',
+      containerDimensions: { width: 600, maxHeight: 800 },
+    };
     const FILL = {
       displayMode: 'fullscreen',
       containerDimensions: { width: 600, height: 700 },
@@ -128,6 +131,38 @@ describe('useMcpView', () => {
       };
       view();
       expect(sdk.sizeReports).toEqual(['on']);
+    });
+
+    it('sends nothing of its own in a fixed-height container', () => {
+      sdk.hostContext = FIT;
+      view();
+      hostChanges(FILL);
+      expect(sdk.sizesSent).toEqual([]);
+    });
+
+    it('takes a fullscreen cap as its height and sends it, again when it changes', () => {
+      // ChatGPT: fullscreen first, the cap in a later notification.
+      sdk.hostContext = FIT;
+      view();
+      hostChanges({
+        displayMode: 'fullscreen',
+        containerDimensions: { maxHeight: undefined, maxWidth: undefined },
+      });
+      expect(sdk.sizeReports).toEqual(['on']);
+      expect(sdk.sizesSent).toEqual([]);
+
+      hostChanges({ containerDimensions: { maxHeight: 797, maxWidth: 588 } });
+      expect(sdk.sizeReports).toEqual(['on', 'off']);
+      expect(sdk.sizesSent).toEqual([{ height: 797 }]);
+
+      hostChanges({ theme: 'dark' });
+      hostChanges({ containerDimensions: { maxHeight: 640, maxWidth: 588 } });
+      expect(sdk.sizesSent).toEqual([{ height: 797 }, { height: 640 }]);
+
+      // Back inline, the view reports its own size again.
+      hostChanges(FIT);
+      expect(sdk.sizeReports).toEqual(['on', 'off', 'on']);
+      expect(sdk.sizesSent).toEqual([{ height: 797 }, { height: 640 }]);
     });
   });
 });
