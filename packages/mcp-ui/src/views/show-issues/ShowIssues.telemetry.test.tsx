@@ -310,5 +310,64 @@ describe('ShowIssues', () => {
 
       expect(tracked('mcp_app_issue_selected')).toHaveLength(1);
     });
+
+    describe('display mode', () => {
+      it('sends the display mode on a selection, a review and a refresh, as it is at each', async () => {
+        manyIssues();
+        callTool.mockResolvedValue(
+          page({ rows: issues(1, 20), total: 23, next_cursor: 'c1' })
+        );
+        host.hostContext = { displayMode: 'inline' };
+        const view = renderView();
+
+        fireEvent.click(view.checkbox('Issue 1'));
+        click('Refresh');
+        await settle();
+        // The host shows the view in fullscreen now.
+        view.hostContextChanged({ displayMode: 'fullscreen' });
+        fireEvent.click(view.checkbox('Issue 2'));
+        click('Review selected (2)');
+        await settle();
+
+        expect(
+          host.tracked.map(({ event, properties }) => [
+            event,
+            (properties as { display_mode?: string }).display_mode,
+          ])
+        ).toEqual([
+          ['mcp_app_issue_selected', 'inline'],
+          ['mcp_app_view_refreshed', 'inline'],
+          ['mcp_app_issue_selected', 'fullscreen'],
+          ['mcp_app_followup_sent', 'fullscreen'],
+        ]);
+      });
+
+      it('sends the mode a review and a refresh started in, not the one they settle in', async () => {
+        manyIssues();
+        const { promise: sent, resolve: resolveSend } = deferred<void>();
+        sendMessage.mockReturnValue(sent);
+        const { promise: refreshed, resolve: answerRefresh } = deferred();
+        callTool.mockReturnValue(refreshed);
+        host.hostContext = { displayMode: 'inline' };
+        const view = renderView();
+
+        fireEvent.click(view.checkbox('Issue 1'));
+        click('Review selected (1)');
+        click('Refresh');
+        view.hostContextChanged({ displayMode: 'fullscreen' });
+        resolveSend();
+        answerRefresh(
+          page({ rows: issues(1, 20), total: 23, next_cursor: 'c1' })
+        );
+        await settle();
+
+        expect(tracked('mcp_app_followup_sent')).toEqual([
+          expect.objectContaining({ display_mode: 'inline' }),
+        ]);
+        expect(tracked('mcp_app_view_refreshed')).toEqual([
+          expect.objectContaining({ display_mode: 'inline' }),
+        ]);
+      });
+    });
   });
 });

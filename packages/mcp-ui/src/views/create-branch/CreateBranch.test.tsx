@@ -29,7 +29,6 @@ vi.mock('../../shared/use-mcp-view', () => ({
     hostContext: undefined,
     app,
     input: host.input,
-    hostCapabilities: { serverTools: {}, openLinks: {} },
     dashboardUrl: 'https://supabase.com/dashboard',
     callTool,
     inputText: (key: string) => {

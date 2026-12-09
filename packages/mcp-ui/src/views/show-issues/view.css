@@ -67,15 +67,28 @@
       line-height: var(--font-text-md-line-height);
     }
 
-    /* Icon-only and square, as tall as the footer's small buttons. The
-       border stays, transparent, so the size matches the other buttons. */
-    :where([data-slot="header"] [data-slot="refresh"]) {
-      flex: none;
+    /* Icon-only and square, as tall as the footer's small buttons: the
+       header's Expand and Refresh. The border stays, transparent, so the
+       size matches the other buttons. */
+    :where(
+        [data-slot="header"] [data-slot="expand"],
+        [data-slot="header"] [data-slot="refresh"]
+      ) {
       justify-content: center;
-      margin-inline-start: auto;
       padding: var(--sb-control-compact-padding-block);
       border-color: transparent;
+    }
 
+    /* Expand, when the host offers fullscreen, sits just before Refresh. */
+    :where(
+        [data-slot="header"] [data-slot="expand"],
+        [data-slot="header"] [data-slot="refresh"]
+      ) {
+      flex: none;
+      margin-inline-start: auto;
+    }
+
+    :where([data-slot="header"] [data-slot="refresh"]) {
       /* In a narrow view the arrow's stroke, not the box, ends on the
          content edge, over the pager's next chevron and the Review button.
          The stroke ends 1.7px inside the 16px icon; the end padding is a
@@ -85,6 +98,11 @@
         margin-inline-end: calc(-1.7px - 5px - var(--border-width-regular));
         padding-inline-end: 5px;
       }
+    }
+
+    /* Expand already pushes both to the end. */
+    :where([data-slot="expand"] + [data-slot="refresh"]) {
+      margin-inline-start: 0;
     }
 
     /* Checks that couldn't be read, rows that couldn't be shown. */
