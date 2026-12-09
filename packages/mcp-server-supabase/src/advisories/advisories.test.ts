@@ -131,6 +131,22 @@ describe('buildRlsDisabledAdvisory', () => {
     expect(advisory!.message).toContain('public, billing');
   });
 
+  test('lists each inspected user schema once and skips system schemas', () => {
+    const tables = [{ schema: 'public', name: 'users', rls_enabled: false }];
+
+    const advisory = buildRlsDisabledAdvisory(tables, [
+      'public',
+      'auth',
+      'public',
+    ]);
+
+    expect(advisory).not.toBeNull();
+    expect(advisory!.message).toContain('inspected schema(s) (public);');
+    expect(advisory!.message).not.toContain('public, auth');
+    expect(advisory!.message).not.toContain('public, public');
+    expect(advisory!.message).toContain('audit every non-system schema');
+  });
+
   test('does not add a scope caveat when every schema was inspected', () => {
     const tables = [{ schema: 'public', name: 'users', rls_enabled: false }];
 

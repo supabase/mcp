@@ -67,9 +67,15 @@ export function buildRlsDisabledAdvisory(
     )
     .join('\n');
 
+  // List each user schema the count covers once. System schemas are never
+  // counted, so naming them would misstate what was inspected.
+  const inspectedSchemas = [
+    ...new Set((schemas ?? []).filter((s) => !SYSTEM_SCHEMAS.has(s))),
+  ];
+
   const scopeNote =
     schemas !== undefined && schemas.length > 0
-      ? ` This count covers only the inspected schema(s) (${schemas.join(', ')}) — other schemas were not checked and may also contain unprotected tables. Call list_tables with schemas: [] to audit the whole database.`
+      ? ` This count covers only the inspected schema(s) (${inspectedSchemas.join(', ')}); other schemas were not checked and may also contain unprotected tables. Call list_tables with schemas: [] to audit every non-system schema.`
       : '';
 
   return {

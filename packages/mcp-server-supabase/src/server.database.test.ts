@@ -207,10 +207,11 @@ describe('tools', () => {
       name: 'list_tables',
       arguments: {
         project_id: project.id,
-        schemas: ['public'],
       },
     });
 
+    // The default `schemas: ['public']` is passed through to the advisory.
+    expect(result.advisory.message).toContain('other schemas were not checked');
     expect(result).toEqual({
       tables: [
         {
