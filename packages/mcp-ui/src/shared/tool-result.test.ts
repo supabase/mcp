@@ -1,12 +1,14 @@
 import type { CallToolResult } from '@modelcontextprotocol/client';
+import {
+  TELEMETRY_META_KEY,
+  VIEW_DATA_META_KEY,
+} from '@supabase/mcp-server-supabase/apps-meta-keys';
 import { describe, expect, it } from 'vitest';
 import {
   parseToolResult,
   readTelemetryConfig,
   readToolError,
   readViewData,
-  TELEMETRY_META_KEY,
-  VIEW_DATA_META_KEY,
 } from './tool-result';
 
 const result = (...texts: string[]): CallToolResult => ({
