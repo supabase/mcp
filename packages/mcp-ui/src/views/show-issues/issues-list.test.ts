@@ -311,9 +311,11 @@ describe('issues list machine', () => {
       expect(ready(done.listing).items).toEqual(issues(5, 7));
     });
 
-    it('works before the tool result arrives', () => {
-      const { effects } = run(start, { type: 'refresh' });
-      expect(effects).toEqual(fetches(1, null));
+    it('waits for the tool result, which then still lands', () => {
+      // A refresh now would fetch with no scope, then refuse the result.
+      expect(issuesListTransition(start, { type: 'refresh' })).toBeNull();
+      const { state } = run(start, delivered(page(issues(0, 2))));
+      expect(ready(state.listing).items).toEqual(issues(0, 2));
     });
 
     it('does not fetch the first page twice', () => {
