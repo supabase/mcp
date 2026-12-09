@@ -3,6 +3,10 @@
  * last one went, and how this host offers it. The view machine
  * (`view-state.ts`) moves between these states.
  */
+import {
+  EmptyMessageError,
+  MessageTooLongError,
+} from '../../shared/send-message';
 
 export type Handoff =
   | { status: 'idle' }
@@ -31,3 +35,32 @@ export const initialHandoff: Handoff = { status: 'idle' };
 
 /** What the view shows and announces once the host takes the message. */
 export const HANDED_MESSAGE = 'Handed to chat';
+
+export const TOO_LONG_MESSAGE =
+  'Too many issues selected for one message. Select fewer.';
+/**
+ * Why a hand-off failed, whatever the cause: the host refused the message,
+ * the connection failed, or the host can't take messages at all.
+ */
+export const SEND_FAILED_MESSAGE = 'Could not send message to chat.';
+
+/**
+ * How a hand-off that failed with `err` ended: `invalid` when the message
+ * itself couldn't be sent (`mcp_app_followup_sent`'s outcome), and what the
+ * view says.
+ */
+export function handoffFailure(err: unknown): {
+  outcome: 'refused' | 'invalid';
+  message: string;
+} {
+  return {
+    outcome:
+      err instanceof MessageTooLongError || err instanceof EmptyMessageError
+        ? 'invalid'
+        : 'refused',
+    message:
+      err instanceof MessageTooLongError
+        ? TOO_LONG_MESSAGE
+        : SEND_FAILED_MESSAGE,
+  };
+}
