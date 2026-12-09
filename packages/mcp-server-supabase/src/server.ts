@@ -607,20 +607,14 @@ function buildSupabaseMcpServer(
           continue;
         }
 
-        let next = tool;
-        if (isViewOnly && !showApps) {
-          // Keep view-only tools callable during rollback drain for open views and cached tool lists.
-          next = { ...next, hidden: true };
-        }
-        next = withAppView(next, {
+        // Keep view-only tools callable during rollback drain for open views and cached tool lists.
+        const hidden = isViewOnly && !showApps;
+        tools[name] = withAppView(hidden ? { ...tool, hidden: true } : tool, {
           appsEnabled: showApps,
           supportsApps,
           dashboardUrl,
           telemetry: appsTelemetry,
         });
-        if (next !== tool) {
-          tools[name] = next;
-        }
       }
 
       return tools;

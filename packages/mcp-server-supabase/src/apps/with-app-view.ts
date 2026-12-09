@@ -26,6 +26,12 @@ export type WithAppViewOptions = {
   telemetry?: McpAppsTelemetry.Config;
 };
 
+/**
+ * Wraps every tool: adds MCP App view metadata to the results of tools that
+ * declare a UI resource, strips that resource from the tool when apps are
+ * disabled, and records `mcp_apps_tool_call` for calls that open a view or
+ * that a view makes.
+ */
 export function withAppView(
   tool: SupabaseTool,
   { appsEnabled, supportsApps, dashboardUrl, telemetry }: WithAppViewOptions
