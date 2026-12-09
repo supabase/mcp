@@ -1,8 +1,8 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { MessageTooLongError } from '../../shared/send-message';
+import { SEND_FAILED_MESSAGE } from './handoff';
 import { selectionContext } from './selection';
 import { CANNOT_RELOAD_MESSAGE } from './refresh-tool';
-import { SEND_FAILED_MESSAGE } from './use-issues';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   callTool,

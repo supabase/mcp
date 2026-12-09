@@ -8,14 +8,14 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ToolCallError } from '../../shared/call-tool';
-import {
-  EmptyMessageError,
-  MessageTooLongError,
-} from '../../shared/send-message';
 import { useMachine } from '../../shared/use-machine';
 import type { McpView } from '../../shared/use-mcp-view';
 import { useSupersession } from '../../shared/use-supersession';
-import type { ReviewAction } from './handoff';
+import {
+  handoffFailure,
+  type ReviewAction,
+  SEND_FAILED_MESSAGE,
+} from './handoff';
 import { fetchIssuesPage } from './issues-client';
 import {
   type Event,
@@ -50,13 +50,6 @@ import {
 /** This view's name on the channel that retires older views. */
 const VIEW_NAME = 'show-issues';
 
-export const TOO_LONG_MESSAGE =
-  'Too many issues selected for one message. Select fewer.';
-/**
- * Why a hand-off failed, whatever the cause: the host refused the message,
- * the connection failed, or the host can't take messages at all.
- */
-export const SEND_FAILED_MESSAGE = 'Could not send message to chat.';
 const NO_TOOL_CALLS_MESSAGE = "This host can't load more issues.";
 
 const errorMessage = (err: unknown) =>
@@ -204,18 +197,9 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
       followup('sent');
       send({ type: 'sent' });
     } catch (err) {
-      followup(
-        err instanceof MessageTooLongError || err instanceof EmptyMessageError
-          ? 'invalid'
-          : 'refused'
-      );
-      send({
-        type: 'sendFailed',
-        message:
-          err instanceof MessageTooLongError
-            ? TOO_LONG_MESSAGE
-            : SEND_FAILED_MESSAGE,
-      });
+      const { outcome, message } = handoffFailure(err);
+      followup(outcome);
+      send({ type: 'sendFailed', message });
     }
   }
 
