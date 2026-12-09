@@ -49,17 +49,11 @@ export const APPS_EXTENSIONS = {
   [EXTENSION_ID]: { mimeTypes: [RESOURCE_MIME_TYPE] },
 };
 
-/** Tool result `_meta` key with the dashboard base URL the server links to. */
-export const DASHBOARD_URL_META_KEY = 'supabase.com/dashboardUrl';
-
-/**
- * Tool result `_meta` key with the data a view renders. Hosts do not give
- * `_meta` to the model, so the model reads only the result's `content`.
- */
-export const VIEW_DATA_META_KEY = 'supabase.com/view';
-
-/** Tool result `_meta` key with the server-minted view instance ID for telemetry joins. */
-export const VIEW_INSTANCE_ID_META_KEY = 'supabase.com/viewInstanceId';
+export {
+  DASHBOARD_URL_META_KEY,
+  VIEW_DATA_META_KEY,
+  VIEW_INSTANCE_ID_META_KEY,
+} from './meta-keys.js';
 
 /**
  * Tool result `_meta` key with the PostHog config a view sends its product

@@ -3,9 +3,14 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "types": ["vite/client"],
-    // Type-only imports of the server's schemas, from source: the server
-    // bundles these views, so depending on its build would be a cycle.
+    // Imports of the server's source: the server bundles these views, so
+    // depending on its build would be a cycle. All are type-only but
+    // `apps-meta-keys`, which `vite.config.ts` also aliases so that it is
+    // bundled into the views.
     "paths": {
+      "@supabase/mcp-server-supabase/apps-meta-keys": [
+        "../mcp-server-supabase/src/apps/meta-keys.ts"
+      ],
       "@supabase/mcp-server-supabase/apps-telemetry": [
         "../mcp-server-supabase/src/apps/telemetry.ts"
       ],

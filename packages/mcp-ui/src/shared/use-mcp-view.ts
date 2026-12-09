@@ -5,6 +5,7 @@ import type {
   McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps';
 import { useApp } from '@modelcontextprotocol/ext-apps/react';
+import { DASHBOARD_URL_META_KEY } from '@supabase/mcp-server-supabase/apps-meta-keys';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { callTool as callServerTool, type CallTool } from './call-tool';
@@ -208,8 +209,7 @@ export function useMcpView<T>(
     onAppCreated: (app) => {
       app.ontoolinput = ({ arguments: args }) => setInput(args);
       app.ontoolresult = (result) => {
-        // DASHBOARD_URL_META_KEY in mcp-server-supabase `src/apps/index.ts`.
-        const metaUrl = result._meta?.['supabase.com/dashboardUrl'];
+        const metaUrl = result._meta?.[DASHBOARD_URL_META_KEY];
         if (typeof metaUrl === 'string') setDashboardUrl(metaUrl);
         const instanceId = readViewInstanceId(result);
         telemetry.current.viewInstanceId = instanceId;
