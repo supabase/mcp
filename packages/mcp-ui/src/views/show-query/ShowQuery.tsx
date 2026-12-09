@@ -186,7 +186,11 @@ function Body({ shown, label }: { shown: Shown; label: string }): ReactNode {
   return (
     <>
       {rows.length === 0 ? (
-        <Status>No rows returned.</Status>
+        <Status>
+          {truncated
+            ? 'The first row is too large to show. Select fewer columns.'
+            : 'No rows returned.'}
+        </Status>
       ) : (
         <ResultsTable rows={rows} label={label} />
       )}
@@ -199,7 +203,7 @@ function Body({ shown, label }: { shown: Shown; label: string }): ReactNode {
             .filter(Boolean)
             .join(' · ')}
         </span>
-        {truncated && (
+        {truncated && rows.length > 0 && (
           <span data-slot="notice">
             Showing the first {rows.length}. Ask the assistant to narrow the
             query.

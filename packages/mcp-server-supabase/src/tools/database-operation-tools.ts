@@ -801,7 +801,7 @@ export function getDatabaseTools({
           content: [
             {
               type: 'text',
-              text: `Opened the query view for the user. It shows ${count}${run.truncated ? ` (truncated to the first ${SHOW_QUERY_ROW_LIMIT})` : ''}. To read the data yourself, use execute_sql.`,
+              text: `Opened the query view for the user. It shows ${count}${run.truncated ? ` (truncated to the first ${run.rows.length})` : ''}. To read the data yourself, use execute_sql.`,
             },
           ],
           _meta: { [VIEW_DATA_META_KEY]: viewData },

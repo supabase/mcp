@@ -1318,6 +1318,27 @@ describe('show_query', () => {
     expect(result.isError).toBeFalsy();
     expect(data.rows).toHaveLength(4);
     expect(data.truncated).toBe(true);
+    expect(JSON.stringify(result.content)).toContain('first 4');
+  });
+
+  test('sends no rows, marked truncated, when the first row is over the budget', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    vi.spyOn(platform.database!, 'executeSql').mockResolvedValue([
+      { blob: 'x'.repeat(5_100_000) },
+    ]);
+
+    const result = await show(client, {
+      project_id: project.id,
+      sql: 'select 1',
+    });
+
+    const data = result._meta?.[VIEW_DATA_META_KEY] as {
+      rows: unknown[];
+      truncated: boolean;
+    };
+    expect(data.rows).toHaveLength(0);
+    expect(data.truncated).toBe(true);
   });
 
   test('is neither listed nor callable without MCP Apps', async () => {

@@ -15,7 +15,10 @@ export const SHOW_QUERY_ROW_LIMIT = 1000;
 export type QueryRunResult = {
   /** At most `SHOW_QUERY_ROW_LIMIT` rows, one object per row. */
   rows: Record<string, unknown>[];
-  /** More rows came back than `SHOW_QUERY_ROW_LIMIT`, so the rest were dropped. */
+  /**
+   * Rows were dropped: more came back than `SHOW_QUERY_ROW_LIMIT`, or they
+   * were too large to send together.
+   */
   truncated: boolean;
   /** When the query ran, in epoch milliseconds. */
   ran_at: number;

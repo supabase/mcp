@@ -88,6 +88,14 @@ describe('ShowQuery', () => {
     expect(screen.getByText(/Showing the first 1\./)).toBeDefined();
   });
 
+  it('does not report no rows when the only rows were too large to send', () => {
+    ready({ rows: [], truncated: true });
+    render(<ShowQuery />);
+
+    expect(screen.getByText(/first row is too large/)).toBeDefined();
+    expect(screen.queryByText('No rows returned.')).toBeNull();
+  });
+
   it('shows a tool error instead of an empty table', () => {
     host.toolCall = { status: 'error', message: 'relation "x" does not exist' };
     render(<ShowQuery />);
