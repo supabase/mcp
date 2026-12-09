@@ -1,9 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/client';
-import type {
-  App,
-  McpUiHostCapabilities,
-  McpUiHostContext,
-} from '@modelcontextprotocol/ext-apps';
+import type { App, McpUiHostContext } from '@modelcontextprotocol/ext-apps';
 import { useApp } from '@modelcontextprotocol/ext-apps/react';
 import {
   DASHBOARD_URL_META_KEY,
@@ -26,6 +22,11 @@ import {
   readToolError,
   readViewInstanceId,
 } from './tool-result';
+import {
+  type DisplayMode,
+  declaredDisplayModes,
+  useViewDisplayMode,
+} from './use-display-mode';
 import { useHostStyles } from './use-host-styles';
 import { useViewTelemetry } from './use-view-telemetry';
 import { type McpViewTool, useViewTools } from './use-view-tools';
@@ -89,15 +90,20 @@ export type McpView<T, Own extends OwnEvents = NoOwnEvents> = {
   input: Record<string, unknown> | undefined;
   /** The host context as of the latest read; undefined until the host sends one. */
   hostContext: McpUiHostContext | undefined;
-  /** What the host supports, once connected (empty until then). */
-  hostCapabilities: McpUiHostCapabilities;
+  /**
+   * The display mode the view is shown in, the view's way to ask for
+   * fullscreen, and its layout (see `useViewDisplayMode`). The view declares
+   * fullscreen to the host only when its HTML's marker lists it (see
+   * `declaredDisplayModes`).
+   */
+  display: DisplayMode;
   /** Dashboard base URL the server links to, from the tool result's `_meta`. */
   dashboardUrl: string;
   /**
    * Sends a product event: a general one or one of the view's `events` (see
    * `telemetry.ts`). Stable, and a no-op unless the tool result configured
    * telemetry and carried a view instance ID. An event that declares
-   * `display_mode` gets the host's current one.
+   * `display_mode` gets the current one.
    */
   track: Track<ViewEvents<Own>>;
   /**
@@ -136,12 +142,13 @@ export type McpView<T, Own extends OwnEvents = NoOwnEvents> = {
  * Connects a view to its host. Returns the state of the tool call the view
  * was opened for (its result once it arrives, as the view's `read` option
  * reads it: the JSON text by default), the app, the tool input, the host
- * context and capabilities, and helpers built on them (`callTool`,
+ * context, the display mode, and helpers built on them (`callTool`,
  * `inputText`, `openLink`, `sendMessage`, `updateModelContext`, `track`). A
  * helper is undefined when the host can't do what it does. Also registers
- * the view's `tools`, applies the host's styles (see `useHostStyles`) and,
- * where telemetry is configured, tracks the view's mount once per view
- * instance.
+ * the view's `tools`, applies the host's styles (see `useHostStyles`),
+ * reports the view's size to the host while the view sets its own height
+ * and, where telemetry is configured, tracks the view's mount once per view
+ * instance and each change of display mode after it.
  */
 export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
   name: string,
@@ -156,6 +163,8 @@ export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
   const [dashboardUrl, setDashboardUrl] = useState(
     'https://supabase.com/dashboard'
   );
+  // Read before the app is created: the handshake declares them.
+  const [displayModes] = useState(declaredDisplayModes);
   const telemetry = useViewTelemetry<Own>({
     view: options.view,
     events: options.events,
@@ -170,7 +179,9 @@ export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
 
   const { app, error } = useApp({
     appInfo: { name, version: '0.0.0' },
-    capabilities: { availableDisplayModes: ['inline'] },
+    capabilities: { availableDisplayModes: [...displayModes] },
+    // Size reports are started and stopped below, by layout.
+    autoResize: false,
     // Runs before the app connects: every listener and tool set here is in
     // place for the handshake, so no notification after it is missed.
     onAppCreated: (app) => {
@@ -223,6 +234,20 @@ export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
     if (context) setHostContext(context);
   }, [app]);
 
+  // Until the host context is in state, as the app has it.
+  const display = useViewDisplayMode({
+    app,
+    hostContext: hostContext ?? app?.getHostContext(),
+    declared: displayModes,
+    telemetry,
+  });
+
+  const reportsSize = display.layout === 'fit';
+  useEffect(() => {
+    if (!app || !reportsSize) return;
+    return app.setupSizeChangedNotifications();
+  }, [app, reportsSize]);
+
   useHostStyles(app, hostContext);
 
   const hostCapabilities = app?.getHostCapabilities() ?? {};
@@ -231,7 +256,7 @@ export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
     app,
     input,
     hostContext,
-    hostCapabilities,
+    display,
     dashboardUrl,
     track,
     snapshotTrack,

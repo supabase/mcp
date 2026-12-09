@@ -14,9 +14,17 @@ export const sdk = {
   apps: [] as App[],
   /** The capabilities the view declared to the host. */
   declared: undefined as unknown,
+  /** The `autoResize` the view gave `useApp`. */
+  autoResize: undefined as boolean | undefined,
+  /** Size reports started (`on`) and stopped (`off`) on the app, in order. */
+  sizeReports: [] as ('on' | 'off')[],
   hostContext: undefined as unknown,
   /** Runs right after `onAppCreated`, before the app is in state. */
   afterCreate: undefined as ((app: App) => void) | undefined,
+  /** How the host answers `requestDisplayMode`: by default, as asked. */
+  answerDisplayMode: undefined as
+    | ((params: { mode: string }) => Promise<{ mode: string }>)
+    | undefined,
 };
 
 /**
@@ -31,12 +39,15 @@ export async function mockExtAppsReact() {
     useHostStyles: () => {},
     useApp: ({
       capabilities,
+      autoResize,
       onAppCreated,
     }: {
       capabilities?: unknown;
+      autoResize?: boolean;
       onAppCreated?: (app: App) => void;
     }) => {
       sdk.declared = capabilities;
+      sdk.autoResize = autoResize;
       const [app, setApp] = useState<App | null>(null);
       useEffect(() => {
         // The view's listeners, by event, as the SDK's `App` keeps them.
@@ -63,6 +74,14 @@ export async function mockExtAppsReact() {
           callServerTool: vi.fn().mockResolvedValue({
             content: [{ type: 'text', text: '{"ok":true}' }],
           }),
+          requestDisplayMode: vi.fn(
+            async (params: { mode: string }) =>
+              (await sdk.answerDisplayMode?.(params)) ?? { mode: params.mode }
+          ),
+          setupSizeChangedNotifications: vi.fn(() => {
+            sdk.sizeReports.push('on');
+            return () => sdk.sizeReports.push('off');
+          }),
         } as unknown as App;
         sdk.app = created;
         sdk.apps.push(created);
@@ -78,9 +97,10 @@ export async function mockExtAppsReact() {
 
 /** Puts the fake SDK back as the next test expects it. */
 export function resetSdk() {
-  sdk.hostContext = undefined;
   sdk.afterCreate = undefined;
+  sdk.answerDisplayMode = undefined;
   sdk.capabilities = {};
   sdk.log = [];
   sdk.apps = [];
+  sdk.sizeReports = [];
 }

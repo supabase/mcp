@@ -23,6 +23,13 @@ import { z } from 'zod';
 export type EventSchemas = Readonly<Record<string, z.ZodObject>>;
 
 export const displayModeSchema = z.enum(['inline', 'fullscreen', 'pip']);
+/**
+ * What changed a view's display mode: its expand button (the only request a
+ * view makes), or the host by itself, on load (Claude's
+ * `preferredDisplayMode`, ChatGPT's `openai/ui` list) or from its own controls.
+ */
+const displayModeSourceSchema = z.enum(['expand_button', 'host']);
+export type DisplayModeSource = z.output<typeof displayModeSourceSchema>;
 const linkDestinationSchema = z.enum(['studio', 'docs', 'other']);
 
 /** The events every view has, all sent by `useMcpView`. */
@@ -30,6 +37,17 @@ export const generalEvents = {
   mcp_app_view_mounted: z.object({
     display_mode: displayModeSchema.optional(),
   }),
+  /**
+   * The host shows the view in a new mode. Not sent for the mode the view
+   * opens in, which `mcp_app_view_mounted` carries.
+   */
+  mcp_app_display_mode_changed: z.object({
+    from: displayModeSchema,
+    to: displayModeSchema,
+    source: displayModeSourceSchema,
+  }),
+  /** The expand button's request came back with the mode unchanged. */
+  mcp_app_display_mode_declined: z.object({}),
   /** The user asked to open a link; not confirmation that the host did. */
   mcp_app_link_requested: z.object({
     destination: linkDestinationSchema,

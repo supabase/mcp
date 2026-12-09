@@ -11,6 +11,7 @@ import {
   renderView,
   resetHost,
   sendMessage,
+  settle,
   updateModelContext,
 } from './test-harness';
 import { host } from './test-host';
@@ -94,6 +95,94 @@ describe('ShowIssues', () => {
 
       expect(view.titles()).toEqual(['Issue 1', 'Issue 2']);
       expect(view.section().querySelector('footer')).toBeNull();
+    });
+  });
+
+  describe('display modes', () => {
+    const requestDisplayMode =
+      vi.fn<(params: { mode: string }) => Promise<{ mode: string }>>();
+    const expandButton = () => screen.queryByRole('button', { name: 'Expand' });
+
+    beforeEach(() => {
+      requestDisplayMode
+        .mockReset()
+        .mockImplementation(async ({ mode }) => ({ mode }));
+      host.app = { requestDisplayMode };
+      host.hostContext = {
+        displayMode: 'inline',
+        availableDisplayModes: ['inline', 'fullscreen'],
+      };
+      manyIssues();
+    });
+
+    it('flag off: no expand button, even where the host offers fullscreen', async () => {
+      host.displayModes = ['inline'];
+      renderView();
+      await settle();
+
+      expect(expandButton()).toBeNull();
+      expect(requestDisplayMode).not.toHaveBeenCalled();
+    });
+
+    it('flag on: an expand button, and no request on load', async () => {
+      host.displayModes = ['fullscreen', 'inline'];
+      const view = renderView();
+      await settle();
+      view.rerender();
+      await settle();
+
+      const expand = expandButton()!;
+      expect(expand).not.toBeNull();
+      expect(requestDisplayMode).not.toHaveBeenCalled();
+    });
+
+    it('asks the host for fullscreen only on a click', async () => {
+      host.displayModes = ['fullscreen', 'inline'];
+      renderView();
+
+      click('Expand');
+      await settle();
+      expect(requestDisplayMode).toHaveBeenCalledTimes(1);
+      expect(requestDisplayMode).toHaveBeenCalledWith({ mode: 'fullscreen' });
+      // In fullscreen there is nothing left to expand to.
+      expect(expandButton()).toBeNull();
+    });
+
+    it('stays inline, still expandable, when the host declines', async () => {
+      host.displayModes = ['fullscreen', 'inline'];
+      requestDisplayMode.mockResolvedValue({ mode: 'inline' });
+      const view = renderView();
+
+      click('Expand');
+      await settle();
+      expect(requestDisplayMode).toHaveBeenCalledTimes(1);
+      expect(expandButton()).not.toBeNull();
+      // Today's inline list, unchanged.
+      expect(view.titles()).toHaveLength(5);
+      expect(view.range()).toBe('1–5 of 23');
+    });
+
+    it('no expand button when the host does not offer fullscreen', () => {
+      host.displayModes = ['fullscreen', 'inline'];
+      host.hostContext = {
+        displayMode: 'inline',
+        availableDisplayModes: ['inline'],
+      };
+      renderView();
+
+      expect(expandButton()).toBeNull();
+    });
+
+    it('no expand button once the host shows the view in fullscreen', () => {
+      host.displayModes = ['fullscreen', 'inline'];
+      host.hostContext = {
+        displayMode: 'fullscreen',
+        availableDisplayModes: ['inline', 'fullscreen'],
+      };
+      renderView();
+
+      expect(expandButton()).toBeNull();
+      expect(requestDisplayMode).not.toHaveBeenCalled();
     });
   });
 });

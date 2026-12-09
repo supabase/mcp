@@ -2,8 +2,9 @@ import '../../shared/button.css';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import type { ReactNode } from 'react';
 import { useAnnouncement } from '../../shared/Announcer';
-import { RefreshIcon, SpinnerIcon } from '../../shared/icons';
+import { ExpandIcon, RefreshIcon, SpinnerIcon } from '../../shared/icons';
 import { readViewData } from '../../shared/tool-result';
+import type { DisplayMode } from '../../shared/use-display-mode';
 import { useMcpView } from '../../shared/use-mcp-view';
 import { HANDED_MESSAGE } from './handoff';
 import { IssuesList } from './IssuesList';
@@ -53,7 +54,7 @@ export function ShowIssues() {
   return issues.status === 'retired' ? (
     <RetiredIssues />
   ) : (
-    <ActiveIssues issues={issues} />
+    <ActiveIssues issues={issues} display={view.display} />
   );
 }
 
@@ -95,7 +96,13 @@ function RetiredIssues() {
   );
 }
 
-function ActiveIssues({ issues }: { issues: ActiveIssuesView }) {
+function ActiveIssues({
+  issues,
+  display,
+}: {
+  issues: ActiveIssuesView;
+  display: DisplayMode;
+}) {
   const { list, selecting, server } = issues;
 
   useAnnouncement(list.announce);
@@ -111,13 +118,16 @@ function ActiveIssues({ issues }: { issues: ActiveIssuesView }) {
   return (
     <IssuesScaffold
       headerEnd={
-        server.kind === 'tools' && (
-          <RefreshButton
-            refreshing={list.refreshing}
-            disabled={!list.canRefresh}
-            onRefresh={server.refresh}
-          />
-        )
+        <>
+          {display.canExpand && <ExpandButton onExpand={display.expand} />}
+          {server.kind === 'tools' && (
+            <RefreshButton
+              refreshing={list.refreshing}
+              disabled={!list.canRefresh}
+              onRefresh={server.refresh}
+            />
+          )}
+        </>
       }
     >
       <Notices {...list.notices} />
@@ -183,6 +193,24 @@ function RefreshButton({
       onClick={onRefresh}
     >
       {refreshing ? <SpinnerIcon /> : <RefreshIcon />}
+    </button>
+  );
+}
+
+/**
+ * Asks the host to show the view in fullscreen. Icon-only, named "Expand";
+ * shown only while the view is inline and the host offers fullscreen.
+ */
+function ExpandButton({ onExpand }: { onExpand: () => void }) {
+  return (
+    <button
+      type="button"
+      data-size="sm"
+      data-slot="expand"
+      aria-label="Expand"
+      onClick={onExpand}
+    >
+      <ExpandIcon />
     </button>
   );
 }
