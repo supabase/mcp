@@ -821,6 +821,82 @@ describe('tools', () => {
     expect(result.import_map_path).toMatch(/import_map\.json$/);
   });
 
+  test('updating edge function with missing entrypoint_path keeps the previous entrypoint', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    const functionName = 'hello-world';
+
+    await project.deployEdgeFunction(
+      {
+        name: functionName,
+        entrypoint_path: 'main.ts',
+      },
+      [
+        new File(['console.log("Hello, world!");'], 'main.ts', {
+          type: 'application/typescript',
+        }),
+      ]
+    );
+
+    const result = await callTool({
+      name: 'deploy_edge_function',
+      arguments: {
+        project_id: project.id,
+        name: functionName,
+        files: [
+          {
+            name: 'main.ts',
+            content: 'console.log("Hello, world! v2");',
+          },
+        ],
+      },
+    });
+
+    expect(result.entrypoint_path).toMatch(/\/main\.ts$/);
+  });
+
+  test('updating edge function without the previous entrypoint file defaults to index.ts', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    const functionName = 'hello-world';
+
+    await project.deployEdgeFunction(
+      {
+        name: functionName,
+        entrypoint_path: 'main.ts',
+      },
+      [
+        new File(['console.log("Hello, world!");'], 'main.ts', {
+          type: 'application/typescript',
+        }),
+      ]
+    );
+
+    const result = await callTool({
+      name: 'deploy_edge_function',
+      arguments: {
+        project_id: project.id,
+        name: functionName,
+        files: [
+          {
+            name: 'index.ts',
+            content: 'console.log("Hello, world! v2");',
+          },
+        ],
+      },
+    });
+
+    expect(result.entrypoint_path).toMatch(/\/index\.ts$/);
+  });
+
   test('deploy edge function with verify_jwt disabled', async () => {
     const { callTool } = await setup();
 
