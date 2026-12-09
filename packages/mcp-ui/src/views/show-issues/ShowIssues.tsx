@@ -12,6 +12,7 @@ import type { PartialList } from './list-model';
 import { Pager } from './Pager';
 import { refreshTool } from './refresh-tool';
 import { SelectionBar } from './SelectionBar';
+import { type IssuesEvents, issuesEvents } from './telemetry';
 import { type ActiveIssuesView, useIssues } from './use-issues';
 
 const TITLE_ID = 'show-issues-title';
@@ -40,8 +41,9 @@ const plural = (count: number, noun: string) =>
  * select and hand to the assistant with "Review selected (N)".
  */
 export function ShowIssues() {
-  const view = useMcpView<unknown>('supabase-show-issues', {
+  const view = useMcpView<unknown, IssuesEvents>('supabase-show-issues', {
     view: 'issues' satisfies McpAppsTelemetry.View,
+    events: issuesEvents,
     read: readViewData,
     // Read after each render, so `refresh_issues_view` acts on the issues
     // view as `useIssues` returns it below.
