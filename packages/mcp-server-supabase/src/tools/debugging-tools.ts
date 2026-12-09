@@ -4,10 +4,7 @@ import type {
 } from '@modelcontextprotocol/server';
 import { ToolCallerError, type ToolObservation } from '@supabase/mcp-utils';
 import { z } from 'zod/v4';
-import {
-  VIEW_DATA_META_KEY,
-  VIEW_INSTANCE_ID_META_KEY,
-} from '../apps/index.js';
+import { VIEW_DATA_META_KEY } from '../apps/index.js';
 import {
   type GetIssueToolName,
   INVALID_CURSOR_CODE,
@@ -564,19 +561,9 @@ export function getDebuggingTools({
       inject: { project_id },
       execute: async (
         { project_id, type, cursor, limit },
-        ctx: ServerContext,
+        _ctx: ServerContext,
         observation?: ToolObservation<ObservationFact>
       ) => {
-        const viewInstanceId = parseViewInstanceId(
-          ctx.mcpReq._meta?.[VIEW_INSTANCE_ID_META_KEY]
-        );
-        observation?.record({
-          kind: 'mcp_apps_tool_call',
-          view: 'issues',
-          ...(viewInstanceId && { view_instance_id: viewInstanceId }),
-          apps_enabled: true,
-          ...(cursor === undefined ? { trigger: 'ui_refresh' } : {}),
-        });
         // Reject a bad cursor, an empty one included, before reading any
         // advisors.
         const after =
@@ -680,13 +667,6 @@ export function getDebuggingTools({
 function conversationScopeOf(ctx: ServerContext) {
   const session = ctx.mcpReq._meta?.['openai/session'];
   return typeof session === 'string' && session ? session : undefined;
-}
-
-const viewInstanceIdSchema = z.uuid();
-
-function parseViewInstanceId(value: unknown): string | undefined {
-  const parsed = viewInstanceIdSchema.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
 }
 
 /**

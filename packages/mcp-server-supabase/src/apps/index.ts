@@ -54,6 +54,7 @@ export {
   TELEMETRY_META_KEY,
   VIEW_DATA_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
+  VIEW_NAME_META_KEY,
 } from './meta-keys.js';
 
 export { normalizeAppsTelemetry } from './telemetry-config.js';
@@ -61,7 +62,12 @@ export { normalizeAppsTelemetry } from './telemetry-config.js';
 /** Canonical view names shared by backend logs and frontend events. */
 export type McpAppView = McpAppsTelemetry.View;
 
-export type McpAppTrigger = 'agent' | 'ui_refresh';
+/**
+ * Who caused a tool call's load: the `agent` (the model called a view-opening
+ * tool) or the view (`ui`: the user's action in the view, such as a
+ * refresh, a category switch or paging, made the view call an app-only tool).
+ */
+export type McpAppTrigger = 'agent' | 'ui';
 
 const MCP_APP_VIEW_BY_URI: Readonly<Record<string, McpAppView>> = {
   [SHOW_ISSUES_UI_URI]: 'issues',

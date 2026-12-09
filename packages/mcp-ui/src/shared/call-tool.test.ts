@@ -27,12 +27,18 @@ describe('callTool', () => {
       app,
       'app_paginate_issues',
       { type: 'all' },
-      { 'supabase.com/viewInstanceId': 'inst-123' }
+      {
+        'supabase.com/viewName': 'issues',
+        'supabase.com/viewInstanceId': 'inst-123',
+      }
     );
     expect(callServerTool).toHaveBeenCalledWith({
       name: 'app_paginate_issues',
       arguments: { type: 'all' },
-      _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
+      _meta: {
+        'supabase.com/viewName': 'issues',
+        'supabase.com/viewInstanceId': 'inst-123',
+      },
     });
 
     callServerTool.mockClear();

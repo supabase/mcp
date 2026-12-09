@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import type { supabaseMcpToolSchemas } from './tools/tool-schemas.js';
 
 // First protocol revision with per-request _meta envelopes.
 export const MODERN_PROTOCOL_VERSION = '2026-07-28';
@@ -13,6 +14,25 @@ export const CURRENT_ELICITATION_TOOLS = [
 ] as const;
 
 export type ElicitationToolName = (typeof CURRENT_ELICITATION_TOOLS)[number];
+
+/**
+ * The tools of MCP Apps views: the tools the model calls to open a view and
+ * the app-only tools a view calls itself. Observation names them, so their
+ * calls are not lumped into `'other'`. A tool may also be in
+ * `CURRENT_ELICITATION_TOOLS`.
+ *
+ * Add a view's tools here. `satisfies` fails typecheck if a tool is renamed
+ * or removed without this list.
+ */
+export const CURRENT_VIEW_TOOLS = [
+  'create_project',
+  'create_branch',
+  'show_issues',
+  'app_paginate_issues',
+  'app_get_issue',
+] as const satisfies readonly (keyof typeof supabaseMcpToolSchemas)[];
+
+export type ViewToolName = (typeof CURRENT_VIEW_TOOLS)[number];
 
 export const CURRENT_FEATURE_GROUPS = [
   'docs',

@@ -18,6 +18,9 @@ export const VIEW_DATA_META_KEY = 'supabase.com/view';
 /** Tool result `_meta` key with the server-minted view instance ID for telemetry joins. */
 export const VIEW_INSTANCE_ID_META_KEY = 'supabase.com/viewInstanceId';
 
+/** Request `_meta` key in which a view names itself on the tool calls it makes. */
+export const VIEW_NAME_META_KEY = 'supabase.com/viewName';
+
 /**
  * Tool result `_meta` key with the PostHog config a view sends its product
  * events to. Only present when the embedder configured `appsTelemetry`.

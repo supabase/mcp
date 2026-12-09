@@ -52,7 +52,9 @@ import { getStorageTools } from './tools/storage-tools.js';
 import { viewOnlyToolSet, writeToolSet } from './tools/tool-schemas.js';
 import {
   CURRENT_ELICITATION_TOOLS,
+  CURRENT_VIEW_TOOLS,
   type ElicitationToolName,
+  type ViewToolName,
   type FeatureGroup,
 } from './types.js';
 import { DEFAULT_DASHBOARD_URL, parseFeatureGroups } from './util.js';
@@ -349,10 +351,7 @@ function buildSupabaseMcpServer(
     },
     onToolCall,
     observer,
-    classifyTool: (name) =>
-      (CURRENT_ELICITATION_TOOLS as readonly string[]).includes(name)
-        ? (name as ElicitationToolName)
-        : 'other',
+    classifyTool: (name) => (isNamedObservedTool(name) ? name : 'other'),
     requestState: verificationCodec && {
       // The codec checks the MAC before expiry, so 'expired' means an
       // authentic token. Every other failure still becomes the SDK's -32602.
@@ -629,6 +628,18 @@ function buildSupabaseMcpServer(
   });
 
   return server;
+}
+
+/** The tools observation names; every other tool is `'other'`. */
+const NAMED_OBSERVED_TOOLS: ReadonlySet<string> = new Set([
+  ...CURRENT_ELICITATION_TOOLS,
+  ...CURRENT_VIEW_TOOLS,
+]);
+
+function isNamedObservedTool(
+  name: string
+): name is ElicitationToolName | ViewToolName {
+  return NAMED_OBSERVED_TOOLS.has(name);
 }
 
 function isNonEmpty<T>(items: readonly T[]): items is readonly [T, ...T[]] {
