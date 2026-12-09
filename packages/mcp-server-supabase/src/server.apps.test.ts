@@ -212,6 +212,7 @@ describe('MCP Apps', () => {
         const names = tools.map((tool) => tool.name);
         expect(names).not.toContain('show_issues');
         expect(names).not.toContain('app_paginate_issues');
+        expect(names).not.toContain('app_get_issue');
 
         const resourcesRes = await sendLegacyHttp(handler, 'resources/list');
         if (experimentalApps) {
@@ -231,7 +232,11 @@ describe('MCP Apps', () => {
           }
         }
 
-        for (const name of ['show_issues', 'app_paginate_issues']) {
+        for (const name of [
+          'show_issues',
+          'app_paginate_issues',
+          'app_get_issue',
+        ]) {
           const callRes = await sendLegacyHttp(handler, 'tools/call', {
             name,
             arguments: { project_id: project.id },
@@ -282,6 +287,7 @@ describe('MCP Apps', () => {
       const names = toolsRes.tools.map((tool) => tool.name);
       expect(names).not.toContain('show_issues');
       expect(names).not.toContain('app_paginate_issues');
+      expect(names).not.toContain('app_get_issue');
 
       if (experimentalApps) {
         const resourcesRes = (await client.request({
@@ -309,7 +315,11 @@ describe('MCP Apps', () => {
         ).rejects.toThrow();
       }
 
-      for (const name of ['show_issues', 'app_paginate_issues']) {
+      for (const name of [
+        'show_issues',
+        'app_paginate_issues',
+        'app_get_issue',
+      ]) {
         const callRes = (await client.request({
           method: 'tools/call',
           params: {

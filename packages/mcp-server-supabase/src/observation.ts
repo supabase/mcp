@@ -3,13 +3,13 @@ import type {
   RequestObservation as CoreRequestObservation,
   RequestObserver as CoreRequestObserver,
 } from '@supabase/mcp-utils';
-import type { ElicitationToolName } from './types.js';
+import type { ElicitationToolName, ViewToolName } from './types.js';
 import type { McpAppTrigger, McpAppView } from './apps/index.js';
 import type { IssuesTelemetrySummary } from './issues.js';
 
 export type { ObservationEnd, ObservedMethod } from '@supabase/mcp-utils';
 
-export type ObservedTool = ElicitationToolName | 'other';
+export type ObservedTool = ElicitationToolName | ViewToolName | 'other';
 
 export type ConfirmationFeature = 'cost' | 'destructive_sql' | 'notebook';
 
@@ -32,10 +32,15 @@ type NotebookRunFact =
 /** Payload-free MCP Apps tool call telemetry (maps to `mcp_apps.*` log attributes). */
 export type McpAppsToolCallFact = Readonly<{
   kind: 'mcp_apps_tool_call';
-  view: McpAppView;
+  /**
+   * Absent when a view called an app-only tool and its name did not arrive:
+   * hosts need not forward the request `_meta` that carries it.
+   */
+  view?: McpAppView;
   apps_enabled: boolean;
   view_instance_id?: string;
-  trigger?: McpAppTrigger;
+  /** Who caused the load: the agent, or the view (`ui`). */
+  trigger: McpAppTrigger;
 }>;
 
 /** Payload-free advisor issues summary (maps to `mcp_apps.issues.*` log attributes). */

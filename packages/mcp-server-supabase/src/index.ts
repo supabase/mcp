@@ -41,8 +41,10 @@ export { createSupabaseMcpHandler } from './transports/http.js';
 export {
   CURRENT_ELICITATION_TOOLS,
   CURRENT_FEATURE_GROUPS,
+  CURRENT_VIEW_TOOLS,
   type ElicitationToolName,
   type FeatureGroup,
+  type ViewToolName,
 } from './types.js';
 export const version = packageJson.version;
 

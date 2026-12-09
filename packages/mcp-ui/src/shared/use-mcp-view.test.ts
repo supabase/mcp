@@ -338,13 +338,14 @@ describe('useMcpView', () => {
     expect(result.current.viewInstanceId).toBeUndefined();
   });
 
-  it('attaches viewInstanceId to callTool request _meta when present', async () => {
+  it('names the view on every callTool request, and adds viewInstanceId when present', async () => {
     const { result } = view({ serverTools: {} });
 
     await result.current.callTool?.('app_paginate_issues', { type: 'all' });
     expect(sdk.app.callServerTool).toHaveBeenLastCalledWith({
       name: 'app_paginate_issues',
       arguments: { type: 'all' },
+      _meta: { 'supabase.com/viewName': 'issues' },
     });
 
     deliver({
@@ -355,7 +356,10 @@ describe('useMcpView', () => {
     expect(sdk.app.callServerTool).toHaveBeenLastCalledWith({
       name: 'app_paginate_issues',
       arguments: { type: 'all' },
-      _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
+      _meta: {
+        'supabase.com/viewName': 'issues',
+        'supabase.com/viewInstanceId': 'inst-123',
+      },
     });
 
     deliver({
@@ -365,6 +369,7 @@ describe('useMcpView', () => {
     expect(sdk.app.callServerTool).toHaveBeenLastCalledWith({
       name: 'app_paginate_issues',
       arguments: { type: 'all' },
+      _meta: { 'supabase.com/viewName': 'issues' },
     });
   });
 

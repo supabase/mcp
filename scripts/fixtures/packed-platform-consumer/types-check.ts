@@ -205,6 +205,9 @@ const supabaseObserver: Supabase.RequestObserver = (context) => {
       | 'apply_migration'
       | 'run_notebook'
       | 'delete_notebook'
+      | 'show_issues'
+      | 'app_paginate_issues'
+      | 'app_get_issue'
       | 'other' = context.tool;
     void tool;
   } else {
@@ -230,10 +233,10 @@ const supabaseObserver: Supabase.RequestObserver = (context) => {
       }
       if (fact.kind === 'mcp_apps_tool_call') {
         const appCall: Readonly<{
-          view: Supabase.McpAppView;
+          view?: Supabase.McpAppView;
           view_instance_id?: string;
           apps_enabled: boolean;
-          trigger?: Supabase.McpAppTrigger;
+          trigger: Supabase.McpAppTrigger;
         }> = fact;
         void appCall;
         return;

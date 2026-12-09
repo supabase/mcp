@@ -8,6 +8,7 @@ import { useApp } from '@modelcontextprotocol/ext-apps/react';
 import {
   DASHBOARD_URL_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
+  VIEW_NAME_META_KEY,
 } from '@supabase/mcp-server-supabase/apps-meta-keys';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -292,18 +293,15 @@ export function useMcpView<T>(
     snapshotTrack,
     callTool:
       app && hostCapabilities.serverTools
-        ? (name, args) =>
-            callServerTool(
-              app,
-              name,
-              args,
-              telemetry.current.viewInstanceId
-                ? {
-                    [VIEW_INSTANCE_ID_META_KEY]:
-                      telemetry.current.viewInstanceId,
-                  }
-                : undefined
-            )
+        ? (name, args) => {
+            const { viewInstanceId } = telemetry.current;
+            return callServerTool(app, name, args, {
+              [VIEW_NAME_META_KEY]: options.view,
+              ...(viewInstanceId && {
+                [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+              }),
+            });
+          }
         : undefined,
     inputText: (key) => {
       const value = input?.[key];

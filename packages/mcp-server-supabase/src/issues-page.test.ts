@@ -6,10 +6,12 @@ import type {
   IssuesResult,
 } from './issues.js';
 import {
+  countIssues,
   decodeIssuesCursor,
   encodeIssuesCursor,
   InvalidIssuesCursorError,
   ISSUES_PAGE_DEFAULT_LIMIT,
+  issuesOfType,
   pageIssues,
   type IssuesPage,
   type SortKey,
@@ -192,6 +194,79 @@ describe('pageIssues', () => {
       checks: complete,
       next_cursor: null,
     });
+  });
+});
+
+describe('countIssues', () => {
+  test('counts each category of the whole project, without info issues', () => {
+    const counts = countIssues(
+      result([
+        issue('s1', 'security', 'critical'),
+        issue('s2', 'security', 'warning'),
+        issue('s_info', 'security', 'info'),
+        issue('p1', 'performance', 'warning'),
+      ])
+    );
+
+    expect(counts).toEqual({ all: 3, security: 2, performance: 1, health: 0 });
+  });
+
+  test('a failed check is null, not 0, and an unsupported one is absent', () => {
+    const counts = countIssues({
+      issues: [issue('s1', 'security', 'warning')],
+      checks: [
+        { type: 'security', status: 'complete' },
+        { type: 'performance', status: 'unavailable', reason: 'Down' },
+        { type: 'health', status: 'unsupported', reason: 'Not offered' },
+      ],
+    });
+
+    expect(counts).toEqual({ all: 1, security: 1, performance: null });
+    expect(counts).not.toHaveProperty('health');
+  });
+
+  test('a check that failed after finding some issues is still null', () => {
+    const counts = countIssues({
+      issues: [issue('h1', 'health', 'warning')],
+      checks: [
+        { type: 'security', status: 'complete' },
+        { type: 'performance', status: 'complete' },
+        { type: 'health', status: 'unavailable', reason: 'Partly down' },
+      ],
+    });
+
+    // `all` counts what the All list shows; `null` says it is partial.
+    expect(counts).toEqual({
+      all: 1,
+      security: 0,
+      performance: 0,
+      health: null,
+    });
+  });
+});
+
+describe('issuesOfType', () => {
+  const whole: IssuesResult = {
+    issues: [
+      issue('s1', 'security', 'warning'),
+      issue('p1', 'performance', 'warning'),
+    ],
+    checks: [
+      { type: 'security', status: 'complete' },
+      { type: 'performance', status: 'complete' },
+      { type: 'health', status: 'unavailable', reason: 'Down' },
+    ],
+  };
+
+  test('keeps only the issues and checks of one category', () => {
+    expect(issuesOfType(whole, 'performance')).toEqual({
+      issues: [whole.issues[1]],
+      checks: [whole.checks[1]],
+    });
+  });
+
+  test('keeps everything for all', () => {
+    expect(issuesOfType(whole, 'all')).toBe(whole);
   });
 });
 
