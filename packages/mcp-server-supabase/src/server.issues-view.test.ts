@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { API_URL, createProjectFixture } from '../test/mocks.js';
 import { callModernTool, createServerHarness } from '../test/server-harness.js';
 import { DASHBOARD_URL_META_KEY, VIEW_DATA_META_KEY } from './apps/index.js';
-import type { IssuesPage, ShowIssuesViewData } from './apps/show-issues.js';
+import type {
+  Issue,
+  IssuesPage,
+  ShowIssuesViewData,
+} from './apps/show-issues.js';
+import type { IssuesResult } from './issues.js';
 import type { SupabasePlatform } from './platform/types.js';
 import { APPS_CLIENT_CAPABILITIES } from '../test/apps-fixtures.js';
 
@@ -85,6 +90,7 @@ describe('issues view tools', () => {
     expect(names).toContain('get_issues');
     expect(names).not.toContain('show_issues');
     expect(names).not.toContain('app_paginate_issues');
+    expect(names).not.toContain('app_get_issue');
     expect(tools.filter((tool) => tool._meta?.ui !== undefined)).toEqual([]);
 
     const showResult = await callView(client, 'show_issues', {
@@ -119,7 +125,11 @@ describe('issues view tools', () => {
       const { tools } = await client.listTools();
       const names = tools.map((tool) => tool.name);
       expect(names).toContain('get_issues');
-      for (const name of ['show_issues', 'app_paginate_issues']) {
+      for (const name of [
+        'show_issues',
+        'app_paginate_issues',
+        'app_get_issue',
+      ]) {
         expect(names).not.toContain(name);
         const result = await callView(client, name, { project_id: project.id });
         expect(result.isError, name).toBe(true);
@@ -128,12 +138,21 @@ describe('issues view tools', () => {
     }
   );
 
-  test('app_paginate_issues is listed for the view only', async () => {
+  test.each(['app_paginate_issues', 'app_get_issue'])(
+    '%s is listed for the view only',
+    async (name) => {
+      const { client } = await setupApps();
+
+      const { tools } = await client.listTools();
+      const tool = tools.find((tool) => tool.name === name);
+      expect(tool?._meta).toEqual({ ui: { visibility: ['app'] } });
+    }
+  );
+
+  test('the issues view tools are read-only', async () => {
     const { client } = await setupApps();
 
     const { tools } = await client.listTools();
-    const tool = tools.find(({ name }) => name === 'app_paginate_issues');
-    expect(tool?._meta).toEqual({ ui: { visibility: ['app'] } });
     const annotationsOf = (name: string) =>
       tools.find((tool) => tool.name === name)?.annotations;
     const { title: _, ...readOnly } = annotationsOf('get_issues') ?? {};
@@ -145,6 +164,10 @@ describe('issues view tools', () => {
     expect(annotationsOf('app_paginate_issues')).toEqual({
       ...readOnly,
       title: 'Page project issues',
+    });
+    expect(annotationsOf('app_get_issue')).toEqual({
+      ...readOnly,
+      title: 'Get project issue',
     });
   });
 
@@ -577,5 +600,199 @@ describe('issues view tools', () => {
     });
 
     expect(result.isError).toBe(true);
+  });
+
+  test('app_get_issue returns one issue in full, as get_issues does', async () => {
+    mockLints('performance', [{ name: 'slow', level: 'WARN' }]);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'slow',
+      category: 'performance',
+    });
+
+    expect(result.isError).toBeFalsy();
+    const issue = JSON.parse(textOf(result)) as Issue;
+    expect(issue).toEqual({
+      id: 'slow',
+      title: 'Title slow',
+      description: 'Description',
+      severity: 'warning',
+      category: 'performance',
+      source: 'lint',
+      docs_url: expect.any(String),
+      affected_count: 1,
+      affected: [
+        {
+          id: expect.any(String),
+          resource: { type: 'project', name: 'Project', schema: null },
+          detail: 'Detail',
+          severity: 'warning',
+        },
+      ],
+    });
+    const all = await callView(client, 'get_issues', {
+      project_id: project.id,
+    });
+    const { issues } = JSON.parse(textOf(all)) as IssuesResult;
+    expect(issue).toEqual(issues.find(({ id }) => id === 'slow'));
+  });
+
+  test('app_get_issue sends at most 20 affected objects, most severe first, and the true affected_count', async () => {
+    const table = (i: number) => `t_${String(i).padStart(2, '0')}`;
+    harness.mockServer?.use(
+      http.get(`${API_URL}/v1/projects/:projectId/advisors/security`, () =>
+        HttpResponse.json({
+          lints: Array.from({ length: 25 }, (_, i) => ({
+            name: 'rls_disabled',
+            title: 'RLS disabled',
+            description: 'Description',
+            detail: `Table ${table(i)}`,
+            // The last five are the most severe, so sorting must lift them.
+            level: i >= 20 ? 'ERROR' : 'WARN',
+            cache_key: `rls_disabled_${table(i)}`,
+            metadata: { schema: 'public', name: table(i), type: 'table' },
+          })),
+        })
+      )
+    );
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'rls_disabled',
+      category: 'security',
+    });
+
+    expect(result.isError).toBeFalsy();
+    const issue = JSON.parse(textOf(result)) as Issue;
+    expect(issue.severity).toBe('critical');
+    expect(issue.affected_count).toBe(25);
+    expect(issue.affected).toHaveLength(20);
+    expect(issue.affected.map(({ severity }) => severity)).toEqual([
+      ...Array(5).fill('critical'),
+      ...Array(15).fill('warning'),
+    ]);
+  });
+
+  test("app_get_issue reads only the category's check", async () => {
+    mockLints('security', [{ name: 'shared_name', level: 'ERROR' }]);
+    mockLints('performance', [{ name: 'shared_name', level: 'WARN' }]);
+    const read: string[] = [];
+    harness.mockServer?.events.on('request:start', ({ request }) => {
+      const advisor = new URL(request.url).pathname.match(
+        /\/advisors\/(security|performance|run)$/
+      )?.[1];
+      if (advisor) read.push(advisor);
+    });
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'shared_name',
+      category: 'performance',
+    });
+
+    expect(result.isError).toBeFalsy();
+    const issue = JSON.parse(textOf(result)) as Issue;
+    // The row's issue, not the other category's of the same id.
+    expect(issue).toMatchObject({
+      id: 'shared_name',
+      category: 'performance',
+      severity: 'warning',
+    });
+    expect(read).toEqual(['performance']);
+  });
+
+  test('app_get_issue with the wrong category is not found', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'only_check',
+      category: 'performance',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(textOf(result))).toEqual({
+      error: {
+        name: 'ToolCallerError',
+        message:
+          'The project has no issue "only_check". It may have been fixed since the issues were read.',
+        code: 'issue_not_found',
+      },
+    });
+  });
+
+  test('app_get_issue is an error with a code for an unknown id', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'no_such_check',
+      category: 'security',
+    });
+
+    expect(result.isError).toBe(true);
+    // The view can say the issue is gone on the code; the text is for the model.
+    expect(JSON.parse(textOf(result))).toEqual({
+      error: {
+        name: 'ToolCallerError',
+        message:
+          'The project has no issue "no_such_check". It may have been fixed since the issues were read.',
+        code: 'issue_not_found',
+      },
+    });
+  });
+
+  test('app_get_issue does not call an issue unknown when a check failed', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    harness.mockServer?.use(
+      http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
+        HttpResponse.json({ message: 'Health is down' }, { status: 500 })
+      )
+    );
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'no_such_check',
+      category: 'health',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(textOf(result))).toEqual({
+      error: {
+        name: 'ToolCallerError',
+        message:
+          'Could not find issue "no_such_check", but the health check could not be read, so it may still exist.',
+      },
+    });
+  });
+
+  test('app_get_issue takes no project_id on a project-scoped server', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps({ projectId: project.id });
+
+    const { tools } = await client.listTools();
+    const tool = tools.find(({ name }) => name === 'app_get_issue');
+    expect(tool?.inputSchema.properties).not.toHaveProperty('project_id');
+
+    const result = await callView(client, 'app_get_issue', {
+      id: 'only_check',
+      category: 'security',
+    });
+    expect(result.isError).toBeFalsy();
+    expect((JSON.parse(textOf(result)) as Issue).id).toBe('only_check');
   });
 });

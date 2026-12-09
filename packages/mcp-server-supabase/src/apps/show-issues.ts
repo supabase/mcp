@@ -7,8 +7,12 @@
 import type { z } from 'zod/v4';
 import type { IssueType } from '../issues.js';
 import type { IssuesPage } from '../issues-page.js';
-import type { paginateIssuesInputSchema } from '../tools/show-issues-inputs.js';
+import type {
+  getIssueInputSchema,
+  paginateIssuesInputSchema,
+} from '../tools/show-issues-inputs.js';
 
+export type { Issue } from '../issues.js';
 export type {
   IssueCounts,
   IssueSummary,
@@ -81,3 +85,28 @@ export type PaginateIssuesInput = Omit<
   'project_id'
 > &
   Partial<Pick<PaginateIssuesSchemaInput, 'project_id'>>;
+
+/**
+ * The app-only tool that reads one issue in full, with its description, docs
+ * link and affected objects, for the view's detail.
+ */
+export type GetIssueToolName = 'app_get_issue';
+
+type GetIssueSchemaInput = z.input<typeof getIssueInputSchema>;
+
+/**
+ * The arguments a caller sends `app_get_issue`. `project_id` is optional: a
+ * project-scoped server drops it from the schema. `category` is the row's
+ * category: the server reads only that check, and matches the issue on
+ * category and id.
+ */
+export type GetIssueInput = Omit<GetIssueSchemaInput, 'project_id'> &
+  Partial<Pick<GetIssueSchemaInput, 'project_id'>>;
+
+/**
+ * The `error.code` in the JSON of an `app_get_issue` error result when every
+ * check was read and none reports the issue, so it is no longer an issue. The
+ * text beside it is for the model.
+ */
+export const ISSUE_NOT_FOUND_CODE = 'issue_not_found';
+export type IssueNotFoundCode = typeof ISSUE_NOT_FOUND_CODE;
