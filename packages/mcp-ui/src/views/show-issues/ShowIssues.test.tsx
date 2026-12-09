@@ -16,8 +16,9 @@ import {
   MessageTooLongError,
 } from '../../shared/send-message';
 import { readViewData } from '../../shared/tool-result';
-import type { McpViewTool, ToolCallState } from '../../shared/use-mcp-view';
+import type { ToolCallState } from '../../shared/use-mcp-view';
 import { viewsChannelName } from '../../shared/use-supersession';
+import type { McpViewTool } from '../../shared/use-view-tools';
 import type { IssueSummary } from './issues-schema';
 import { INVALID_CURSOR_CODE, LIST_CHANGED_MESSAGE } from './issues-list';
 import { OUT_OF_STEP_MESSAGE } from './issues-schema';

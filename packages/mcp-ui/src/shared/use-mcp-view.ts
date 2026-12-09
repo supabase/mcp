@@ -22,11 +22,7 @@ import {
   readViewInstanceId,
 } from './tool-result';
 import { useHostStyles } from './use-host-styles';
-import {
-  registerViewTool,
-  type ViewTool,
-  type ViewToolHandle,
-} from './view-tools';
+import { type McpViewTool, useViewTools } from './use-view-tools';
 
 export type ToolCallState<T> =
   | { status: 'loading' }
@@ -43,15 +39,6 @@ export type ToolCallState<T> =
 export type UpdateModelContext = (
   params: Parameters<App['updateModelContext']>[0]
 ) => Promise<void>;
-
-/** A view tool (see `view-tools.ts`) as the view has it in one render. */
-export type McpViewTool = ViewTool & {
-  /**
-   * Hides the tool from the host for good: once a render says so, it is never
-   * enabled again.
-   */
-  disabled?: boolean;
-};
 
 export type McpViewOptions<T> = {
   /** The view's name in product telemetry, shared with the server's logs. */
@@ -188,23 +175,9 @@ export function useMcpView<T>(
     [trackWith]
   );
 
-  // `tools` as of the latest render: calls run its handlers, and a tool it
-  // disables stays disabled.
-  const latestTools = useRef(options.tools);
-  // All of them, so disabling reaches each: `<StrictMode>` creates the app
-  // twice in development.
-  const registrations = useRef<{ name: string; handle: ViewToolHandle }[]>([]);
-  const disabledTools = useRef(new Set<string>());
-  useEffect(() => {
-    latestTools.current = options.tools;
-    for (const tool of options.tools?.() ?? []) {
-      if (!tool.disabled || disabledTools.current.has(tool.name)) continue;
-      disabledTools.current.add(tool.name);
-      for (const { name, handle } of registrations.current) {
-        if (name === tool.name) handle.disable();
-      }
-    }
-  });
+  // Before `useApp`, so its effect registers the tools with what this
+  // render disabled.
+  const registerTools = useViewTools({ tools: options.tools });
 
   const { app, error } = useApp({
     appInfo: { name, version: '0.0.0' },
@@ -241,19 +214,7 @@ export function useMcpView<T>(
       };
       app.onhostcontextchanged = (changed) =>
         setHostContext((current) => ({ ...current, ...changed }));
-      for (const tool of latestTools.current?.() ?? []) {
-        const handle = registerViewTool(app, {
-          name: tool.name,
-          description: tool.description,
-          handler: () =>
-            (
-              latestTools.current?.().find(({ name }) => name === tool.name) ??
-              tool
-            ).handler(),
-        });
-        registrations.current.push({ name: tool.name, handle });
-        if (disabledTools.current.has(tool.name)) handle.disable();
-      }
+      registerTools(app);
     },
   });
 

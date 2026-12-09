@@ -4,9 +4,10 @@ import type {
 } from '@modelcontextprotocol/ext-apps';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { vi } from 'vitest';
-import type { McpViewOptions, McpViewTool } from './use-mcp-view';
+import type { McpViewOptions } from './use-mcp-view';
 import { useMcpView } from './use-mcp-view';
 import { sdk, resetSdk } from './use-mcp-view.test-sdk';
+import type { McpViewTool } from './use-view-tools';
 
 export type ToolResult = Parameters<NonNullable<App['ontoolresult']>>[0];
 
