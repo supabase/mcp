@@ -109,10 +109,16 @@ export const issuesEvents = {
     /** Whether the category's list was loaded already: no request was sent. */
     cached: z.boolean(),
   }),
+  /** An issue's detail opened, including again after it was read once. */
+  mcp_app_issue_detail_opened: z.object({
+    lint_name: lintNameSchema,
+    category: categorySchema,
+    severity: severitySchema,
+  }),
   mcp_app_followup_sent: z.object({
     action: z.literal('review_selected'),
     outcome: z.enum(['sent', 'refused', 'invalid']),
-    /** The number of issues sent: the selection. */
+    /** The number of issues sent: the selection, or 1 from a detail. */
     selected_count: count,
     /**
      * The advisor lint names (e.g. `rls_disabled_in_public`), de-duplicated
@@ -148,7 +154,7 @@ export type IssuesEvents = typeof issuesEvents;
 /** The view machine's effects that are product events. */
 export type TrackedEffect = Extract<
   ViewEffect,
-  { type: 'trackFilterChange' | 'trackIssueToggle' }
+  { type: 'trackFilterChange' | 'trackDetailOpen' | 'trackIssueToggle' }
 >;
 
 /**
@@ -165,6 +171,16 @@ export function trackEffect(track: Track<IssuesEvents>, effect: TrackedEffect) {
         cached: effect.cached,
       });
       break;
+    // Each open, its read cached or not: the user opened it either way.
+    case 'trackDetailOpen': {
+      const { issue } = effect;
+      track('mcp_app_issue_detail_opened', {
+        lint_name: issue.id,
+        category: issue.category,
+        severity: issue.severity,
+      });
+      break;
+    }
     case 'trackIssueToggle': {
       const { issue } = effect;
       track('mcp_app_issue_selected', {

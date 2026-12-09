@@ -16,19 +16,31 @@ export type RowSelection = {
 };
 
 /**
+ * Opening rows' details (fill layout): which issue's is open, if any, and
+ * what opening one does.
+ */
+export type RowDetails = {
+  current?: IssueKey;
+  onOpen: (issue: IssueSummary) => void;
+};
+
+/**
  * One view page of issues, or what stands in for it: loading rows, the
  * error, or the empty state. Once the list has more than one page, it keeps
  * a full page's height (`reserve`, the rows per page), so a short last page
- * doesn't make the chat jump. Rows have checkboxes only with `selection`.
+ * doesn't make the chat jump. Rows have checkboxes only with `selection`,
+ * and a details button only with `details`.
  */
 export function IssuesList({
   content,
   reserve,
   selection,
+  details,
 }: {
   content: ListContent;
   reserve?: number;
   selection?: RowSelection;
+  details?: RowDetails;
 }) {
   return (
     <ul
@@ -40,7 +52,7 @@ export function IssuesList({
           : ({ '--sb-view-show-issues-page-size': reserve } as CSSProperties)
       }
     >
-      <ListItems content={content} selection={selection} />
+      <ListItems content={content} selection={selection} details={details} />
     </ul>
   );
 }
@@ -49,9 +61,11 @@ export function IssuesList({
 function ListItems({
   content,
   selection,
+  details,
 }: {
   content: ListContent;
   selection?: RowSelection;
+  details?: RowDetails;
 }) {
   switch (content.status) {
     case 'unavailable':
@@ -63,7 +77,13 @@ function ListItems({
     case 'empty':
       return <EmptyStatus {...content} />;
     case 'ready':
-      return <IssueRows items={content.items} selection={selection} />;
+      return (
+        <IssueRows
+          items={content.items}
+          selection={selection}
+          details={details}
+        />
+      );
     default:
       return content satisfies never;
   }
@@ -120,9 +140,11 @@ function EmptyStatus({
 function IssueRows({
   items,
   selection,
+  details,
 }: {
   items: IssueSummary[];
   selection?: RowSelection;
+  details?: RowDetails;
 }) {
   return items.map((issue) => {
     const key = issueKey(issue);
@@ -135,6 +157,12 @@ function IssueRows({
             checked: selection.isSelected(key),
             onToggle: selection.onToggle,
             disabled: selection.disabled,
+          }
+        }
+        details={
+          details && {
+            current: details.current === key,
+            onOpen: details.onOpen,
           }
         }
       />

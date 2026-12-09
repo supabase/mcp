@@ -2,7 +2,12 @@
  * The issues view's words: each type's and severity's name, counts of
  * things, and the lines built from them.
  */
-import type { IssueCheck, IssueSummary, IssueType } from './issues-schema';
+import type {
+  AffectedObject,
+  IssueCheck,
+  IssueSummary,
+  IssueType,
+} from './issues-schema';
 
 /**
  * Each type's name, as its filter button, the fit heading, a check's notice
@@ -42,3 +47,7 @@ export function issueMeta(issue: IssueSummary) {
     plural(issue.affected_count, 'finding'),
   ].join(' · ');
 }
+
+/** `schema.name`, or the name alone for an object outside a schema. */
+export const objectName = ({ resource }: AffectedObject) =>
+  resource.schema ? `${resource.schema}.${resource.name}` : resource.name;

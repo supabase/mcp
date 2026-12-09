@@ -66,7 +66,8 @@ const selectedWith = (handoff: Handoff): ViewState => ({
   ...active(run(initialViewState, toggle).state),
   handoff,
 });
-const sending = selectedWith({ status: 'sending' });
+const BAR = { from: 'selection_bar' } as const;
+const sending = selectedWith({ status: 'sending', ...BAR });
 
 describe('view state', () => {
   it('runs the list machine and passes its effects on', () => {
@@ -214,14 +215,16 @@ describe('view state', () => {
   describe('handoff', () => {
     it.each<[string, Handoff]>([
       ['idle', { status: 'idle' }],
-      ['handed', { status: 'handed' }],
-      ['failed', { status: 'failed', message: 'x' }],
+      ['handed', { status: 'handed', ...BAR }],
+      ['failed', { status: 'failed', message: 'x', ...BAR }],
     ])('sends the selected issues from %s', (_, handoff) => {
       const { state, effects } = run(selectedWith(handoff), {
         type: 'review',
       });
-      expect(active(state).handoff).toEqual({ status: 'sending' });
-      expect(effects).toEqual([{ type: 'sendMessage', issues: [issue] }]);
+      expect(active(state).handoff).toEqual({ status: 'sending', ...BAR });
+      expect(effects).toEqual([
+        { type: 'sendMessage', issues: [issue], origin: BAR },
+      ]);
     });
 
     it('sends nothing with nothing selected', () => {
@@ -234,7 +237,7 @@ describe('view state', () => {
 
     it('clears and shares the selection once the message is handed over', () => {
       const { state, effects } = run(sending, { type: 'sent' });
-      expect(active(state).handoff).toEqual({ status: 'handed' });
+      expect(active(state).handoff).toEqual({ status: 'handed', ...BAR });
       expect(active(state).selection).toBe(emptySelection);
       expect(effects).toEqual([
         { type: 'shareSelection', selection: emptySelection },
@@ -266,9 +269,46 @@ describe('view state', () => {
       expect(active(state).handoff).toEqual({
         status: 'failed',
         message: 'Too long',
+        ...BAR,
       });
       expect(active(state).selection.has(issueKey(issue))).toBe(true);
       expect(effects).toEqual([]);
+    });
+
+    describe('one issue from its detail', () => {
+      const other: IssueSummary = { ...issue, id: 'unindexed_foreign_keys' };
+      const DETAIL = { from: 'detail', issue: issueKey(other) } as const;
+
+      it('sends that issue alone, whatever is selected', () => {
+        const { state, effects } = run(selectedWith({ status: 'idle' }), {
+          type: 'reviewIssue',
+          issue: other,
+        });
+        expect(active(state).handoff).toEqual({ status: 'sending', ...DETAIL });
+        expect(effects).toEqual([
+          { type: 'sendMessage', issues: [other], origin: DETAIL },
+        ]);
+      });
+
+      it('sends with nothing selected, but not while another send is on its way', () => {
+        expect(
+          viewTransition(initialViewState, { type: 'reviewIssue', issue })
+        ).not.toBeNull();
+        expect(
+          viewTransition(sending, { type: 'reviewIssue', issue: other })
+        ).toBeNull();
+      });
+
+      it('keeps the selection once the message is handed over', () => {
+        const { state, effects } = run(
+          selectedWith({ status: 'idle' }),
+          { type: 'reviewIssue', issue: other },
+          { type: 'sent' }
+        );
+        expect(active(state).handoff).toEqual({ status: 'handed', ...DETAIL });
+        expect(active(state).selection.has(issueKey(issue))).toBe(true);
+        expect(effects).toEqual([]);
+      });
     });
 
     it('ignores results when nothing is sending', () => {
@@ -277,6 +317,64 @@ describe('view state', () => {
       expect(
         viewTransition(idle, { type: 'sendFailed', message: 'x' })
       ).toBeNull();
+    });
+  });
+
+  describe('detail', () => {
+    const open: ViewEvent = { type: 'detail', event: { type: 'open', issue } };
+
+    it('runs the detail machine and passes its effects on, sharing nothing with the model', () => {
+      const { state, effects } = run(initialViewState, open);
+      expect(active(state).detail.open).toBe(issue);
+      expect(effects).toEqual([
+        { type: 'trackDetailOpen', issue },
+        { type: 'fetchIssue', issue, request: 1 },
+      ]);
+    });
+
+    it('stays open across a filter change, and closes on a refresh', () => {
+      const delivered: ViewEvent = {
+        type: 'list',
+        event: {
+          type: 'delivered',
+          filter: 'all',
+          page: { issues: [issue], checks: [], next_cursor: null },
+          dropped: 0,
+          canFetch: true,
+        },
+      };
+      const opened = run(initialViewState, delivered, open).state;
+      const filtered = run(opened, {
+        type: 'list',
+        event: { type: 'select', filter: 'performance' },
+      }).state;
+      expect(active(filtered).detail.open).toBe(issue);
+
+      const refreshed = run(filtered, {
+        type: 'list',
+        event: { type: 'refresh' },
+      }).state;
+      expect(active(refreshed).detail.open).toBeUndefined();
+      expect(active(refreshed).detail.loads.size).toBe(0);
+    });
+
+    it('closes back in fit, keeping the read, and stays closed back in fill', () => {
+      const opened = run(filling, open).state;
+      const fit = run(opened, { type: 'reframed', frame: FIT }).state;
+      expect(active(fit).detail.open).toBeUndefined();
+      expect(active(fit).detail.loads.size).toBe(1);
+
+      const fill = run(fit, { type: 'reframed', frame: FILL }).state;
+      expect(active(fill).detail.open).toBeUndefined();
+    });
+
+    it('stays open while the fill container changes size', () => {
+      const opened = run(filling, open).state;
+      const resized = run(opened, {
+        type: 'reframed',
+        frame: { layout: 'fill', pageSize: 3 },
+      }).state;
+      expect(active(resized).detail.open).toBe(issue);
     });
   });
 

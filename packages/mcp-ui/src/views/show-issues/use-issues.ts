@@ -1,6 +1,6 @@
 /**
  * The issues view's wiring: runs the view's state machine (the list, the
- * selection, the handoff and the page shown, until a newer
+ * selection, the handoff, the issue detail and the page shown, until a newer
  * view retires this one), feeds it the host's layout as it changes, performs
  * its effects (server calls, messages and model context), and presents the
  * list for the components (`presentLists`). The only
@@ -23,11 +23,18 @@ import {
   listingCount,
 } from './category-lists';
 import {
+  type Handoff,
   handoffFailure,
   type ReviewAction,
   SEND_FAILED_MESSAGE,
 } from './handoff';
-import { fetchIssuesPage } from './issues-client';
+import {
+  type DetailLoad,
+  type Event as DetailEvent,
+  detailFailure,
+  openLoad,
+} from './issue-detail';
+import { fetchIssue, fetchIssuesPage } from './issues-client';
 import { type Event, type PageRequest, pageSizeFor } from './issues-list';
 import type { IssueSummary, IssueType } from './issues-schema';
 import { type ListModel, presentLists } from './list-model';
@@ -38,7 +45,7 @@ import {
   noChecksRead,
   type Reload,
 } from './refresh-tool';
-import { type Selection, selectionContext } from './selection';
+import { issueKey, type Selection, selectionContext } from './selection';
 import {
   type IssuesEvents,
   type RefreshTrigger,
@@ -70,6 +77,11 @@ const frameOf = (hostContext: McpUiHostContext | undefined): Frame => ({
 /** How a page fetch ended, as the event the list machine gets. */
 type PageOutcome = Extract<Event, { type: 'pageLoaded' | 'pageFailed' }>;
 
+/** How an issue's full read ended, as the event the detail machine gets. */
+type DetailAnswer =
+  | Omit<Extract<DetailEvent, { type: 'loaded' }>, 'key' | 'request'>
+  | Omit<Extract<DetailEvent, { type: 'failed' }>, 'key' | 'request'>;
+
 /** What the host and the opening data let the view load from the server. */
 export type ServerAccess =
   /** The host can call tools, and the view knows what to ask for. */
@@ -97,6 +109,28 @@ export type Selecting = {
   clear: () => void;
   /** How the selected issues reach the assistant on this host. */
   review: ReviewAction;
+  /** The selection can't change: a review is being sent. */
+  frozen: boolean;
+};
+
+/**
+ * The issue detail (fill layout), on a host that can load it: the issue
+ * open, and the actions on it.
+ */
+export type Detailing = {
+  /** The issue open, as its row has it, and how its full read is going. */
+  shown?: { issue: IssueSummary; load: DetailLoad };
+  /** Opens `issue`'s detail, reading it unless its read is in. */
+  show: (issue: IssueSummary) => void;
+  close: () => void;
+  /** Reads the open issue again, after its read failed. */
+  retry: () => void;
+  /**
+   * "Review this issue": how the last hand-off went, and sending the
+   * follow-up prompt for `issue` alone. Absent on a host that can't take
+   * messages from the view.
+   */
+  review?: { handoff: Handoff; send: (issue: IssueSummary) => void };
 };
 
 /** The category filter (fill layout), on a host that can load each list. */
@@ -141,6 +175,8 @@ export type ActiveIssuesView = {
   retryMore: () => Promise<boolean>;
   /** Absent where the view can't load other lists (see `ServerAccess`). */
   filter?: Filtering;
+  /** Absent in fit layout, and where the view can't call the server. */
+  detail?: Detailing;
   /**
    * Absent on a host that can neither take a message from the view nor show
    * the assistant the selection: selecting would do nothing there, so the
@@ -218,13 +254,32 @@ export function useIssues(
     }
   }
 
+  /** Reads `issue` in full from the server, as the answer for the detail. */
+  async function readIssue(issue: IssueSummary): Promise<DetailAnswer> {
+    if (!callTool || !pageQueryScope) {
+      return { type: 'failed', message: NO_TOOL_CALLS_MESSAGE, retry: false };
+    }
+    try {
+      const loaded = await fetchIssue(callTool, {
+        issue,
+        projectId: pageQueryScope.projectId,
+      });
+      return { type: 'loaded', issue: loaded };
+    } catch (err) {
+      return { type: 'failed', ...detailFailure(err) };
+    }
+  }
+
   // Each list's newest page fetch: the one it awaits, while it awaits one
   // (a list awaits at most one request).
   const inflight = useRef(
     new Map<IssueType, Promise<PageOutcome | undefined>>()
   );
 
-  /** Builds the prompt for `issues` and sends it as the user. */
+  /**
+   * Builds the prompt for `issues` and sends it as the user. The prompt is
+   * the same from the selection bar and from one issue's detail.
+   */
   async function handOff(
     issues: IssueSummary[],
     send: (event: ViewEvent) => void
@@ -278,6 +333,16 @@ export function useIssues(
         case 'sendMessage':
           void handOff(effect.issues, send);
           break;
+        case 'fetchIssue': {
+          const { issue, request } = effect;
+          const key = issueKey(issue);
+          // Refused when the answer is stale: a newer read, or a refresh,
+          // replaced the one it answers.
+          void readIssue(issue).then((event) =>
+            send({ type: 'detail', event: { ...event, key, request } })
+          );
+          break;
+        }
         // Best effort: the selection is also in the Review message, and a
         // failed update has nothing the user could do about it.
         case 'shareSelection':
@@ -289,6 +354,7 @@ export function useIssues(
           updateModelContext?.({ content: [] }).catch(() => {});
           break;
         case 'trackFilterChange':
+        case 'trackDetailOpen':
         case 'trackIssueToggle':
           trackEffect(track, effect);
           break;
@@ -470,11 +536,34 @@ export function useIssues(
   const append = async (event: { type: 'more' } | { type: 'retry' }) =>
     send({ type: 'list', event }) && (await awaited()) !== undefined;
 
+  const detailEvent = (event: DetailEvent) => send({ type: 'detail', event });
+  const shownLoad = openLoad(state.detail);
+  // Only in fill, and only where each issue can be read.
+  const detail: Detailing | undefined =
+    layout === 'fill' && callTool && pageQueryScope
+      ? {
+          shown:
+            state.detail.open && shownLoad
+              ? { issue: state.detail.open, load: shownLoad }
+              : undefined,
+          show: (issue) => detailEvent({ type: 'open', issue }),
+          close: () => detailEvent({ type: 'close' }),
+          retry: () => detailEvent({ type: 'retry' }),
+          review: sendMessage
+            ? {
+                handoff: state.handoff,
+                send: (issue) => send({ type: 'reviewIssue', issue }),
+              }
+            : undefined,
+        }
+      : undefined;
+
   return {
     status: 'active',
     type: active,
     list,
     filter,
+    detail,
     previous: () => send({ type: 'showPage', page: list.page - 1 }),
     next: () => send({ type: 'showPage', page: list.page + 1 }),
     loadMore: () => append({ type: 'more' }),
@@ -486,6 +575,7 @@ export function useIssues(
       },
       clear: () => send({ type: 'cleared' }),
       review,
+      frozen: review.kind === 'message' && review.handoff.status === 'sending',
     },
     server,
   };

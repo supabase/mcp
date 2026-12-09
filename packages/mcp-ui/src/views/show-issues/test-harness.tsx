@@ -192,11 +192,36 @@ export const loadMore = () =>
 export const retry = () =>
   screen.queryByRole<HTMLButtonElement>('button', { name: 'Retry' });
 
+/** The "Details for ..." button of the row titled `title`. */
+export const details = (title: string) =>
+  screen.getByRole<HTMLButtonElement>('button', {
+    name: `Details for ${title}`,
+  });
+export const detail = () =>
+  document.querySelector<HTMLElement>('.issue-detail');
+
 /** A promise the test settles itself, for an answer that comes late. */
 export function deferred<T = unknown>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => (resolve = done));
   return { promise, resolve };
+}
+
+/** The next `app_get_issue` call waits for `answer`. */
+export function deferIssue() {
+  let answer!: (value: unknown) => void;
+  let fail!: (err: unknown) => void;
+  callTool.mockImplementationOnce(
+    () =>
+      new Promise((resolve, reject) => {
+        answer = resolve;
+        fail = reject;
+      })
+  );
+  return {
+    answer: (value: unknown) => act(async () => answer(value)),
+    fail: (err: unknown) => act(async () => fail(err)),
+  };
 }
 
 /** For `beforeEach`: a host that is loading, with nothing recorded. */

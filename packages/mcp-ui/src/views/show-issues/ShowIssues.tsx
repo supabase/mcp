@@ -7,15 +7,22 @@ import {
   type RefObject,
   useRef,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useAnnouncement } from '../../shared/Announcer';
-import { ExpandIcon, RefreshIcon, SpinnerIcon } from '../../shared/icons';
+import {
+  ChevronLeftIcon,
+  ExpandIcon,
+  RefreshIcon,
+  SpinnerIcon,
+} from '../../shared/icons';
 import { readViewData } from '../../shared/tool-result';
 import type { DisplayMode, Layout } from '../../shared/use-display-mode';
 import { useMcpView } from '../../shared/use-mcp-view';
 import { CategoryFilter } from './CategoryFilter';
 import { HANDED_MESSAGE } from './handoff';
+import { IssueDetail } from './IssueDetail';
 import { IssuesList } from './IssuesList';
-import type { IssueCheck } from './issues-schema';
+import { type IssueCheck, issueKey } from './issues-schema';
 import { checkNotice, fitHeading, plural } from './labels';
 import type { ListModel, PartialList } from './list-model';
 import { LoadMore } from './LoadMore';
@@ -63,7 +70,12 @@ export function ShowIssues() {
       cappedHeight={display.cappedHeight}
     />
   ) : (
-    <ActiveIssues issues={issues} display={display} pane={pane} />
+    <ActiveIssues
+      issues={issues}
+      display={display}
+      pane={pane}
+      openLink={view.openLink}
+    />
   );
 }
 
@@ -76,6 +88,8 @@ function IssuesScaffold({
   layout = 'fit',
   cappedHeight,
   heading = 'Issues',
+  detailOpen,
+  headerStart,
   headerEnd,
   children,
 }: {
@@ -83,6 +97,10 @@ function IssuesScaffold({
   /** The height to take in fill, when the host caps it (see `DisplayMode`). */
   cappedHeight?: number;
   heading?: string;
+  /** An issue's detail is open (fill layout). */
+  detailOpen?: boolean;
+  /** Comes before the title in the header. */
+  headerStart?: ReactNode;
   /** Follows the title in the header. */
   headerEnd?: ReactNode;
   children: ReactNode;
@@ -103,8 +121,9 @@ function IssuesScaffold({
     >
       {/* The parts' box: it carries the view's width flags, which the
           section, as the width's container, cannot see itself. */}
-      <div data-slot="content">
+      <div data-slot="content" data-detail={detailOpen ? 'open' : undefined}>
         <header data-slot="header">
+          {headerStart}
           <h2 data-slot="title" id={TITLE_ID}>
             {heading}
           </h2>
@@ -135,14 +154,18 @@ function ActiveIssues({
   issues,
   display,
   pane,
+  openLink,
 }: {
   issues: ActiveIssuesView;
   display: DisplayMode;
   /** The list pane, in fill layout. */
   pane: RefObject<HTMLDivElement | null>;
+  openLink?: (url: string) => void;
 }) {
-  const { list, selecting, server } = issues;
-  const focus = usePaneFocus({ pane, content: list.content });
+  const { list, selecting, server, detail } = issues;
+  const shown = detail?.shown;
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const focus = usePaneFocus({ pane, content: list.content, detail });
 
   useAnnouncement(list.announce);
   useAnnouncement(list.alert, 'assertive');
@@ -162,7 +185,21 @@ function ActiveIssues({
         selecting && {
           isSelected: (key) => selecting.selection.has(key),
           onToggle: selecting.toggle,
-          disabled: handoff?.status === 'sending',
+          disabled: selecting.frozen,
+        }
+      }
+      details={
+        detail && {
+          current: shown && issueKey(shown.issue),
+          onOpen: (issue) => {
+            // Already open: only focus moves there again. The heading of
+            // another issue is drawn only once its opening has rendered,
+            // hence `flushSync`.
+            if (!shown || issueKey(shown.issue) !== issueKey(issue)) {
+              flushSync(() => detail.show(issue));
+            }
+            detailHeading.current?.focus();
+          },
         }
       }
     />
@@ -175,6 +212,8 @@ function ActiveIssues({
       cappedHeight={display.cappedHeight}
       // In fill, the pressed filter button names the type shown.
       heading={fill ? undefined : fitHeading(issues.type)}
+      detailOpen={!!shown}
+      headerStart={shown && <BackButton onBack={focus.closeDetail} />}
       headerEnd={
         <>
           {display.canExpand && <ExpandButton onExpand={display.expand} />}
@@ -194,7 +233,10 @@ function ActiveIssues({
           issues={issues}
           rows={issuesList}
           pane={pane}
+          detailHeading={detailHeading}
+          openLink={openLink}
           appendPage={focus.appendPage}
+          closeDetail={focus.closeDetail}
         />
       ) : (
         <FitBody notices={list.notices} rows={issuesList} />
@@ -215,6 +257,7 @@ function ActiveIssues({
               count={selecting.selection.size}
               action={selecting.review}
               loading={list.loadingAll}
+              frozen={selecting.frozen}
               onClear={selecting.clear}
             />
           )}
@@ -225,23 +268,33 @@ function ActiveIssues({
 }
 
 /**
- * Fill layout's body: the filter, then `main`: the list pane, which scrolls
- * on its own.
+ * Fill layout's body: the filter, then `main`: the list pane, and an issue's
+ * detail beside it in a wide view or over it in a narrow one. Each pane
+ * scrolls on its own. The list pane stays while the detail is open, so it
+ * keeps its rows and its scroll position.
  */
 function FillBody({
   issues,
   rows,
   pane,
+  detailHeading,
+  openLink,
   appendPage,
+  closeDetail,
 }: {
   issues: ActiveIssuesView;
   /** The list of rows. */
   rows: ReactNode;
   pane: Ref<HTMLDivElement>;
+  /** The detail's heading, which takes focus when the detail opens. */
+  detailHeading: Ref<HTMLHeadingElement>;
+  openLink?: (url: string) => void;
   /** Loads the next page with `load`, keeping focus (see `usePaneFocus`). */
   appendPage: (load: () => Promise<boolean>) => Promise<void>;
+  closeDetail: () => void;
 }) {
-  const { list } = issues;
+  const { list, selecting, detail } = issues;
+  const shown = detail?.shown;
   return (
     <>
       {issues.filter && <CategoryFilter {...issues.filter} />}
@@ -257,6 +310,26 @@ function FillBody({
             />
           )}
         </div>
+        {detail && shown && (
+          <div data-slot="detail-pane">
+            <IssueDetail
+              issue={shown.issue}
+              load={shown.load}
+              headingRef={detailHeading}
+              selection={
+                selecting && {
+                  selected: selecting.selection.has(issueKey(shown.issue)),
+                  disabled: selecting.frozen,
+                  onToggle: () => selecting.toggle(shown.issue),
+                }
+              }
+              review={detail.review}
+              openLink={openLink}
+              onRetry={detail.retry}
+              onClose={closeDetail}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -306,6 +379,27 @@ function RefreshButton({
       onClick={onRefresh}
     >
       {refreshing ? <SpinnerIcon /> : <RefreshIcon />}
+    </button>
+  );
+}
+
+/**
+ * Back to the list from an issue's detail, before the title. Icon-only,
+ * named "Back to issues". Only a narrow view shows it, where the detail
+ * takes the list's place; a wide view shows both, and the detail's own
+ * Close (see `view.css`). Not bound to Escape or the browser's back: the
+ * host owns both.
+ */
+function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <button
+      type="button"
+      data-size="sm"
+      data-slot="back"
+      aria-label="Back to issues"
+      onClick={onBack}
+    >
+      <ChevronLeftIcon />
     </button>
   );
 }

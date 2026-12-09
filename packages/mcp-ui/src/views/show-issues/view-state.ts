@@ -1,6 +1,6 @@
 /**
  * The issues view's top-level state. Active, it holds the list, the
- * selection, the handoff, and how the list is framed: the
+ * selection, the handoff, the issue detail, and how the list is framed: the
  * layout, and the view page shown in fit layout. Retired, once a newer issues view of the same
  * project has opened (`shared/use-supersession.ts`), it holds none of them:
  * a retired view cannot fetch, send a prompt or share a selection, because
@@ -10,7 +10,14 @@
  */
 import type { Layout } from '../../shared/use-display-mode';
 import type { Transition } from '../../shared/use-machine';
-import { type Handoff, initialHandoff } from './handoff';
+import { type Handoff, type HandoffOrigin, initialHandoff } from './handoff';
+import {
+  type Effect as DetailEffect,
+  type Event as DetailEvent,
+  initialIssueDetail,
+  issueDetailTransition,
+  type State as DetailState,
+} from './issue-detail';
 import {
   activeList,
   categoryListsTransition,
@@ -43,6 +50,8 @@ export type ViewState =
       list: ListsState;
       selection: Selection;
       handoff: Handoff;
+      /** The issue open in the detail, and each issue's full read. */
+      detail: DetailState;
       frame: Frame;
       /**
        * The view page shown in fit layout, 0-based. Kept in fill, so fit
@@ -58,9 +67,10 @@ export type ViewEvent =
   | { type: 'list'; event: ListsEvent }
   /**
    * The host context framed the list anew. Back in fit from fill, which has
-   * no filter, the opened filter's list shows again, dropping the selected
-   * issues it can't show, which the user could neither see nor untick there.
-   * The filter shown doesn't come back by itself on the way back to fill.
+   * neither the detail nor the filter, the detail closes and the opened
+   * filter's list shows again, dropping the selected issues it can't show,
+   * which the user could neither see nor untick there. Neither comes back by
+   * itself on the way back to fill.
    */
   | { type: 'reframed'; frame: Frame }
   /** Show view page `page` (fit layout's Previous and Next). */
@@ -68,6 +78,12 @@ export type ViewEvent =
   | SelectionEvent
   /** The user pressed Review: hand the selected issues to the assistant. */
   | { type: 'review' }
+  /**
+   * The user pressed "Review this issue" in its detail: hand that one issue
+   * to the assistant, whatever is selected.
+   */
+  | { type: 'reviewIssue'; issue: IssueSummary }
+  | { type: 'detail'; event: DetailEvent }
   | { type: 'sent' }
   | { type: 'sendFailed'; message: string }
   /** A newer issues view of the same project has opened. */
@@ -75,7 +91,8 @@ export type ViewEvent =
 
 export type ViewEffect =
   | ListsEffect
-  | { type: 'sendMessage'; issues: IssueSummary[] }
+  | DetailEffect
+  | { type: 'sendMessage'; issues: IssueSummary[]; origin: HandoffOrigin }
   /**
    * Share the whole selection with the model, and the filter shown where the
    * view has one (fill layout): each update replaces the last. Sent when
@@ -100,6 +117,7 @@ export const initialViewState: ActiveState = {
   list: initialCategoryLists,
   selection: emptySelection,
   handoff: initialHandoff,
+  detail: initialIssueDetail,
   frame: { layout: 'fit', pageSize: PAGE_SIZE },
   page: 0,
 };
@@ -116,15 +134,29 @@ const share = (state: ActiveState): ViewEffect => ({
   filter: state.frame.layout === 'fill' ? state.list.active : undefined,
 });
 
+/** Starts sending `issues`, from `origin`, to the assistant. */
+const sending = (
+  state: ActiveState,
+  issues: IssueSummary[],
+  origin: HandoffOrigin
+): { state: ActiveState; effects: ViewEffect[] } => ({
+  state: { ...state, handoff: { status: 'sending', ...origin } },
+  effects: [{ type: 'sendMessage', issues, origin }],
+});
+
 /**
- * Enters fit layout from fill: shows the opened filter's list, keeping only
- * the selected issues it has.
+ * Enters fit layout from fill: closes the detail and shows the opened
+ * filter's list, keeping only the selected issues it has.
  */
 function backInFit(state: ActiveState): Step {
+  const detail =
+    issueDetailTransition(state.detail, { type: 'close' })?.state ??
+    state.detail;
   const opened = showOpened(state.list);
   return {
     state: {
       ...state,
+      detail,
       list: opened?.state ?? state.list,
       selection: selectionOfType(state.selection, state.list.opened),
     },
@@ -198,12 +230,20 @@ const activeTransition: Transition<
     case 'list': {
       const next = categoryListsTransition(state.list, event.event);
       if (!next) return null;
+      // A refresh closes the detail and drops each issue's read: what the
+      // list reloads may not have the issue any more. A filter change keeps
+      // it open, as it keeps the selection.
+      const reset =
+        event.event.type === 'refresh'
+          ? issueDetailTransition(state.detail, { type: 'reset' })
+          : null;
       // A new filter, or a reload, starts at the first view page.
       const restarted =
         event.event.type === 'select' || event.event.type === 'refresh';
       const entered: ActiveState = {
         ...state,
         list: next.state,
+        detail: reset?.state ?? state.detail,
         page: restarted ? 0 : state.page,
       };
       return { state: entered, effects: next.effects };
@@ -253,29 +293,48 @@ const activeTransition: Transition<
       if (state.handoff.status === 'sending' || !state.selection.size) {
         return null;
       }
-      return {
-        state: { ...state, handoff: { status: 'sending' } },
-        effects: [
-          { type: 'sendMessage', issues: [...state.selection.values()] },
-        ],
-      };
+      return sending(state, [...state.selection.values()], {
+        from: 'selection_bar',
+      });
+    case 'reviewIssue':
+      if (state.handoff.status === 'sending') return null;
+      return sending(state, [event.issue], {
+        from: 'detail',
+        issue: issueKey(event.issue),
+      });
     case 'sent': {
-      if (state.handoff.status !== 'sending') return null;
-      const handed: ActiveState = { ...state, handoff: { status: 'handed' } };
+      const { handoff } = state;
+      if (handoff.status !== 'sending') return null;
+      const handed: ActiveState = {
+        ...state,
+        handoff: { ...handoff, status: 'handed' },
+      };
       // On success only: on failure the selection stays for another try.
+      // One issue reviewed from its detail leaves the selection alone.
       return {
-        state: state.selection.size
-          ? { ...handed, selection: emptySelection }
-          : handed,
+        state:
+          handoff.from === 'selection_bar' && state.selection.size
+            ? { ...handed, selection: emptySelection }
+            : handed,
       };
     }
-    case 'sendFailed':
-      if (state.handoff.status !== 'sending') return null;
+    case 'sendFailed': {
+      const { handoff } = state;
+      if (handoff.status !== 'sending') return null;
       return {
         state: {
           ...state,
-          handoff: { status: 'failed', message: event.message },
+          handoff: { ...handoff, status: 'failed', message: event.message },
         },
       };
+    }
+    case 'detail': {
+      const next = issueDetailTransition(state.detail, event.event);
+      if (!next) return null;
+      return {
+        state: { ...state, detail: next.state },
+        effects: next.effects,
+      };
+    }
   }
 };

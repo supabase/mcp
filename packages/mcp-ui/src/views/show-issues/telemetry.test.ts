@@ -159,6 +159,31 @@ describe('issues events', () => {
     ).toStrictEqual({});
   });
 
+  it('sends an opened detail with a known lint name, category and severity only', () => {
+    const properties = {
+      lint_name: 'rls_disabled_in_public',
+      category: 'security' as const,
+      severity: 'warning' as const,
+      // Structural typing lets these through a variable; they must not leave.
+      description: 'Table public.secret_table has RLS disabled',
+      affected: [{ resource: { schema: 'public', name: 'secret_table' } }],
+    };
+    expect(sentOwn('mcp_app_issue_detail_opened', properties)).toStrictEqual({
+      lint_name: 'rls_disabled_in_public',
+      category: 'security',
+      severity: 'warning',
+    });
+  });
+
+  it('redacts an unknown lint name on an opened detail, and drops an unknown category or severity', () => {
+    const sent = sentOwn('mcp_app_issue_detail_opened', {
+      lint_name: 'custom_check_public.secret_table',
+      category: unknown('public'),
+      severity: unknown('secret_table'),
+    });
+    expect(sent).toStrictEqual({ lint_name: '<redacted>' });
+  });
+
   it('sends the action and display mode of a review, and drops unknown ones', () => {
     const review = {
       outcome: 'sent' as const,
@@ -238,6 +263,8 @@ describe('issues events', () => {
     track('mcp_app_filter_changed', { type: 'security', cached: true });
     // @ts-expect-error A filter is a category or `all`, not a severity.
     track('mcp_app_filter_changed', { type: 'critical', cached: true });
+    // @ts-expect-error `type` is the filter's; a detail has a `category`.
+    track('mcp_app_issue_detail_opened', { lint_name: 'x', type: 'all' });
   });
 });
 
@@ -273,6 +300,19 @@ describe('trackEffect', () => {
           affected_count: 3,
           selected_count: 2,
           selected: false,
+        },
+      ],
+    ]);
+  });
+
+  it('tracks an opened detail with the issue fields only', () => {
+    expect(tracked({ type: 'trackDetailOpen', issue })).toEqual([
+      [
+        'mcp_app_issue_detail_opened',
+        {
+          lint_name: 'rls_disabled_in_public',
+          category: 'security',
+          severity: 'critical',
         },
       ],
     ]);

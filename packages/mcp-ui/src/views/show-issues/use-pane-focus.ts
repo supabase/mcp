@@ -1,24 +1,50 @@
 /**
  * Keeps keyboard focus in the list pane (fill layout) when what has it goes
- * away: Load more once the page it asked for is in. Finds rows and the end
- * of the list by the selectors their components export.
+ * away: the issue detail closing, or Load more once the page it asked for is
+ * in. Finds rows and the end of the list by the selectors their components
+ * export.
  */
 import { type RefObject, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { ROW_SELECTORS } from './IssueRow';
+import { issueKey } from './issues-schema';
 import type { ListContent } from './list-model';
 import { LOAD_MORE_SELECTORS } from './LoadMore';
+import type { Detailing } from './use-issues';
 
 export function usePaneFocus({
   pane,
   content,
+  detail,
 }: {
   /** The list pane, in fill layout. */
   pane: RefObject<HTMLDivElement | null>;
   /** The list's content as drawn: where an appended page starts. */
   content: ListContent;
+  detail?: Detailing;
 }) {
   /** Refresh, in the view's header: the way on when Load more can't be. */
   const refresh = useRef<HTMLButtonElement>(null);
+
+  /**
+   * The user closes the detail: focus goes back to the details button of the
+   * row that opened it, or the first row's when the issue has left the list
+   * (another filter). A narrow view hides the list under the detail until the
+   * close has rendered, hence `flushSync`.
+   */
+  const closeDetail = () => {
+    const shown = detail?.shown;
+    if (!detail || !shown) return;
+    const key = issueKey(shown.issue);
+    flushSync(detail.close);
+    const buttons = [
+      ...(pane.current?.querySelectorAll<HTMLElement>(ROW_SELECTORS.details) ??
+        []),
+    ];
+    (
+      buttons.find((button) => button.dataset.issue === key) ?? buttons[0]
+    )?.focus();
+  };
 
   /**
    * Asks for the next page with `load` (Load more, or Retry), and keeps
@@ -48,5 +74,5 @@ export function usePaneFocus({
     if (target instanceof HTMLElement) target.focus();
   };
 
-  return { refresh, appendPage };
+  return { refresh, closeDetail, appendPage };
 }

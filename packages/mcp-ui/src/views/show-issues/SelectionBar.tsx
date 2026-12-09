@@ -1,6 +1,7 @@
 import '../../shared/button.css';
-import { CheckIcon, SpinnerIcon, XCircleIcon } from '../../shared/icons';
-import { HANDED_MESSAGE, type Handoff, type ReviewAction } from './handoff';
+import { SpinnerIcon } from '../../shared/icons';
+import { type Handoff, ownedBy, type ReviewAction } from './handoff';
+import { HandoffNotice } from './HandoffNotice';
 
 /** "Review selected (3)", or "Review selected" while nothing is. */
 export const reviewLabel = (count: number) =>
@@ -19,24 +20,24 @@ export function SelectionBar({
   count,
   action,
   loading,
+  frozen,
   onClear,
 }: {
   count: number;
   action: ReviewAction;
   /** The whole list is loading (`ListModel.loadingAll`). */
   loading: boolean;
+  /** The selection can't change while a review is sent. */
+  frozen: boolean;
   onClear: () => void;
 }) {
-  // The selection is frozen while a review is sent.
-  const sending =
-    action.kind === 'message' && action.handoff.status === 'sending';
   const clear = count > 0 && (
     <button
       type="button"
       data-size="sm"
       data-slot="clear"
       className="ghost"
-      disabled={sending}
+      disabled={frozen}
       onClick={onClear}
     >
       Clear
@@ -62,10 +63,20 @@ export function SelectionBar({
         )}
       </div>
       {action.kind === 'message' && (
-        <HandoffResult handoff={action.handoff} count={count} />
+        <HandoffNotice handoff={barResult(action.handoff, count)} />
       )}
     </div>
   );
+}
+
+/**
+ * The last hand-off from the bar, for its result: why it failed, or that it
+ * was handed, once nothing is selected. One issue reviewed from its detail
+ * shows its result there.
+ */
+function barResult(handoff: Handoff, count: number) {
+  const own = ownedBy(handoff, { from: 'selection_bar' });
+  return own?.status === 'handed' && count > 0 ? undefined : own;
 }
 
 /** "Review selected (N)", with a spinner while the hand-off is sent. */
@@ -101,36 +112,4 @@ function ReviewHint() {
       chat.
     </p>
   );
-}
-
-/**
- * Why the last hand-off failed, or that it was handed (once nothing is
- * selected): one line each, the same but for the tone.
- */
-function HandoffResult({
-  handoff,
-  count,
-}: { handoff: Handoff; count: number }) {
-  switch (handoff.status) {
-    case 'failed':
-      return (
-        <p data-slot="handoff" data-tone="danger">
-          <XCircleIcon slot="handoff-icon" size={12} />
-          {handoff.message}
-        </p>
-      );
-    case 'handed':
-      if (count > 0) return null;
-      return (
-        <p data-slot="handoff" data-tone="success">
-          <CheckIcon slot="handoff-icon" size={12} />
-          {HANDED_MESSAGE}
-        </p>
-      );
-    case 'idle':
-    case 'sending':
-      return null;
-    default:
-      return handoff satisfies never;
-  }
 }

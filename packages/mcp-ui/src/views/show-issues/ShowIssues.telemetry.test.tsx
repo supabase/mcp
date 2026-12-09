@@ -10,6 +10,7 @@ import {
   cleanupView,
   click,
   delivered,
+  detail,
   FILL,
   issue,
   issues,
@@ -378,6 +379,10 @@ describe('ShowIssues', () => {
             screen.getByRole('group', { name: 'Filter issues by category' })
           ).getByRole('button', { name })
         );
+      const details = (title: string) =>
+        fireEvent.click(
+          screen.getByRole('button', { name: `Details for ${title}` })
+        );
 
       beforeEach(() => {
         host.displayModes = ['fullscreen', 'inline'];
@@ -411,6 +416,127 @@ describe('ShowIssues', () => {
           { type: 'performance', cached: true },
         ]);
         expect(callTool).toHaveBeenCalledTimes(1);
+      });
+
+      it('tracks each detail opened, read or cached, with the issue fields only', async () => {
+        delivered(
+          page({
+            rows: [
+              issue(1, { id: 'rls_disabled_in_public' }),
+              issue(2, {
+                id: 'custom_check_private.secret_table',
+                category: 'performance',
+                severity: 'warning',
+              }),
+            ],
+            total: 2,
+          })
+        );
+        callTool.mockImplementation(async (_name, args) => ({
+          ...issue(args.id === 'rls_disabled_in_public' ? 1 : 2),
+          id: args.id,
+          category: args.category,
+          description: 'Table private.secret_table is exposed',
+          source: 'lint',
+          affected: [],
+        }));
+        renderView();
+
+        details('Issue 1');
+        await settle();
+        click('Back to issues');
+        details('Issue 2');
+        await settle();
+        click('Back to issues');
+        // Read already: opened again from the cache, and still tracked.
+        details('Issue 1');
+
+        expect(tracked('mcp_app_issue_detail_opened')).toEqual([
+          {
+            lint_name: 'rls_disabled_in_public',
+            category: 'security',
+            severity: 'critical',
+          },
+          {
+            // The view redacts it when it sends (see `telemetry.ts`).
+            lint_name: 'custom_check_private.secret_table',
+            category: 'performance',
+            severity: 'warning',
+          },
+          {
+            lint_name: 'rls_disabled_in_public',
+            category: 'security',
+            severity: 'critical',
+          },
+        ]);
+        expect(
+          callTool.mock.calls.filter(([name]) => name === 'app_get_issue')
+        ).toHaveLength(2);
+      });
+
+      it('tracks a review from the detail as one selected issue, and one from the selection bar by its selection', async () => {
+        delivered(page({ rows: issues(1, 5), total: 5 }));
+        callTool.mockResolvedValueOnce({
+          ...issue(2),
+          description: 'Description 2',
+          source: 'lint',
+          affected: [],
+        });
+        const view = renderView();
+
+        details('Issue 2');
+        await settle();
+        fireEvent.click(
+          within(detail()!).getByRole('button', { name: 'Review this issue' })
+        );
+        await settle();
+        fireEvent.click(view.checkbox('Issue 4'));
+        fireEvent.click(view.checkbox('Issue 5'));
+        click('Review selected (2)');
+        await settle();
+
+        expect(tracked('mcp_app_followup_sent')).toEqual([
+          {
+            action: 'review_selected',
+            outcome: 'sent',
+            selected_count: 1,
+            lint_names: ['check_02'],
+            display_mode: 'fullscreen',
+          },
+          {
+            action: 'review_selected',
+            outcome: 'sent',
+            selected_count: 2,
+            lint_names: ['check_04', 'check_05'],
+            display_mode: 'fullscreen',
+          },
+        ]);
+      });
+
+      it('tracks a review from the detail that the host refuses', async () => {
+        delivered(page({ rows: issues(1, 5), total: 5 }));
+        callTool.mockResolvedValueOnce({
+          ...issue(2),
+          description: 'Description 2',
+          source: 'lint',
+          affected: [],
+        });
+        sendMessage.mockRejectedValue(new Error('Refused.'));
+        renderView();
+
+        details('Issue 2');
+        await settle();
+        fireEvent.click(
+          within(detail()!).getByRole('button', { name: 'Review this issue' })
+        );
+        await settle();
+
+        expect(tracked('mcp_app_followup_sent')).toEqual([
+          expect.objectContaining({
+            action: 'review_selected',
+            outcome: 'refused',
+          }),
+        ]);
       });
     });
   });
