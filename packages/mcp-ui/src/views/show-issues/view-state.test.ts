@@ -81,11 +81,15 @@ describe('view state', () => {
       const once = run(initialViewState, toggle);
       const { selection } = active(once.state);
       expect(selection.has(issueKey(issue))).toBe(true);
-      expect(once.effects).toEqual([{ type: 'shareSelection', selection }]);
+      expect(once.effects).toEqual([
+        { type: 'trackIssueToggle', issue, selected: true, selectedCount: 1 },
+        { type: 'shareSelection', selection },
+      ]);
 
       const twice = run(once.state, toggle);
       expect(active(twice.state).selection.size).toBe(0);
       expect(twice.effects).toEqual([
+        { type: 'trackIssueToggle', issue, selected: false, selectedCount: 0 },
         { type: 'shareSelection', selection: active(twice.state).selection },
       ]);
 

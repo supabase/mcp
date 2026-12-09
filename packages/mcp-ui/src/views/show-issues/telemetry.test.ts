@@ -6,7 +6,8 @@ import {
   type ViewEvents,
   viewEvents,
 } from '../../shared/telemetry';
-import { type IssuesEvents, issuesEvents } from './telemetry';
+import type { IssueSummary } from './issues-schema';
+import { type IssuesEvents, issuesEvents, trackEffect } from './telemetry';
 
 const CONTEXT: TelemetryContext<ViewEvents<IssuesEvents>> = {
   events: viewEvents(issuesEvents),
@@ -217,5 +218,43 @@ describe('issues events', () => {
       affected_count: 1,
       selected_count: 1,
     });
+  });
+});
+
+describe('trackEffect', () => {
+  const issue: IssueSummary = {
+    id: 'rls_disabled_in_public',
+    category: 'security',
+    title: 'RLS disabled in public',
+    severity: 'critical',
+    affected_count: 3,
+  };
+  const tracked = (effect: Parameters<typeof trackEffect>[1]) => {
+    const track = vi.fn();
+    trackEffect(track, effect);
+    return track.mock.calls;
+  };
+
+  it('tracks a toggle with the issue fields and the selection after it', () => {
+    expect(
+      tracked({
+        type: 'trackIssueToggle',
+        issue,
+        selected: false,
+        selectedCount: 2,
+      })
+    ).toEqual([
+      [
+        'mcp_app_issue_selected',
+        {
+          lint_name: 'rls_disabled_in_public',
+          category: 'security',
+          severity: 'critical',
+          affected_count: 3,
+          selected_count: 2,
+          selected: false,
+        },
+      ],
+    ]);
   });
 });

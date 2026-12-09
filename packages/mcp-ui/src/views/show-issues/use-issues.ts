@@ -32,13 +32,12 @@ import {
   noChecksRead,
   type Reload,
 } from './refresh-tool';
+import { type Selection, selectionContext } from './selection';
 import {
-  emptySelection,
-  issueKey,
-  type Selection,
-  selectionContext,
-} from './selection';
-import { type IssuesEvents, type RefreshTrigger } from './telemetry';
+  type IssuesEvents,
+  type RefreshTrigger,
+  trackEffect,
+} from './telemetry';
 import {
   initialViewState,
   type ViewEffect,
@@ -170,9 +169,6 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
 
   // The first-page fetch in flight, if any, for a reload to wait on.
   const firstPage = useRef<Promise<PageOutcome | undefined>>(undefined);
-  // The selection as of the machine's last change, which a toggle reads
-  // right after it is sent (the rendered state can be a step behind).
-  const currentSelection = useRef<Selection>(emptySelection);
 
   /** Builds the prompt for `issues` and sends it as the user. */
   async function handOff(
@@ -227,13 +223,15 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
         // Best effort: the selection is also in the Review message, and a
         // failed update has nothing the user could do about it.
         case 'shareSelection':
-          currentSelection.current = effect.selection;
           updateModelContext?.(selectionContext(effect.selection)).catch(
             () => {}
           );
           break;
         case 'clearModelContext':
           updateModelContext?.({ content: [] }).catch(() => {});
+          break;
+        case 'trackIssueToggle':
+          trackEffect(track, effect);
           break;
       }
     }
@@ -361,16 +359,7 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
     selecting: review && {
       selection: state.selection,
       toggle: (issue) => {
-        if (!send({ type: 'toggled', issue })) return;
-        const selection = currentSelection.current;
-        track('mcp_app_issue_selected', {
-          lint_name: issue.id,
-          category: issue.category,
-          severity: issue.severity,
-          affected_count: issue.affected_count,
-          selected_count: selection.size,
-          selected: selection.has(issueKey(issue)),
-        });
+        send({ type: 'toggled', issue });
       },
       clear: () => send({ type: 'cleared' }),
       review,
