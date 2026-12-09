@@ -1,4 +1,4 @@
-import type { IssueSummary } from './issues-schema';
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 
 /**
  * Studio's severity bars: three red for critical, two yellow (of three) for

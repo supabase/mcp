@@ -4,9 +4,10 @@
  * layout, `presentAppending`), so no component reads the machine's states.
  * Pure.
  */
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import type { Layout } from '../../shared/use-display-mode';
 import { activeList, type State as CategoryLists } from './category-lists';
-import type { IssueCheck, IssueSummary } from './issues-schema';
+import type { IssueCheck } from './issues-schema';
 import {
   type Listing,
   PAGE_SIZE,

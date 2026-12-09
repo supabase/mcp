@@ -1,6 +1,7 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { describe, expect, it } from 'vitest';
 import { MESSAGE_MAX_CHARS } from '../../shared/send-message';
-import type { IssueSummary, ParsedPromptContext } from './issues-schema';
+import type { ParsedPromptContext } from './issues-schema';
 import { findingLevel, reviewIssuesPrompt } from './prompts';
 
 const context: ParsedPromptContext = {

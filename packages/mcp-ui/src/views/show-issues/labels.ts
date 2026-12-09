@@ -2,12 +2,8 @@
  * The issues view's words: each type's and severity's name, counts of
  * things, and the lines built from them.
  */
-import type {
-  AffectedObject,
-  IssueCheck,
-  IssueSummary,
-  IssueType,
-} from './issues-schema';
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
+import type { AffectedObject, IssueCheck, IssueType } from './issues-schema';
 
 /**
  * Each type's name, as its filter button, the fit heading, a check's notice

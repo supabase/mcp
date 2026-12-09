@@ -8,6 +8,7 @@
  * checked before each call. Pure: the wiring runs the effects, and reports a
  * handoff's result with `sent` or `sendFailed`.
  */
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import type { Layout } from '../../shared/use-display-mode';
 import type { Transition } from '../../shared/use-machine';
 import { type Handoff, type HandoffOrigin, initialHandoff } from './handoff';
@@ -28,7 +29,7 @@ import {
   type State as ListsState,
 } from './category-lists';
 import { PAGE_SIZE, pageWindow } from './issues-list';
-import { type IssueSummary, type IssueType, issueKey } from './issues-schema';
+import { type IssueType, issueKey } from './issues-schema';
 import {
   emptySelection,
   type Selection,

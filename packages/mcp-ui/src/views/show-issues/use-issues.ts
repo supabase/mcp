@@ -8,7 +8,10 @@
  * the machine keeps the message in state for the components to draw.
  */
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
-import type { IssueCounts } from '@supabase/mcp-server-supabase/show-issues';
+import type {
+  IssueCounts,
+  IssueSummary,
+} from '@supabase/mcp-server-supabase/show-issues';
 import { useEffect, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { ToolCallError } from '../../shared/call-tool';
@@ -36,7 +39,7 @@ import {
 } from './issue-detail';
 import { fetchIssue, fetchIssuesPage } from './issues-client';
 import { type Event, type PageRequest, pageSizeFor } from './issues-list';
-import type { IssueSummary, IssueType } from './issues-schema';
+import { type IssueType, issueKey } from './issues-schema';
 import { type ListModel, presentLists } from './list-model';
 import { openingOf, promptContextOf } from './opening';
 import { reviewIssuesPrompt } from './prompts';
@@ -45,7 +48,7 @@ import {
   noChecksRead,
   type Reload,
 } from './refresh-tool';
-import { issueKey, type Selection, selectionContext } from './selection';
+import { type Selection, selectionContext } from './selection';
 import {
   type IssuesEvents,
   type RefreshTrigger,

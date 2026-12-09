@@ -1,4 +1,5 @@
 import '../../shared/button.css';
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { type MouseEvent, type Ref, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CopyField } from '../../shared/CopyField';
@@ -13,7 +14,6 @@ import {
 } from './issue-detail';
 import {
   type AffectedObject,
-  type IssueSummary,
   issueKey,
   type ParsedIssue,
 } from './issues-schema';

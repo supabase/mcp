@@ -16,7 +16,6 @@ import type {
 } from '@supabase/mcp-server-supabase/show-issues';
 import { z } from 'zod';
 
-export type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 export type IssueCategory = IssueSummary['category'];
 export type IssueType = 'all' | IssueCategory;
 export type IssueCheck = IssuesPage['checks'][number];

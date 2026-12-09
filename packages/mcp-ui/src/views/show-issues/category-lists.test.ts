@@ -1,4 +1,7 @@
-import type { IssueCounts } from '@supabase/mcp-server-supabase/show-issues';
+import type {
+  IssueCounts,
+  IssueSummary,
+} from '@supabase/mcp-server-supabase/show-issues';
 import { describe, expect, it } from 'vitest';
 import {
   activeList,
@@ -13,12 +16,7 @@ import {
   showOpened,
 } from './category-lists';
 import type { Listing } from './issues-list';
-import type {
-  IssueCheck,
-  IssueSummary,
-  IssueType,
-  ParsedIssuesPage,
-} from './issues-schema';
+import type { IssueCheck, IssueType, ParsedIssuesPage } from './issues-schema';
 
 const issue = (
   n: number,

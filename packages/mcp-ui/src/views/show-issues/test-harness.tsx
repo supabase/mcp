@@ -1,3 +1,4 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import {
   act,
   cleanup,
@@ -10,7 +11,6 @@ import { Profiler } from 'react';
 import { vi } from 'vitest';
 import { FakeBroadcastChannel } from '../../../test/fake-broadcast-channel';
 import { AnnouncerProvider } from '../../shared/Announcer';
-import type { IssueSummary } from './issues-schema';
 import { REFRESH_TOOL_NAME } from './refresh-tool';
 import { ShowIssues } from './ShowIssues';
 import { host } from './test-host';

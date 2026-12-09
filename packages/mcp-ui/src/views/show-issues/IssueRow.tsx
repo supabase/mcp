@@ -1,6 +1,7 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { useId } from 'react';
 import { ChevronRightIcon } from '../../shared/icons';
-import { type IssueSummary, issueKey } from './issues-schema';
+import { issueKey } from './issues-schema';
 import { issueMeta } from './labels';
 import { SeverityIndicator } from './SeverityIndicator';
 

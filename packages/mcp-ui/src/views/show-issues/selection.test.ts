@@ -1,5 +1,5 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { describe, expect, it } from 'vitest';
-import type { IssueSummary } from './issues-schema';
 import {
   emptySelection,
   type Selection,

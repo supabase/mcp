@@ -1,3 +1,4 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { describe, expect, it } from 'vitest';
 import { ToolCallError } from '../../shared/call-tool';
 import {
@@ -15,7 +16,6 @@ import {
 import { ISSUE_NOT_FOUND_CODE } from './issues-client';
 import {
   type AffectedObject,
-  type IssueSummary,
   issueKey,
   type ParsedIssue,
 } from './issues-schema';

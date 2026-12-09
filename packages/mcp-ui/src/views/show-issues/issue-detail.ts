@@ -15,13 +15,13 @@
  * - Nothing here is shared with the model or tracked: the affected objects
  *   name things the user created.
  */
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { ToolCallError } from '../../shared/call-tool';
 import type { Transition } from '../../shared/use-machine';
 import { ISSUE_NOT_FOUND_CODE } from './issues-client';
 import {
   type AffectedObject,
   type IssueKey,
-  type IssueSummary,
   issueKey,
   type ParsedIssue,
 } from './issues-schema';

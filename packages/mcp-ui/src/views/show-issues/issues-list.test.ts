@@ -1,5 +1,6 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { describe, expect, it } from 'vitest';
-import type { IssueSummary, ParsedIssuesPage } from './issues-schema';
+import type { ParsedIssuesPage } from './issues-schema';
 import {
   type Event,
   INVALID_CURSOR_CODE,

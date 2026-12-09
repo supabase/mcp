@@ -1,8 +1,9 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import type { CSSProperties } from 'react';
 import { CheckIcon } from '../../shared/icons';
 import { Message } from '../../shared/Message';
 import { IssueRow } from './IssueRow';
-import { type IssueKey, type IssueSummary, issueKey } from './issues-schema';
+import { type IssueKey, issueKey } from './issues-schema';
 import type { ListContent } from './list-model';
 
 /**

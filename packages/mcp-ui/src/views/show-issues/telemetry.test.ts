@@ -1,3 +1,4 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import {
@@ -7,7 +8,6 @@ import {
   type ViewEvents,
   viewEvents,
 } from '../../shared/telemetry';
-import type { IssueSummary } from './issues-schema';
 import { type IssuesEvents, issuesEvents, trackEffect } from './telemetry';
 
 const CONTEXT: TelemetryContext<ViewEvents<IssuesEvents>> = {

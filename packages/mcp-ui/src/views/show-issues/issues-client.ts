@@ -2,12 +2,12 @@ import type {
   GetIssueInput,
   GetIssueToolName,
   IssueNotFoundCode,
+  IssueSummary,
   PaginateIssuesInput,
   PaginateIssuesToolName,
 } from '@supabase/mcp-server-supabase/show-issues';
 import type { CallTool } from '../../shared/call-tool';
 import {
-  type IssueSummary,
   type IssueType,
   type PageResult,
   type ParsedIssue,

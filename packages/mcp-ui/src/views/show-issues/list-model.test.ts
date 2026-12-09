@@ -1,3 +1,4 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { describe, expect, it } from 'vitest';
 import {
   categoryListsTransition,
@@ -5,7 +6,6 @@ import {
   type State as CategoryLists,
 } from './category-lists';
 import type { Ready } from './issues-list';
-import type { IssueSummary } from './issues-schema';
 import {
   presentAppending,
   presentList,

@@ -9,11 +9,13 @@
  * them keeps every loaded row.
  */
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
-import type { InvalidCursorCode } from '@supabase/mcp-server-supabase/show-issues';
+import type {
+  InvalidCursorCode,
+  IssueSummary,
+} from '@supabase/mcp-server-supabase/show-issues';
 import type { Transition } from '../../shared/use-machine';
 import {
   type IssueCheck,
-  type IssueSummary,
   issueKey,
   type ParsedIssuesPage,
 } from './issues-schema';

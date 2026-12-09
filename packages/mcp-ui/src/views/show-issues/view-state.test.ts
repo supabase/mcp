@@ -1,11 +1,12 @@
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import { describe, expect, it } from 'vitest';
 import type { Handoff } from './handoff';
-import type {
-  IssueSummary,
-  IssueType,
-  ParsedIssuesPage,
+import {
+  type IssueType,
+  issueKey,
+  type ParsedIssuesPage,
 } from './issues-schema';
-import { emptySelection, issueKey } from './selection';
+import { emptySelection } from './selection';
 import {
   type Frame,
   initialViewState,

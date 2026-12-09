@@ -7,11 +7,8 @@
  * message. The affected objects, which name things the user created, never
  * do; the assistant reads them with `get_issues`.
  */
-import type {
-  IssueCategory,
-  IssueSummary,
-  ParsedPromptContext,
-} from './issues-schema';
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
+import type { IssueCategory, ParsedPromptContext } from './issues-schema';
 
 /** The advisors' level names, which each issue in the message uses. */
 export const findingLevel = (severity: IssueSummary['severity']) =>

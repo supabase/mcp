@@ -3,16 +3,14 @@
  * so paging and refreshing never drop it. It stores each issue's summary, not
  * just its key, so the prompt can be built for rows no longer on screen.
  */
+import type { IssueSummary } from '@supabase/mcp-server-supabase/show-issues';
 import {
   type IssueKey,
-  type IssueSummary,
   type IssueType,
   isOfType,
   issueKey,
 } from './issues-schema';
 import { findingLevel } from './prompts';
-
-export { type IssueKey, issueKey } from './issues-schema';
 
 export type Selection = ReadonlyMap<IssueKey, IssueSummary>;
 
