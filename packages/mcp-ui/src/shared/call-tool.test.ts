@@ -1,6 +1,6 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
 import { describe, expect, it, vi } from 'vitest';
-import { callTool } from './call-tool';
+import { callTool, ToolCallError } from './call-tool';
 
 type Result = Awaited<ReturnType<App['callServerTool']>>;
 
@@ -18,6 +18,28 @@ describe('callTool', () => {
     expect(callServerTool).toHaveBeenCalledWith({
       name: 'get_project',
       arguments: { id: 'abc' },
+    });
+  });
+
+  it('forwards _meta when provided and omits it when empty', async () => {
+    const { app, callServerTool } = fakeApp({ content: [text('{}')] });
+    await callTool(
+      app,
+      'app_paginate_issues',
+      { type: 'all' },
+      { 'supabase.com/viewInstanceId': 'inst-123' }
+    );
+    expect(callServerTool).toHaveBeenCalledWith({
+      name: 'app_paginate_issues',
+      arguments: { type: 'all' },
+      _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
+    });
+
+    callServerTool.mockClear();
+    await callTool(app, 'app_paginate_issues', { type: 'all' }, {});
+    expect(callServerTool).toHaveBeenCalledWith({
+      name: 'app_paginate_issues',
+      arguments: { type: 'all' },
     });
   });
 
@@ -39,6 +61,30 @@ describe('callTool', () => {
       content: [text('{"error":{"message":"Project not found"}}')],
     });
     await expect(callTool(app, 't', {})).rejects.toThrow('Project not found');
+  });
+
+  it("throws a ToolCallError with the server's error code", async () => {
+    const { app } = fakeApp({
+      isError: true,
+      content: [
+        text(
+          '{"error":{"name":"ToolCallerError","message":"Bad cursor","code":"invalid_cursor"}}'
+        ),
+      ],
+    });
+    const error = await callTool(app, 't', {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ToolCallError);
+    expect(error).toMatchObject({
+      message: 'Bad cursor',
+      code: 'invalid_cursor',
+    });
+  });
+
+  it('throws a ToolCallError without a code when the server sent none', async () => {
+    const { app } = fakeApp({ isError: true, content: [text('Not allowed')] });
+    const error = await callTool(app, 't', {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ToolCallError);
+    expect((error as ToolCallError).code).toBeUndefined();
   });
 
   it('throws on non-text content', async () => {

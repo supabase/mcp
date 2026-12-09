@@ -1,3 +1,4 @@
+import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import type { Branch, Project } from '@supabase/mcp-server-supabase/platform';
 import { ProjectCard } from '../../shared/ProjectCard';
 import { ConnectionDetails } from '../../shared/ConnectionDetails';
@@ -13,7 +14,9 @@ import { creation } from './status';
  */
 export function CreateBranch() {
   const { toolCall, input, callTool, openLink, inputText, dashboardUrl } =
-    useMcpView<Branch>('supabase-create-branch');
+    useMcpView<Branch>('supabase-create-branch', {
+      view: 'create_branch' satisfies McpAppsTelemetry.View,
+    });
   /** The branch's page in the Supabase dashboard (Studio). */
   const studioUrl = (ref: string) =>
     `${dashboardUrl}/project/${encodeURIComponent(ref)}`;

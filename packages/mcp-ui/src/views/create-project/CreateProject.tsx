@@ -1,3 +1,4 @@
+import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import type { Project } from '@supabase/mcp-server-supabase/platform';
 import { ProjectCard } from '../../shared/ProjectCard';
 import { ConnectionDetails } from '../../shared/ConnectionDetails';
@@ -13,7 +14,9 @@ import { creation } from './status';
  */
 export function CreateProject() {
   const { toolCall, callTool, openLink, inputText, dashboardUrl } =
-    useMcpView<Project>('supabase-create-project');
+    useMcpView<Project>('supabase-create-project', {
+      view: 'create_project' satisfies McpAppsTelemetry.View,
+    });
   /** The project's page in the Supabase dashboard (Studio). */
   const studioUrl = (ref: string) =>
     `${dashboardUrl}/project/${encodeURIComponent(ref)}`;

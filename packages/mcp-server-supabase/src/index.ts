@@ -1,15 +1,27 @@
 import packageJson from '../package.json' with { type: 'json' };
 
 export type {
+  ConfirmationFeature,
+  McpAppsIssuesFact,
+  McpAppsToolCallFact,
   ObservationContext,
   ObservationEnd,
   ObservationFact,
   ObservedMethod,
   ObservedTool,
-  ConfirmationFeature,
   RequestObservation,
   RequestObserver,
 } from './observation.js';
+export {
+  type McpAppTrigger,
+  type McpAppView,
+  VIEW_INSTANCE_ID_META_KEY,
+} from './apps/index.js';
+export {
+  type IssueCategory,
+  type IssuesTelemetrySummary,
+  summarizeIssuesTelemetry,
+} from './issues.js';
 export {
   isToolCallerError,
   ToolCallerError,
@@ -41,4 +53,5 @@ export {
 export {
   CREATE_BRANCH_UI_URI,
   CREATE_PROJECT_UI_URI,
+  SHOW_ISSUES_UI_URI,
 } from './resources/app-resources.js';

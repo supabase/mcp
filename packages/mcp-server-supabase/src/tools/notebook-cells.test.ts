@@ -20,6 +20,7 @@ describe('applyRowLimit', () => {
     ],
     ['select "a;b" from t', 'select "a;b" from t limit 10;'],
     ["select E'it\\'s; ok' as s", "select E'it\\'s; ok' as s limit 10;"],
+    ["select 'into' as s", "select 'into' as s limit 10;"],
     // A read-only CTE is a select, as in Studio.
     [
       'with u as (select 1) select * from u',
@@ -82,6 +83,7 @@ describe('applyRowLimit', () => {
       'a with query that merges',
       'with u as (select 1 as id) merge into t using u on t.id = u.id when matched then do nothing',
     ],
+    ['a select into a table', 'select * into t2 from users'],
     [
       'a with query that selects into a table',
       'with u as (select 1) select * into t2 from u',

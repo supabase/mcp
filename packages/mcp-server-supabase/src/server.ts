@@ -3,6 +3,7 @@ import {
   createRequestStateCodec,
   type Implementation,
   isSpecType,
+  type Server,
   type ServerContext,
 } from '@modelcontextprotocol/server';
 import {
@@ -19,9 +20,10 @@ import type {
 } from './observation.js';
 import {
   APPS_EXTENSIONS,
-  appsEnabled,
-  DASHBOARD_URL_META_KEY,
+  clientSupportsApps,
+  normalizeAppsTelemetry,
 } from './apps/index.js';
+import { withAppView } from './apps/with-app-view.js';
 import { createContentApiClient } from './content-api/index.js';
 import type { SupabasePlatform } from './platform/types.js';
 import { getResources } from './resources/index.js';
@@ -46,7 +48,7 @@ import {
   getSecretTools,
 } from './tools/secret-tools.js';
 import { getStorageTools } from './tools/storage-tools.js';
-import { writeToolSet } from './tools/tool-schemas.js';
+import { viewOnlyToolSet, writeToolSet } from './tools/tool-schemas.js';
 import {
   CURRENT_ELICITATION_TOOLS,
   type ElicitationToolName,
@@ -91,8 +93,11 @@ export type SupabaseMcpServerOptions = {
   readOnly?: boolean;
 
   /**
-   * Enables MCP Apps: interactive views for supported tools. Experimental, off
-   * by default.
+   * Advertises MCP Apps interactive views for supported tools. Experimental,
+   * off by default. On `createSupabaseMcpHandler`, setting `false` omits views
+   * and view-only tools from list responses while keeping them readable and
+   * callable for modern Apps-capable clients so open chats drain during
+   * rollback.
    */
   experimentalApps?: boolean;
 
@@ -102,6 +107,24 @@ export type SupabaseMcpServerOptions = {
    * unless `experimentalApps` is also true.
    */
   openaiPluginExtensions?: boolean;
+
+  /**
+   * Product telemetry for MCP Apps views. When set, views send payload-free
+   * usage events (no prompts, SQL, schema names or project refs) straight to
+   * PostHog, and their CSP allows `posthogHost`. `posthogKey` is a PostHog
+   * project key (starts with `phc_`), which is public and can only write
+   * events. Telemetry stays off unless the key is one (a blank key or a
+   * personal API key is rejected) and the host is a bare `https:` origin (no
+   * credentials, path, query or fragment). The key is trimmed. Has no effect
+   * unless `experimentalApps` is also true. The server never reads environment
+   * variables for this; the embedder passes it in.
+   */
+  appsTelemetry?: {
+    /** PostHog ingest origin, e.g. `https://us.i.posthog.com`. */
+    posthogHost: string;
+    /** PostHog project API key (public, write-only). */
+    posthogKey: string;
+  };
 
   /**
    * Features to enable.
@@ -200,10 +223,28 @@ If you are running in a web-only or remote environment without filesystem or she
 - Apply schema migrations carefully, as changes go directly to the remote project
 `.trim();
 
+type InternalServerOptions = {
+  drainAppResources?: boolean;
+};
+
 /**
  * Creates an MCP server for interacting with Supabase.
  */
 export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
+  return buildSupabaseMcpServer(options);
+}
+
+/** @internal Used by `createSupabaseMcpHandler` to keep `resources/read` alive during rollback drain. */
+export function createModernSupabaseMcpServer(
+  options: SupabaseMcpServerOptions
+) {
+  return buildSupabaseMcpServer(options, { drainAppResources: true });
+}
+
+function buildSupabaseMcpServer(
+  options: SupabaseMcpServerOptions,
+  internal: InternalServerOptions = {}
+) {
   const {
     platform,
     projectId,
@@ -217,6 +258,7 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
     elicitation,
   } = options;
   const dashboardUrl = rawDashboardUrl.replace(/\/+$/, '');
+  const appsTelemetry = normalizeAppsTelemetry(options.appsTelemetry);
 
   if (elicitation?.secretCollection) {
     assertValidConnectUrlTemplate(
@@ -271,14 +313,29 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
 
   let handshakeClientInfo: Implementation | undefined;
 
-  const server = createMcpServer<ObservedTool, ObservationFact>({
+  const server: Server = createMcpServer<ObservedTool, ObservationFact>({
     name: 'supabase',
     title: 'Supabase',
     version,
     instructions,
-    resources: experimentalApps
-      ? (ctx) => getResources({ apps: appsEnabled(experimentalApps, ctx) })
-      : undefined,
+    resources:
+      experimentalApps || internal.drainAppResources
+        ? (ctx) => {
+            const supportsApps = clientSupportsApps(
+              ctx,
+              server.getNegotiatedProtocolVersion()
+            );
+            return getResources({
+              apps: !supportsApps
+                ? 'none'
+                : experimentalApps
+                  ? 'visible'
+                  : 'hidden',
+              enabledFeatures,
+              telemetry: appsTelemetry,
+            });
+          }
+        : undefined,
     extensions: experimentalApps ? APPS_EXTENSIONS : undefined,
     async onInitialize(info) {
       handshakeClientInfo = info.clientInfo;
@@ -350,6 +407,10 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
               enabledConfirmationTools.includes('create_project')
                 ? { codec: confirmationCodec }
                 : undefined,
+            availableFeatures: {
+              development: !!development && enabledFeatures.has('development'),
+              functions: !!functions && enabledFeatures.has('functions'),
+            },
           })
         );
       }
@@ -378,7 +439,14 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
       }
 
       if (debugging && enabledFeatures.has('debugging')) {
-        Object.assign(tools, getDebuggingTools({ debugging, projectId }));
+        Object.assign(
+          tools,
+          getDebuggingTools({
+            debugging,
+            projectId,
+            readOnly,
+          })
+        );
       }
 
       if (development && enabledFeatures.has('development')) {
@@ -531,27 +599,32 @@ export function createSupabaseMcpServer(options: SupabaseMcpServerOptions) {
         }
       }
 
-      if (!appsEnabled(experimentalApps, ctx)) {
-        for (const [name, tool] of Object.entries(tools)) {
-          if (tool._meta?.ui) {
-            const { ui: _, ...meta } = tool._meta;
-            tools[name] = {
-              ...tool,
-              _meta: Object.keys(meta).length > 0 ? meta : undefined,
-            };
-          }
+      const supportsApps = clientSupportsApps(
+        ctx,
+        server.getNegotiatedProtocolVersion()
+      );
+      const showApps = experimentalApps && supportsApps;
+
+      for (const [name, tool] of Object.entries(tools)) {
+        const isViewOnly = viewOnlyToolSet.has(name);
+        if (isViewOnly && !supportsApps) {
+          delete tools[name];
+          continue;
         }
-      } else {
-        for (const [name, tool] of Object.entries(tools)) {
-          if (tool._meta?.ui) {
-            tools[name] = {
-              ...tool,
-              resultMeta: {
-                ...tool.resultMeta,
-                [DASHBOARD_URL_META_KEY]: dashboardUrl,
-              },
-            };
-          }
+
+        let next = tool;
+        if (isViewOnly && !showApps) {
+          // Keep view-only tools callable during rollback drain for open views and cached tool lists.
+          next = { ...next, hidden: true };
+        }
+        next = withAppView(next, {
+          appsEnabled: showApps,
+          supportsApps,
+          dashboardUrl,
+          telemetry: appsTelemetry,
+        });
+        if (next !== tool) {
+          tools[name] = next;
         }
       }
 

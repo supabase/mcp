@@ -8,6 +8,40 @@ Each view is a small React app under `src/views/<name>/`. `pnpm build` turns eac
 
 Views talk to the host with the official SDK, [`@modelcontextprotocol/ext-apps`](https://github.com/modelcontextprotocol/ext-apps) (`useApp`, `useHostStyles`, `app.callServerTool`, …).
 
+## Views
+
+| View | Tool | What it shows |
+| --- | --- | --- |
+| `create-project` | `create_project` | The new project's card, kept live while it sets up |
+| `create-branch` | `create_branch` | The same card for a branch |
+| `show-issues` | `show_issues` | A project's issues, five to a page, to select and hand to the assistant with "Review selected issues (N)" |
+
+`show-issues` is split into layers, each knowing only the one below it: `issues-schema.ts` and `issues-client.ts` read the server's results (never cast: the view and the server can be different versions), `issues-list.ts`, `selection.ts`, `handoff.ts` and `prompts.ts` hold the logic without React, `use-issues.ts` runs it and is the only place that calls the host or catches errors, and the components (`IssuesList`, `IssueRow`, `SeverityIndicator`, `Pager`, `SelectionBar`) only draw props. It reads its first page from the result's `_meta` and pages further with `app_paginate_issues`. The mock API's `show-issues:*` scenarios cover many issues, none, a category that can't be read and a page that fails.
+
+Each tool call mounts a new view, and the older copies stay live further up the chat. `src/shared/use-supersession.ts` retires them. Each view has a key: the view's name plus the project ref, so only views of the same kind and project retire each other. Where the host names the conversation (`conversation_scope` in the view data, from ChatGPT's `openai/session`), the key includes it too, so views retire only within one conversation; other hosts already give each conversation its own channel. Each key has its own `BroadcastChannel`, `supabase-mcp-views:` plus the SHA-256 of `[view, ref, scope]` as JSON, so the raw ref and scope never reach a channel, and only a party that knows the key can join it. The view joins once the hash is ready; without `crypto.subtle`, it takes no part. On it, the view posts a stamp from its tool result, `{ at, id }` with `at` from the server's clock. A view that hears a newer stamp retires; one that hears an older stamp answers, so an old view that mounts late still learns it is old. A view opts in by passing its key and stamp. A retired `show-issues` view shows only a notice that points to the newer view, clears what it shared with the model and disables its view tool.
+
+### View tools
+
+A view gives the tools the model can call to `useMcpView`'s `tools`: a function that returns each tool's name, description, handler and, once it should be hidden, `disabled`. `useMcpView` registers them once, before the view connects so the handshake declares them, and calls the function again after every render, so a call runs the latest handler and a tool stays disabled once a render disables it. Underneath, `registerViewTool` from `src/shared/view-tools.ts` registers each one with `app.registerTool`, which also mirrors it to WebMCP (`document.modelContext`) where the browser has it, and removes the mirror when the tool is disabled or the app closes. View tools are in the draft MCP Apps spec, so no view should depend on one.
+
+`show-issues` registers `refresh_issues_view`. It reloads the list as Refresh does and returns one line, such as "Issues reloaded: 21 issues, was 23." It has no `app_` prefix: that marks a server tool only the view calls, and a view tool is the opposite, a tool the model calls.
+
+### Telemetry
+
+Off unless the embedder passes `appsTelemetry: { posthogHost, posthogKey }` to `createSupabaseMcpServer` (the CLI reads `SUPABASE_MCP_POSTHOG_KEY` and `SUPABASE_MCP_POSTHOG_HOST`, both required; the library never reads the environment). The key is a PostHog project key, which is public and can only write events. Telemetry stays off unless the key starts with `phc_` (a project key; anything else, such as a personal API key, is rejected) and the host is a bare `https:` origin (no credentials, path, query or fragment). The server then sends the config in each view tool result's `_meta['supabase.com/telemetry']`, next to the view instance ID, and adds the host to the views' CSP `connectDomains`, which is otherwise empty.
+
+`src/shared/telemetry.ts` sends events straight to PostHog's capture endpoint with `fetch`, fire-and-forget: a failure never reaches the view. Each event is keyed on the server-minted view instance ID (so it joins the server's logs), creates no person profile, skips GeoIP, and carries the view, the host (`claude`, `chatgpt` or `other`, plus its reported name and version) and only the properties its type enumerates:
+
+| Event | Properties |
+| --- | --- |
+| `mcp_app_view_mounted` | `display_mode`. Once per view instance |
+| `mcp_app_link_requested` | `destination`: `studio`, `docs` or `other`, never the URL. Sent on the click (intent), not once the host opens the link |
+| `mcp_app_issue_selected` | the issue's lint name (`<redacted>` unless a known Supabase lint), category, severity and affected count, whether it is now selected, the selection size |
+| `mcp_app_followup_sent` | `action`, `outcome` (`sent`, `refused` or `invalid`), the number of issues and their lint names (others than known Supabase lints as one `<redacted>`) |
+| `mcp_app_view_refreshed` | `trigger` (`user` for Refresh, `agent` for `refresh_issues_view`) and `outcome`, once the reload settles. Paging sends nothing |
+
+No prompt, SQL, table or schema name, issue title or detail, project ref or URL is sent. `useMcpView`'s `track` is a no-op without the config or a view instance ID.
+
 ## Develop a view
 
 Views render in [MCP Inspector](https://github.com/modelcontextprotocol/inspector), a full MCP Apps host. From the repo root, in two terminals:
@@ -57,5 +91,7 @@ The full rules are in [`.agents/skills/mcp-ui-css/SKILL.md`](.agents/skills/mcp-
 1. Create `src/views/<name>/index.html` and its React entry. `pnpm build` picks up every folder in `src/views/`. If the view needs CSS of its own, add `src/views/<name>/view.css` (see [Styling](#styling)).
 2. In `packages/mcp-server-supabase/src/resources/app-resources.ts`, import `@supabase/mcp-ui/<name>.html` and register it as a resource.
 3. Link the tool to it with `_meta: { ui: { resourceUri } }` in its definition.
+
+A server tool that only a view calls is named with an `app_` prefix (`app_paginate_issues`) and sets `_meta: { ui: { visibility: ['app'] } }`, so the host lets the view call it but does not give it to the model.
 
 Keep views small. The whole HTML is sent on every `resources/read`, so prefer system fonts and SVG icons, and avoid heavy dependencies unless a view really needs them.

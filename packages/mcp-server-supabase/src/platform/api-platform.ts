@@ -30,6 +30,7 @@ import {
   type UpstreamGuardOptions,
 } from '../upstream/guard.js';
 import { createFeedbackOperations } from './feedback.js';
+import { HIDDEN_HEALTH_ADVISOR_RESULT_NAMES } from '../issues.js';
 import {
   applyMigrationOptionsSchema,
   createNotebookOptionsSchema,
@@ -452,7 +453,7 @@ export function createSupabaseApiPlatform(
         lints: options?.includeUnavailable
           ? attributes.lints
           : attributes.lints.filter(
-              ({ name }) => !hiddenHealthAdvisorResultNames.has(name)
+              ({ name }) => !HIDDEN_HEALTH_ADVISOR_RESULT_NAMES.has(name)
             ),
       };
     },

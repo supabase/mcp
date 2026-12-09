@@ -1,9 +1,12 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   MAX_AFFECTED_PER_ISSUE,
   filterAndSortIssues,
   normalizeIssues,
+  readIssues,
+  summarizeIssuesTelemetry,
 } from './issues.js';
+import type { DebuggingOperations } from './platform/types.js';
 
 const lint = {
   name: 'function_search_path_mutable',
@@ -161,4 +164,95 @@ test('issues accept self-hosted lint arrays without changing their findings', ()
   expect(normalizeIssues([lint], 'security')).toEqual(
     normalizeIssues({ lints: [lint] }, 'security')
   );
+});
+
+describe('readIssues', () => {
+  const debugging = (
+    overrides: Partial<DebuggingOperations> = {}
+  ): DebuggingOperations => ({
+    async getLogs() {
+      return [];
+    },
+    async getSecurityAdvisors() {
+      return { lints: [] };
+    },
+    async getPerformanceAdvisors() {
+      return { lints: [] };
+    },
+    ...overrides,
+  });
+
+  test('a category without an adapter is unsupported, not attempted or failed', async () => {
+    const result = await readIssues(debugging(), 'project', 'all');
+    expect(result).toEqual({
+      issues: [],
+      checks: [
+        { type: 'security', status: 'complete' },
+        { type: 'performance', status: 'complete' },
+        {
+          type: 'health',
+          status: 'unsupported',
+          reason: 'Health issues are not supported by this platform',
+        },
+      ],
+    });
+  });
+
+  test('a failed health read is unavailable, not unsupported', async () => {
+    const result = await readIssues(
+      debugging({
+        async getHealthAdvisors() {
+          throw new Error('Health is down');
+        },
+      }),
+      'project',
+      'health'
+    );
+    expect(result.checks).toEqual([
+      { type: 'health', status: 'unavailable', reason: 'Health is down' },
+    ]);
+  });
+});
+
+describe('summarizeIssuesTelemetry', () => {
+  test('counts severities, categories, and unavailable checks', () => {
+    const security = normalizeIssues(
+      {
+        lints: [
+          { ...lint, name: 'sec_err', level: 'ERROR', detail: 'secret_table' },
+          { ...lint, name: 'sec_warn', level: 'WARN', detail: 'secret_col' },
+        ],
+      },
+      'security'
+    );
+    const perf = normalizeIssues(
+      {
+        lints: [{ ...lint, name: 'perf_info', level: 'INFO' }],
+      },
+      'performance'
+    );
+
+    const summary = summarizeIssuesTelemetry({
+      issues: [...security.issues, ...perf.issues],
+      checks: [
+        { type: 'security', status: 'complete' },
+        { type: 'performance', status: 'unavailable', reason: 'timeout' },
+        { type: 'performance', status: 'unavailable', reason: 'dup' },
+        { type: 'health', status: 'unsupported', reason: 'not supported' },
+      ],
+    });
+
+    expect(summary).toEqual({
+      total_count: 3,
+      error_count: 1,
+      warning_count: 1,
+      info_count: 1,
+      security_count: 2,
+      performance_count: 1,
+      health_count: 0,
+      unavailable_checks: ['performance'],
+    });
+    expect(JSON.stringify(summary)).not.toContain('secret_table');
+    expect(JSON.stringify(summary)).not.toContain('timeout');
+  });
 });

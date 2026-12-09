@@ -42,9 +42,10 @@ export function applyRowLimit(sql: string, limit: number): string {
 
   // A CTE can end in a write (`with x as (...) insert ...`), where a trailing
   // limit is invalid, so as in Studio, `with` only counts as a select when no
-  // write keyword appears in its code.
+  // write keyword appears in its code. `select ... into` creates a table, so a
+  // limit there would silently drop rows from it.
   const isSelectLike =
-    /^select\b/i.test(cleanedSql) ||
+    (/^select\b/i.test(cleanedSql) && !/\binto\b/i.test(code)) ||
     (/^with\b/i.test(cleanedSql) &&
       !/\b(?:insert|update|delete|merge|into)\b/i.test(code));
 

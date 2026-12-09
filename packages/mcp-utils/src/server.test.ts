@@ -11,6 +11,7 @@ import {
   resourceTemplate,
   tool,
 } from './server.js';
+import { ToolCallerError } from './errors.js';
 import { StreamTransport } from './stream-transport.js';
 
 export const MCP_CLIENT_NAME = 'test-client';
@@ -411,6 +412,119 @@ describe('tools', () => {
       'example.com/b': 'from-result',
     });
   });
+
+  test('dynamic resultMeta receives invocation-local result across overlapping calls and skips thrown errors', async () => {
+    const resolvers = new Map<number, () => void>();
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {
+        echo: tool({
+          description: 'Returns invocation-local resultMeta',
+          parameters: z.object({
+            id: z.number(),
+            fail: z.boolean().optional(),
+          }),
+          outputSchema: z.object({ id: z.number() }),
+          resultMeta: (result) =>
+            'id' in result ? { 'example.com/id': result.id } : undefined,
+          execute: async ({ id, fail }) => {
+            if (fail) throw new ToolCallerError('boom');
+            await new Promise<void>((resolve) => {
+              resolvers.set(id, resolve);
+            });
+            return { id };
+          },
+        }),
+      },
+    });
+
+    const { client } = await setup({ server });
+
+    const firstPending = client.callTool({
+      name: 'echo',
+      arguments: { id: 1 },
+    });
+    const secondPending = client.callTool({
+      name: 'echo',
+      arguments: { id: 2 },
+    });
+
+    await vi.waitFor(() => {
+      expect(resolvers.size).toBe(2);
+    });
+    resolvers.get(2)!();
+    resolvers.get(1)!();
+
+    const [first, second] = await Promise.all([firstPending, secondPending]);
+    const failed = await client.callTool({
+      name: 'echo',
+      arguments: { id: 3, fail: true },
+    });
+
+    expect(first._meta).toEqual({ 'example.com/id': 1 });
+    expect(second._meta).toEqual({ 'example.com/id': 2 });
+    expect(failed.isError).toBe(true);
+    expect(failed._meta).toBeUndefined();
+  });
+
+  test("error results carry a caller error's code and no other error's", async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {
+        coded: tool({
+          description: 'Fails with a coded caller error',
+          parameters: z.object({}),
+          outputSchema: z.object({}),
+          execute: async () => {
+            throw new ToolCallerError('Bad cursor', { code: 'invalid_cursor' });
+          },
+        }),
+        uncoded: tool({
+          description: 'Fails with an uncoded caller error',
+          parameters: z.object({}),
+          outputSchema: z.object({}),
+          execute: async () => {
+            throw new ToolCallerError('Bad input');
+          },
+        }),
+        internal: tool({
+          description: 'Fails with an error that has its own code field',
+          parameters: z.object({}),
+          outputSchema: z.object({}),
+          execute: async () => {
+            throw Object.assign(new Error('Connection refused'), {
+              code: 'ECONNREFUSED',
+            });
+          },
+        }),
+      },
+    });
+
+    const { client } = await setup({ server });
+    const errorOf = async (name: string) => {
+      const result = await client.callTool({ name, arguments: {} });
+      expect(result.isError).toBe(true);
+      const [content] = result.content;
+      if (content?.type !== 'text') throw new Error('expected text content');
+      return JSON.parse(content.text).error;
+    };
+
+    expect(await errorOf('coded')).toEqual({
+      name: 'ToolCallerError',
+      message: 'Bad cursor',
+      code: 'invalid_cursor',
+    });
+    expect(await errorOf('uncoded')).toEqual({
+      name: 'ToolCallerError',
+      message: 'Bad input',
+    });
+    expect(await errorOf('internal')).toEqual({
+      name: 'Error',
+      message: 'Connection refused',
+    });
+  });
 });
 
 describe('resources', () => {
@@ -465,6 +579,57 @@ describe('resources', () => {
 
     expect(seen).toHaveLength(3);
     expect(seen.every((mcpReq) => mcpReq !== undefined)).toBe(true);
+  });
+
+  test('hidden resources and templates are omitted from list but remain readable', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      resources: [
+        resource('ui://test/visible', {
+          name: 'visible',
+          read: async (uri) => ({ uri, text: 'visible-html' }),
+        }),
+        resource('ui://test/hidden', {
+          name: 'hidden',
+          hidden: true,
+          read: async (uri) => ({ uri, text: 'hidden-html' }),
+        }),
+        resourceTemplate('test://items/visible/{id}', {
+          name: 'visible-item',
+          read: async (uri, { id }) => ({ uri, text: `visible-${id}` }),
+        }),
+        resourceTemplate('test://items/hidden/{id}', {
+          name: 'hidden-item',
+          hidden: true,
+          read: async (uri, { id }) => ({ uri, text: `hidden-${id}` }),
+        }),
+      ],
+    });
+
+    const { client } = await setup({ server });
+
+    const { resources } = await client.listResources();
+    expect(resources.map((r) => r.uri)).toEqual(['ui://test/visible']);
+
+    const { resourceTemplates } = await client.listResourceTemplates();
+    expect(resourceTemplates.map((r) => r.uriTemplate)).toEqual([
+      'test://items/visible/{id}',
+    ]);
+
+    const hiddenResource = await client.readResource({
+      uri: 'ui://test/hidden',
+    });
+    expect(hiddenResource.contents).toEqual([
+      { uri: 'ui://test/hidden', text: 'hidden-html' },
+    ]);
+
+    const hiddenTemplate = await client.readResource({
+      uri: 'test://items/hidden/42',
+    });
+    expect(hiddenTemplate.contents).toEqual([
+      { uri: 'test://items/hidden/42', text: 'hidden-42' },
+    ]);
   });
 });
 

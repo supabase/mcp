@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import type { DebuggingOperations } from './platform/types.js';
 
 export const MAX_AFFECTED_PER_ISSUE = 20;
 
@@ -32,10 +33,15 @@ export const issueSchema = z.object({
 });
 export const issuesResultSchema = z.object({
   issues: z.array(issueSchema),
+  /**
+   * One entry per category read. `complete` means the read finished,
+   * `unavailable` that it was attempted and failed, and `unsupported` that the
+   * platform does not offer the category, so nothing was attempted.
+   */
   checks: z.array(
     z.object({
       type: issueCategorySchema,
-      status: z.enum(['complete', 'unavailable']),
+      status: z.enum(['complete', 'unavailable', 'unsupported']),
       reason: z.string().optional(),
     })
   ),
@@ -44,6 +50,65 @@ export type Issue = z.infer<typeof issueSchema>;
 export type IssueCategory = z.infer<typeof issueCategorySchema>;
 export type IssueSeverity = z.infer<typeof issueSeveritySchema>;
 export type IssuesResult = z.infer<typeof issuesResultSchema>;
+
+/** Payload-free advisor counts and failed check categories for telemetry. */
+export type IssuesTelemetrySummary = Readonly<{
+  total_count: number;
+  error_count: number;
+  warning_count: number;
+  info_count: number;
+  security_count: number;
+  performance_count: number;
+  health_count: number;
+  unavailable_checks: readonly IssueCategory[];
+}>;
+
+export function summarizeIssuesTelemetry(
+  result: IssuesResult
+): IssuesTelemetrySummary {
+  let error_count = 0;
+  let warning_count = 0;
+  let info_count = 0;
+  let security_count = 0;
+  let performance_count = 0;
+  let health_count = 0;
+
+  for (const issue of result.issues) {
+    if (issue.severity === 'critical') error_count += 1;
+    else if (issue.severity === 'warning') warning_count += 1;
+    else info_count += 1;
+
+    if (issue.category === 'security') security_count += 1;
+    else if (issue.category === 'performance') performance_count += 1;
+    else health_count += 1;
+  }
+
+  const unavailable_checks: IssueCategory[] = [];
+  for (const check of result.checks) {
+    if (
+      check.status === 'unavailable' &&
+      !unavailable_checks.includes(check.type)
+    ) {
+      unavailable_checks.push(check.type);
+    }
+  }
+
+  return {
+    total_count: result.issues.length,
+    error_count,
+    warning_count,
+    info_count,
+    security_count,
+    performance_count,
+    health_count,
+    unavailable_checks,
+  };
+}
+
+export const HIDDEN_HEALTH_ADVISOR_RESULT_NAMES: ReadonlySet<string> = new Set([
+  'project_not_active',
+  'advisor_check_unavailable',
+]);
 
 const lintSchema = z.object({
   name: z.string().min(1),
@@ -95,9 +160,8 @@ export function normalizeIssues(
         : z.object({ lints: z.unknown() }).parse(result).lints
     );
   const issues = new Map<string, Issue>();
-  const unavailable = lints.filter(
-    ({ name }) =>
-      name === 'advisor_check_unavailable' || name === 'project_not_active'
+  const unavailable = lints.filter(({ name }) =>
+    HIDDEN_HEALTH_ADVISOR_RESULT_NAMES.has(name)
   );
   for (const lint of lints) {
     if (unavailable.includes(lint)) continue;
@@ -188,4 +252,102 @@ export function filterAndSortIssues(
         severityRank[b.severity] - severityRank[a.severity] ||
         a.id.localeCompare(b.id)
     );
+}
+
+/** Which categories to read: one, or all of them. */
+export const issueTypeSchema = z.enum(['all', ...issueCategorySchema.options]);
+export type IssueType = z.infer<typeof issueTypeSchema>;
+
+export function mustPropagateCheckFailure(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const value = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    code?: unknown;
+    response?: { status?: unknown };
+    cause?: unknown;
+  };
+  return (
+    [value.status, value.statusCode, value.response?.status].some(
+      (status) => status === 401 || status === 403
+    ) ||
+    (typeof value.code === 'number' &&
+      value.code >= -32768 &&
+      value.code <= -32000) ||
+    value.code === 'UNAUTHORIZED' ||
+    value.code === 'FORBIDDEN' ||
+    (value.cause !== error &&
+      value.cause !== undefined &&
+      mustPropagateCheckFailure(value.cause))
+  );
+}
+
+/**
+ * The advisor reads this platform supports, bound to `debugging`. `health` is
+ * missing where the platform does not implement it, so this is the one place
+ * that says which categories are supported.
+ */
+export function getAdvisorAdapters(debugging: DebuggingOperations) {
+  return {
+    security: debugging.getSecurityAdvisors.bind(debugging),
+    performance: debugging.getPerformanceAdvisors.bind(debugging),
+    health: debugging.getHealthAdvisors?.bind(debugging),
+  };
+}
+
+/**
+ * Reads the project's issues for `type`, one advisor check per category in
+ * parallel. A category that cannot be read becomes an `unavailable` entry in
+ * `checks` instead of failing the whole read, and one the platform lacks an
+ * adapter for becomes an `unsupported` entry; authorization and protocol
+ * errors still throw. Issues are returned unsorted and unfiltered.
+ */
+export async function readIssues(
+  debugging: DebuggingOperations,
+  projectId: string,
+  type: IssueType
+): Promise<IssuesResult> {
+  const advisorAdapters = getAdvisorAdapters(debugging);
+  const categories: IssueCategory[] =
+    type === 'all' ? ['security', 'performance', 'health'] : [type];
+  const results = await Promise.all(
+    categories.map(async (category): Promise<IssuesResult> => {
+      const adapter = advisorAdapters[category];
+      if (!adapter) {
+        return {
+          issues: [],
+          checks: [
+            {
+              type: category,
+              status: 'unsupported',
+              reason: 'Health issues are not supported by this platform',
+            },
+          ],
+        };
+      }
+      try {
+        const response = await adapter(projectId, {
+          includeUnavailable: true,
+        });
+        return normalizeIssues(response, category);
+      } catch (error) {
+        if (mustPropagateCheckFailure(error)) throw error;
+        return {
+          issues: [],
+          checks: [
+            {
+              type: category,
+              status: 'unavailable',
+              reason:
+                error instanceof Error ? error.message : 'Advisor check failed',
+            },
+          ],
+        };
+      }
+    })
+  );
+  return {
+    issues: results.flatMap(({ issues }) => issues),
+    checks: results.flatMap(({ checks }) => checks),
+  };
 }
