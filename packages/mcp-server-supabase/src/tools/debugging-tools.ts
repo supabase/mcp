@@ -44,6 +44,7 @@ import {
 import { SHOW_ISSUES_UI_URI } from '../resources/app-resources.js';
 import {
   paginateIssuesInputSchema,
+  SHOW_ISSUES_TYPE_DESCRIPTION,
   showIssuesInputSchema,
 } from './show-issues-inputs.js';
 import {
@@ -274,6 +275,13 @@ const getIssuesInputSchema = z.object({
     .describe(
       'Minimum issue severity; each issue includes up to 20 findings, highest severity first, and affected_count gives the total'
     ),
+  issue_ids: z
+    .array(z.string())
+    .min(1)
+    .optional()
+    .describe(
+      'Only return these issue IDs, e.g. the ones the user selected. Omit to return all issues.'
+    ),
 });
 
 // Clients without the health check see the other types only.
@@ -284,7 +292,9 @@ const legacyIssuesInputSchema = getIssuesInputSchema.extend({
 });
 
 const legacyShowIssuesInputSchema = showIssuesInputSchema.extend({
-  type: legacyIssueTypeSchema.default('all'),
+  type: legacyIssueTypeSchema
+    .default('all')
+    .describe(SHOW_ISSUES_TYPE_DESCRIPTION),
 });
 
 // The result is a sentence for the model, with the view's data in `_meta`.
@@ -293,7 +303,7 @@ const showIssuesOutputSchema = z.object({});
 export const debuggingToolDefs = {
   get_issues: {
     description:
-      'Gets current project issues grouped by check, with security, performance, and health check coverage. Start here when debugging or after DDL changes. IDs identify checks within this project, not persistent incidents. An unavailable check is not a clean assessment, and an unsupported check means the platform does not offer that category. Include docs_url as a clickable remediation link.',
+      'Gets current project issues grouped by check, with security, performance, and health check coverage, for you to investigate and fix. Use it when the user asks you to fix or debug something, e.g. "Why are my queries slow?", or to verify a fix after DDL changes. IDs identify checks within this project, not persistent incidents. An unavailable check is not a clean assessment, and an unsupported check means the platform does not offer that category. Include docs_url as a clickable remediation link.',
     parameters: getIssuesInputSchema,
     outputSchema: issuesResultSchema,
     annotations: {
@@ -306,7 +316,7 @@ export const debuggingToolDefs = {
   },
   show_issues: {
     description:
-      "Shows the user an interactive list of the project's security, performance, and health issues, where they can select issues to review with you. Use it when the user wants to see their issues. To read issues yourself, use get_issues.",
+      'Shows the user an interactive view of the project\'s security, performance, and health issues, where they can browse them and select the ones to review or fix with you. Use it whenever the user asks to see, check, or list their issues, e.g. "What issues does my project have?" The view already shows every finding, so do not read or summarize them yourself.',
     parameters: showIssuesInputSchema,
     outputSchema: showIssuesOutputSchema,
     annotations: {
@@ -362,7 +372,7 @@ export const debuggingToolDefs = {
   },
   get_advisors: {
     description:
-      'Planned for future deprecation in favor of get_issues; remains available. Gets a list of advisory notices for the Supabase project. Use this to check for security vulnerabilities, performance improvements, or health issues. Include the remediation URL as a clickable link so that the user can reference the issue themselves.',
+      'Planned for future deprecation. Prefer get_issues, which covers the same checks and reports when a check is unavailable. Gets a list of advisory notices for the Supabase project, covering security vulnerabilities, performance improvements, and health issues. Include the remediation URL as a clickable link so that the user can reference the issue themselves.',
     parameters: getAdvisorsInputSchema,
     outputSchema: getAdvisorsOutputSchema,
     annotations: {
@@ -441,7 +451,7 @@ export function getDebuggingTools({
         : legacyIssuesInputSchema,
       inject: { project_id },
       execute: async (
-        { project_id, type, severity },
+        { project_id, type, severity, issue_ids },
         _ctx: ServerContext,
         observation?: ToolObservation<ObservationFact>
       ) => {
@@ -455,7 +465,12 @@ export function getDebuggingTools({
           ...summarizeIssuesTelemetry({ issues, checks }),
         });
         const result: IssuesResult = {
-          issues: filterAndSortIssues(issues, severity),
+          issues: filterAndSortIssues(
+            issue_ids
+              ? issues.filter((issue) => issue_ids.includes(issue.id))
+              : issues,
+            severity
+          ),
           checks,
         };
         return result;
@@ -523,7 +538,7 @@ export function getDebuggingTools({
           content: [
             {
               type: 'text',
-              text: `Opened the issues view for the user. It lists ${count}.${partial} To read the issues yourself, use get_issues.`,
+              text: `Opened the issues view for the user. It lists ${count}.${partial} The user can already see and select issues in the view; wait for them to pick issues or ask before calling get_issues.`,
             },
           ],
           _meta: { [VIEW_DATA_META_KEY]: viewData },
