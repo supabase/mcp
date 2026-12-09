@@ -28,9 +28,12 @@ import {
   type IssueType,
 } from '../issues.js';
 import {
+  countIssues,
   decodeIssuesCursor,
   InvalidIssuesCursorError,
   ISSUES_PAGE_DEFAULT_LIMIT,
+  type IssuesPage,
+  issuesOfType,
   issuesPageSchema,
   pageIssues,
 } from '../issues-page.js';
@@ -472,17 +475,14 @@ export function getDebuggingTools({
         ctx: ServerContext,
         observation?: ToolObservation<ObservationFact>
       ): Promise<CallToolResult> => {
-        // Read only the advisors for `type`.
-        const result = await readIssues(debugging, project_id, type);
-        observation?.record({
-          kind: 'mcp_apps_issues',
-          ...summarizeIssuesTelemetry(result),
-        });
-        const now = new Date();
-        const page = pageIssues(result, {
+        const page = await firstIssuesPage({
+          debugging,
+          project_id,
           type,
           limit: ISSUES_PAGE_DEFAULT_LIMIT,
+          observation,
         });
+        const now = new Date();
         const conversationScope = conversationScopeOf(ctx);
         const viewData: ShowIssuesViewData = {
           page,
@@ -551,15 +551,25 @@ export function getDebuggingTools({
           apps_enabled: true,
           ...(cursor === undefined ? { trigger: 'ui_refresh' } : {}),
         });
-        // Reject a bad cursor before reading any advisors.
-        const after = cursor ? decodeCursorForTool(cursor, type) : undefined;
-        const result = await readIssues(debugging, project_id, type);
-        if (cursor === undefined) {
-          observation?.record({
-            kind: 'mcp_apps_issues',
-            ...summarizeIssuesTelemetry(result),
+        // Reject a bad cursor, an empty one included, before reading any
+        // advisors.
+        const after =
+          cursor === undefined ? undefined : decodeCursorForTool(cursor, type);
+        if (!after) {
+          // A first page, which is also how the view refreshes.
+          return firstIssuesPage({
+            debugging,
+            project_id,
+            type,
+            limit,
+            observation,
           });
         }
+        // A later page reads only `type`.
+        const result = issuesOfType(
+          await readIssues(debugging, project_id, type),
+          type
+        );
         return pageIssues(result, { type, after, limit });
       },
     }),
@@ -624,6 +634,37 @@ const viewInstanceIdSchema = z.uuid();
 function parseViewInstanceId(value: unknown): string | undefined {
   const parsed = viewInstanceIdSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * The first page of `type`'s issues, as `show_issues` opens the view with and
+ * `app_paginate_issues` refreshes it with. Reads every category, so `counts`
+ * covers the whole project whatever `type` is; the rest of the page, and the
+ * issues summary it records, cover only `type`.
+ */
+async function firstIssuesPage({
+  debugging,
+  project_id,
+  type,
+  limit,
+  observation,
+}: {
+  debugging: DebuggingOperations;
+  project_id: string;
+  type: IssueType;
+  limit: number;
+  observation?: ToolObservation<ObservationFact>;
+}): Promise<IssuesPage> {
+  const whole = await readIssues(debugging, project_id, 'all');
+  const result = issuesOfType(whole, type);
+  observation?.record({
+    kind: 'mcp_apps_issues',
+    ...summarizeIssuesTelemetry(result),
+  });
+  return {
+    ...pageIssues(result, { type, limit }),
+    counts: countIssues(whole),
+  };
 }
 
 /** "health", "security and health", "security, performance and health". */

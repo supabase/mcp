@@ -192,6 +192,7 @@ describe('issues view tools', () => {
         },
       ],
       total: 2,
+      counts: { all: 2, security: 2, performance: 0, health: 0 },
       checks: [
         { type: 'security', status: 'complete' },
         { type: 'performance', status: 'complete' },
@@ -208,7 +209,7 @@ describe('issues view tools', () => {
     });
   });
 
-  test('show_issues reads only the requested type and reports the connection scope', async () => {
+  test('show_issues pages only the requested type, counts every category and reports the connection scope', async () => {
     mockLints('performance', [{ name: 'slow', level: 'WARN' }]);
     const read: string[] = [];
     harness.mockServer?.events.on('request:start', ({ request }) => {
@@ -228,11 +229,18 @@ describe('issues view tools', () => {
     expect(textOf(result)).toBe(
       'Opened the issues view for the user. It lists 0 issues. To read the issues yourself, use get_issues.'
     );
-    expect(read).toEqual(['security']);
+    // Every category is read for the counts.
+    expect(read.sort()).toEqual(['performance', 'run', 'security']);
     const data = viewDataOf(result);
     // A project-scoped server's paging tool takes no project_id.
     expect(data.paging).toEqual({ type: 'security', project_id: null });
     expect(data.page.total).toBe(0);
+    expect(data.page.counts).toEqual({
+      all: 1,
+      security: 0,
+      performance: 1,
+      health: 0,
+    });
     expect(data.page.checks).toEqual([
       { type: 'security', status: 'complete' },
     ]);
@@ -267,7 +275,75 @@ describe('issues view tools', () => {
       { type: 'performance', status: 'complete' },
       { type: 'health', status: 'unavailable', reason: expect.any(String) },
     ]);
+    // The failed category is null, not 0.
+    expect(page.counts).toEqual({
+      all: 1,
+      security: 1,
+      performance: 0,
+      health: null,
+    });
   });
+
+  test('a page of another type still counts the failed category as null', async () => {
+    mockLints('security', [{ name: 'only_check', level: 'WARN' }]);
+    harness.mockServer?.use(
+      http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
+        HttpResponse.json({ message: 'Health is down' }, { status: 500 })
+      )
+    );
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+
+    const result = await callView(client, 'show_issues', {
+      project_id: project.id,
+      type: 'performance',
+    });
+
+    // The performance page is complete, so it is not partial.
+    expect(textOf(result)).toBe(
+      'Opened the issues view for the user. It lists 0 issues. To read the issues yourself, use get_issues.'
+    );
+    const { page } = viewDataOf(result);
+    expect(page.checks).toEqual([{ type: 'performance', status: 'complete' }]);
+    expect(page.counts).toEqual({
+      all: 1,
+      security: 1,
+      performance: 0,
+      health: null,
+    });
+  });
+
+  test.each(['all', 'security', 'performance', 'health'])(
+    'the first page for type %s counts the whole project',
+    async (type) => {
+      mockLints('security', [
+        { name: 'sec_a', level: 'WARN' },
+        { name: 'sec_b', level: 'ERROR' },
+      ]);
+      mockLints('performance', [
+        { name: 'perf_a', level: 'WARN' },
+        { name: 'perf_info', level: 'INFO' },
+      ]);
+      const { project } = await createProjectFixture();
+      const { client } = await setupApps();
+      const counts = { all: 3, security: 2, performance: 1, health: 0 };
+
+      const shown = viewDataOf(
+        await callView(client, 'show_issues', { project_id: project.id, type })
+      ).page;
+      expect(shown.counts).toEqual(counts);
+
+      // A refresh is a first page with no cursor.
+      const refreshed = await callView(client, 'app_paginate_issues', {
+        project_id: project.id,
+        type,
+      });
+      expect(refreshed.isError).toBeFalsy();
+      expect((JSON.parse(textOf(refreshed)) as IssuesPage).counts).toEqual(
+        counts
+      );
+    }
+  );
 
   test('show_issues is an error, not 0 issues, when no check can be read', async () => {
     harness.mockServer?.use(
@@ -360,19 +436,27 @@ describe('issues view tools', () => {
     const seen = pages.flatMap((page) => page.issues.map(({ id }) => id));
     expect(new Set(seen).size).toBe(45);
     expect(pages.every((page) => page.total === 45)).toBe(true);
+    // Only the first page counts; a later page leaves them out.
+    const counts = { all: 45, security: 45, performance: 0, health: 0 };
+    expect(first.counts).toEqual(counts);
+    expect(pages.slice(1).map((page) => page.counts)).toEqual([
+      undefined,
+      undefined,
+    ]);
 
     // No cursor reads the first page again, which is how the view refreshes.
     const refreshed = await callView(client, 'app_paginate_issues', {
       project_id: project.id,
       limit: 50,
     });
-    expect(
-      JSON.parse(textOf(refreshed)).issues.map(({ id }: { id: string }) => id)
-    ).toEqual(seen);
+    const refreshedPage = JSON.parse(textOf(refreshed)) as IssuesPage;
+    expect(refreshedPage.issues.map(({ id }) => id)).toEqual(seen);
+    expect(refreshedPage.counts).toEqual(counts);
   });
 
   test.each([
     ['garbage', 'not-a-cursor'],
+    ['empty', ''],
     [
       'made for another type',
       Buffer.from(
@@ -463,14 +547,24 @@ describe('issues view tools', () => {
       },
     ];
 
+    // Health is absent from the counts, as from show_issues' type.
+    const counts = { all: 1, security: 1, performance: 0 };
+
     const health = await pageOf('health');
     expect(health).toMatchObject({ issues: [], total: 0, next_cursor: null });
-    // A filtered page reads, and reports, only its own category.
+    // A filtered page reports only its own category.
     expect(health.checks).toEqual([checks[2]]);
+    expect(health.counts).toEqual(counts);
 
     const all = await pageOf('all');
     expect(all.issues.map(({ id }) => id)).toEqual(['only_check']);
     expect(all.checks).toEqual(checks);
+    expect(all.counts).toEqual(counts);
+
+    const shown = await callView(client, 'show_issues', {
+      project_id: 'legacy',
+    });
+    expect(viewDataOf(shown).page.counts).toEqual(counts);
   });
 
   test('app_paginate_issues caps the limit at 50', async () => {

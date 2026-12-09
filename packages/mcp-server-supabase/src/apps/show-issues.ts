@@ -9,7 +9,11 @@ import type { IssueType } from '../issues.js';
 import type { IssuesPage } from '../issues-page.js';
 import type { paginateIssuesInputSchema } from '../tools/show-issues-inputs.js';
 
-export type { IssueSummary, IssuesPage } from '../issues-page.js';
+export type {
+  IssueCounts,
+  IssueSummary,
+  IssuesPage,
+} from '../issues-page.js';
 
 /**
  * Project and connection facts that the view puts in the messages it sends
