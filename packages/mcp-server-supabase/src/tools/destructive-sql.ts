@@ -4,10 +4,25 @@ import { lexSql, type SqlScan } from './sql-lexer.js';
 /** Adapted from supabase/supabase apps/studio (SQLEditor.constants.ts, SQLEditor.utils.ts, lib/helpers.ts), Apache-2.0. */
 
 const sqlIdentifier = String.raw`(?:"(?:[^"]|"")+"|[a-z_\u0080-\uffff][\w$\u0080-\uffff]*)`;
+// Postgres needs no whitespace between a keyword and a quoted identifier.
+const gap = String.raw`(?:\s+|(?=")|(?<="))`;
+const wordEnd = String.raw`(?![\w$\u0080-\uffff])`;
 
 // Match starts only: no candidate is allowed to rescan the remaining SQL.
 const directDropColumnRegex = new RegExp(
-  String.raw`^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?${sqlIdentifier}(?:\s*\.\s*${sqlIdentifier})?\s+drop\s+(?!constraint(?![\w$\u0080-\uffff]))(?:column\s+)?(?:if\s+exists\s+)?${sqlIdentifier}(?:\s+(?:cascade|restrict))?\s*$`,
+  String.raw`^\s*alter\s+table${gap}(?:if\s+exists${gap})?(?:only${gap})?${sqlIdentifier}(?:\s*\.\s*${sqlIdentifier})?${gap}drop${gap}(?!constraint(?![\w$\u0080-\uffff]))(?:column${gap})?(?:if\s+exists${gap})?${sqlIdentifier}(?:${gap}(?:cascade|restrict))?\s*$`,
+  'i'
+);
+const destructiveStatementStart = new RegExp(
+  String.raw`^\s*(drop|delete|truncate)${wordEnd}`,
+  'i'
+);
+const alterTableStart = new RegExp(
+  String.raw`(?:^|;)\s*alter\s+table${gap}`,
+  'i'
+);
+const dropColumn = new RegExp(
+  String.raw`(?<![\w$\u0080-￿])drop\s+column${wordEnd}`,
   'i'
 );
 const quotedDestructiveStart =
@@ -39,9 +54,9 @@ const updateIdentifier = String.raw`(?:"(?:[^"]|"")*"|[\w]+)`;
 const updateTable = String.raw`${updateIdentifier}(?:\.${updateIdentifier})?`;
 // An UPDATE target is t, t *, ONLY t or ONLY (t): relation_expr in Postgres's
 // gram.y. It takes the whitespace after it, which * and ) do not need.
-const updateTarget = String.raw`(?:only\s*\(\s*${updateTable}\s*\)\s*|(?:only\s+)?${updateTable}(?:\s*\*\s*|\s+))`;
+const updateTarget = String.raw`(?:only\s*\(\s*${updateTable}\s*\)\s*|(?:only${gap})?${updateTable}(?:\s*\*\s*|${gap}))`;
 const updateWithoutWhereRegex = new RegExp(
-  String.raw`(?:^|;)\s*update\s+${updateTarget}(?:(?:as\s+)?${updateIdentifier}\s+)?set\s+[\w\W]+?(?!\s*where\s)`,
+  String.raw`(?:^|;)\s*update${gap}${updateTarget}(?:(?:as${gap})?${updateIdentifier}${gap})?set${gap}[\w\W]+?(?!\s*where\s)`,
   'is'
 );
 
@@ -66,17 +81,17 @@ export function removeCommentsFromSql(sql: string): string {
 function checkDestructiveQueryFromScan(sql: string, scan: SqlScan): boolean {
   const cleanedSql = maskDataLiterals(sql, scan);
   // Retain the broad explicit-column warning, but search its suffix only once.
-  const alter = /(?:^|;)\s*alter\s+table\s+/i.exec(cleanedSql);
+  const alter = alterTableStart.exec(cleanedSql);
   if (
     alter &&
-    /\sdrop\s+column\s/i.test(cleanedSql.slice(alter.index + alter[0].length))
+    dropColumn.test(cleanedSql.slice(alter.index + alter[0].length))
   ) {
     return true;
   }
 
   for (const statement of cleanedSql.split(';')) {
     if (
-      /^\s*(drop|delete|truncate)\s/i.test(statement) ||
+      destructiveStatementStart.test(statement) ||
       directDropColumnRegex.test(statement)
     ) {
       return true;
@@ -118,13 +133,15 @@ export function checkDestructiveQuery(sql: string): boolean {
   return checkDestructiveQueryFromScan(sql, lexSql(sql));
 }
 
-const valueDollarQuoteStatement =
-  /^\s*(?:update\s|explain(?![\w$\u0080-\uffff]))/i;
+const valueDollarQuoteStatement = new RegExp(
+  String.raw`^\s*(?:update${wordEnd}|explain(?![\w$\u0080-\uffff]))`,
+  'i'
+);
 
-// Dollar and comment bodies still expose their semicolons to this policy:
-// UPDATE statements inside DO bodies must remain visible. Dollar values in
-// UPDATE and EXPLAIN are masked so a WHERE or semicolon in a value cannot
-// change the statement classification.
+// Unmasked dollar bodies still expose their semicolons to this policy:
+// UPDATE statements inside DO bodies must remain visible. Comments collapse
+// to a space, and dollar values in UPDATE and EXPLAIN are masked so a WHERE
+// or semicolon in a value cannot change the statement classification.
 function splitStatements(sql: string, scan: SqlScan): string[] {
   if (scan.unterminated && scan.unterminated !== 'block-comment') {
     // Keep the historical plain-split fallback for incomplete quoted input.
@@ -164,19 +181,9 @@ function splitStatements(sql: string, scan: SqlScan): string[] {
         append(sql.slice(span.start, span.end));
         break;
       case 'line-comment':
+      case 'block-comment':
         blanked += ' ';
         break;
-      case 'block-comment': {
-        blanked += ' ';
-        for (let i = span.start + 2; i < span.end; i++) {
-          if (sql[i] === ';') {
-            statements.push(blanked);
-            blanked = '';
-            valueStatement = undefined;
-          }
-        }
-        break;
-      }
       case 'string':
       case 'e-string':
         blanked += "''";

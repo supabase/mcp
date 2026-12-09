@@ -348,14 +348,19 @@ function toCompactTable({
   };
 }
 
-function withRlsAdvisory<T>(tables: T[], summaries: PostgresTableSummary[]) {
+function withRlsAdvisory<T>(
+  tables: T[],
+  summaries: PostgresTableSummary[],
+  schemas?: string[]
+) {
   const advisory = selectAdvisory([
     buildRlsDisabledAdvisory(
       summaries.map(({ schema, name, rls_enabled }) => ({
         schema,
         name,
         rls_enabled,
-      }))
+      })),
+      schemas
     ),
   ]);
 
@@ -390,7 +395,11 @@ export function getDatabaseTools({
           const summaries = data.map((table) =>
             postgresTableSummarySchema.parse(table)
           );
-          return withRlsAdvisory(summaries.map(toCompactTable), summaries);
+          return withRlsAdvisory(
+            summaries.map(toCompactTable),
+            summaries,
+            schemas
+          );
         }
 
         const { query, parameters } = listTablesSql(schemas);
@@ -518,7 +527,7 @@ export function getDatabaseTools({
           }
         );
 
-        return withRlsAdvisory(tables, parsedTables);
+        return withRlsAdvisory(tables, parsedTables, schemas);
       },
     }),
     list_extensions: injectableTool({
