@@ -13,6 +13,11 @@ import {
   selectAdvisory,
 } from '../advisories/index.js';
 import { ToolCallerError } from '@supabase/mcp-utils';
+import {
+  SHOW_QUERY_ROW_LIMIT,
+  type ShowQueryViewData,
+} from '../apps/show-query.js';
+import { VIEW_DATA_META_KEY } from '../apps/index.js';
 import type { ObservationFact } from '../observation.js';
 import { listExtensionsSql, listTablesSql } from '../pg-meta/index.js';
 import {
@@ -21,6 +26,7 @@ import {
 } from '../pg-meta/types.js';
 import type { DatabaseOperations } from '../platform/types.js';
 import { migrationSchema } from '../platform/types.js';
+import { SHOW_QUERY_UI_URI } from '../resources/app-resources.js';
 import { hashObject } from '../util.js';
 import {
   actionOnlyElicitationSchema,
@@ -244,6 +250,29 @@ const executeSqlOutputSchema = z.object({
   result: z.string(),
 });
 
+// The result is a sentence for the model, with the view's data in `_meta`.
+const showQueryOutputSchema = z.object({});
+
+/** Most bytes of JSON rows `show_query` reads for its view. */
+const SHOW_QUERY_MAX_RESULT_BYTES = 1_000_000;
+
+const showQueryInputSchema = z.object({
+  project_id: z.string(),
+  sql: z
+    .string()
+    .min(1)
+    .describe(
+      'The read-only SQL to show and run. Include an ORDER BY and a LIMIT.'
+    ),
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('A short title for the query, such as "Newest users".'),
+});
+
 // Appended to both raw-SQL tool descriptions (execute_sql, apply_migration),
 // which forward arbitrary SQL. Shared to prevent drift. Discourages using SQL to
 // read server-side files or run OS commands on the database host. Deployment-
@@ -317,6 +346,21 @@ export const databaseToolDefs = {
       idempotentHint: false,
       openWorldHint: true,
     },
+  },
+  show_query: {
+    description:
+      'Shows the user the results of a SQL query in a table. Use it when the user wants to see results, such as "show me the newest users"; to read data yourself, use `execute_sql`. Runs read-only and returns only a row count: the rows go to the user, not to you. Never use it for writes. Include an ORDER BY and a LIMIT.',
+    parameters: showQueryInputSchema,
+    outputSchema: showQueryOutputSchema,
+    annotations: {
+      title: 'Show query',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    viewOnly: true,
+    _meta: { ui: { resourceUri: SHOW_QUERY_UI_URI } },
   },
 } as const satisfies ToolDefs;
 
@@ -686,6 +730,56 @@ export function getDatabaseTools({
 
         return {
           result: wrapWithUntrustedDataBoundary(result),
+        };
+      },
+    }),
+    show_query: injectableTool({
+      ...databaseToolDefs.show_query,
+      inject: { project_id },
+      execute: async ({ project_id, sql, title }): Promise<CallToolResult> => {
+        const startedAt = Date.now();
+        // Read-only whatever the server's mode: this tool only displays data.
+        const rows = await database.executeSql<Record<string, unknown>>(
+          project_id,
+          {
+            query: sql,
+            read_only: true,
+            max_result_bytes: SHOW_QUERY_MAX_RESULT_BYTES,
+          }
+        );
+        const durationMs = Date.now() - startedAt;
+        if (!Array.isArray(rows)) {
+          throw new Error('The query did not return rows.');
+        }
+        if (
+          new TextEncoder().encode(JSON.stringify(rows)).byteLength >
+          SHOW_QUERY_MAX_RESULT_BYTES
+        ) {
+          throw new ToolCallerError(
+            'The result is larger than 1 MB. Add a LIMIT or select fewer columns.'
+          );
+        }
+
+        const shown = rows.slice(0, SHOW_QUERY_ROW_LIMIT);
+        const truncated = rows.length > shown.length;
+        const viewData: ShowQueryViewData = {
+          sql,
+          ...(title && { title }),
+          rows: shown,
+          truncated,
+          ran_at: startedAt,
+          duration_ms: durationMs,
+        };
+        const count = `${shown.length} ${shown.length === 1 ? 'row' : 'rows'}`;
+        return {
+          // The model gets a summary; the rows go to the view alone.
+          content: [
+            {
+              type: 'text',
+              text: `Opened the query view for the user. It shows ${count}${truncated ? ` (truncated to the first ${SHOW_QUERY_ROW_LIMIT})` : ''}. To read the data yourself, use execute_sql.`,
+            },
+          ],
+          _meta: { [VIEW_DATA_META_KEY]: viewData },
         };
       },
     }),

@@ -16,6 +16,7 @@ import {
   CREATE_BRANCH_UI_URI,
   CREATE_PROJECT_UI_URI,
   SHOW_ISSUES_UI_URI,
+  SHOW_QUERY_UI_URI,
 } from '../resources/app-resources.js';
 import type { McpAppsTelemetry } from './telemetry.js';
 
@@ -75,6 +76,7 @@ export type McpAppTrigger = 'agent' | 'ui_refresh';
 
 const MCP_APP_VIEW_BY_URI: Readonly<Record<string, McpAppView>> = {
   [SHOW_ISSUES_UI_URI]: 'issues',
+  [SHOW_QUERY_UI_URI]: 'query',
   [CREATE_PROJECT_UI_URI]: 'create_project',
   [CREATE_BRANCH_UI_URI]: 'create_branch',
 };

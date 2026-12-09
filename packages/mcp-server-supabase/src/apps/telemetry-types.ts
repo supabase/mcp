@@ -7,7 +7,7 @@
  */
 
 /** Canonical view names shared by backend logs and frontend events. */
-export type View = 'issues' | 'create_project' | 'create_branch';
+export type View = 'issues' | 'query' | 'create_project' | 'create_branch';
 
 /** Who asked the issues view to refresh: the user's button or the model. */
 export type RefreshTrigger = 'user' | 'agent';

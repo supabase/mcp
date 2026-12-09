@@ -13,7 +13,7 @@ import {
   PROTOCOL_VERSION_META_KEY,
 } from '@modelcontextprotocol/server';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   ACCESS_TOKEN,
   API_URL,
@@ -29,6 +29,10 @@ import {
   VIEW_INSTANCE_ID_META_KEY,
 } from './apps/index.js';
 import type { IssuesPage, ShowIssuesViewData } from './apps/show-issues.js';
+import {
+  SHOW_QUERY_ROW_LIMIT,
+  type ShowQueryViewData,
+} from './apps/show-query.js';
 import { createSupabaseApiPlatform } from './platform/api-platform.js';
 import type { SupabasePlatform } from './platform/types.js';
 import {
@@ -1204,6 +1208,122 @@ describe('issues view tools', () => {
       limit: 51,
     });
 
+    expect(result.isError).toBe(true);
+  });
+});
+
+describe('show_query', () => {
+  const ROWS = [
+    { id: 1, email: 'a@example.com' },
+    { id: 2, email: 'b@example.com' },
+  ];
+
+  async function setup(options: { clientCapabilities?: object } = {}) {
+    const harnessResult = await harness.setupModern({
+      experimentalApps: true,
+      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+      ...options,
+    });
+    return harnessResult;
+  }
+
+  async function show(
+    client: Client,
+    args: Record<string, unknown>
+  ): Promise<CallToolResult> {
+    const result = await callModernTool(client, {
+      name: 'show_query',
+      arguments: args,
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected a result');
+    return result;
+  }
+
+  test('gives the model a sentence and the view the rows', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    const executeSql = vi
+      .spyOn(platform.database!, 'executeSql')
+      .mockResolvedValue(ROWS);
+
+    const result = await show(client, {
+      project_id: project.id,
+      sql: 'select id, email from users order by id limit 10',
+      title: 'Newest users',
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: 'Opened the query view for the user. It shows 2 rows. To read the data yourself, use execute_sql.',
+      },
+    ]);
+    const data = result._meta?.[VIEW_DATA_META_KEY] as ShowQueryViewData;
+    expect(data).toMatchObject({
+      sql: 'select id, email from users order by id limit 10',
+      title: 'Newest users',
+      rows: ROWS,
+      truncated: false,
+    });
+    expect(executeSql).toHaveBeenCalledTimes(1);
+  });
+
+  test('always runs read-only, even on a server that allows writes', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    const executeSql = vi
+      .spyOn(platform.database!, 'executeSql')
+      .mockResolvedValue([]);
+
+    await show(client, { project_id: project.id, sql: 'delete from users' });
+
+    expect(executeSql.mock.calls[0]?.[1]).toMatchObject({ read_only: true });
+  });
+
+  test('sends at most the row limit and says the rest were dropped', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    vi.spyOn(platform.database!, 'executeSql').mockResolvedValue(
+      Array.from({ length: SHOW_QUERY_ROW_LIMIT + 5 }, (_, id) => ({ id }))
+    );
+
+    const result = await show(client, {
+      project_id: project.id,
+      sql: 'select 1',
+    });
+
+    const data = result._meta?.[VIEW_DATA_META_KEY] as ShowQueryViewData;
+    expect(data.rows).toHaveLength(SHOW_QUERY_ROW_LIMIT);
+    expect(data.truncated).toBe(true);
+  });
+
+  test('tells the model to narrow a result over 1 MB instead of sending it', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    vi.spyOn(platform.database!, 'executeSql').mockResolvedValue([
+      { blob: 'x'.repeat(1_100_000) },
+    ]);
+
+    const result = await show(client, {
+      project_id: project.id,
+      sql: 'select 1',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result._meta?.[VIEW_DATA_META_KEY]).toBeUndefined();
+  });
+
+  test('is neither listed nor callable without MCP Apps', async () => {
+    const { project } = await createProjectFixture();
+    const { client } = await setup({ clientCapabilities: {} });
+
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).not.toContain('show_query');
+    const result = await show(client, {
+      project_id: project.id,
+      sql: 'select 1',
+    });
     expect(result.isError).toBe(true);
   });
 });
