@@ -39,7 +39,17 @@ export async function mockExtAppsReact() {
       sdk.declared = capabilities;
       const [app, setApp] = useState<App | null>(null);
       useEffect(() => {
+        // The view's listeners, by event, as the SDK's `App` keeps them.
+        const listeners = new Map<string, Set<(params: unknown) => void>>();
         const created = {
+          listeners,
+          addEventListener: (event: string, listener: () => void) => {
+            if (!listeners.has(event)) listeners.set(event, new Set());
+            listeners.get(event)!.add(listener);
+          },
+          removeEventListener: (event: string, listener: () => void) => {
+            listeners.get(event)?.delete(listener);
+          },
           registerTool: vi.fn((name: string) => {
             sdk.log.push(`registered ${name}`);
             return { disable: vi.fn() };

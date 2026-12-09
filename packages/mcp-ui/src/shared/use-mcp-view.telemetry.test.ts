@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanupHook,
   deliver,
+  emit,
   text,
   type ToolResult,
   view,
@@ -114,7 +115,7 @@ describe('useMcpView', () => {
       sdk.hostContext = { displayMode: 'inline' };
       // The result is in state in the same render as the app, before the
       // host context is.
-      sdk.afterCreate = (app) => app.ontoolresult?.(opened('inst-1'));
+      sdk.afterCreate = (app) => emit(app, 'toolresult', opened('inst-1'));
       view();
 
       expect(bodies(fetch)).toEqual([

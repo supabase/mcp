@@ -182,9 +182,13 @@ export function useMcpView<T>(
   const { app, error } = useApp({
     appInfo: { name, version: '0.0.0' },
     capabilities: { availableDisplayModes: ['inline'] },
+    // Runs before the app connects: every listener and tool set here is in
+    // place for the handshake, so no notification after it is missed.
     onAppCreated: (app) => {
-      app.ontoolinput = ({ arguments: args }) => setInput(args);
-      app.ontoolresult = (result) => {
+      app.addEventListener('toolinput', ({ arguments: args }) =>
+        setInput(args)
+      );
+      app.addEventListener('toolresult', (result) => {
         const metaUrl = result._meta?.[DASHBOARD_URL_META_KEY];
         if (typeof metaUrl === 'string') setDashboardUrl(metaUrl);
         const instanceId = readViewInstanceId(result);
@@ -206,21 +210,25 @@ export function useMcpView<T>(
         } catch (err) {
           setToolCall({ status: 'error', message: String(err) });
         }
-      };
+      });
       // Without this, a cancelled call (by the user or host) would leave the
       // view loading forever.
-      app.ontoolcancelled = ({ reason }) => {
+      app.addEventListener('toolcancelled', ({ reason }) => {
         setToolCall({ status: 'cancelled', reason });
-      };
-      app.onhostcontextchanged = (changed) =>
-        setHostContext((current) => ({ ...current, ...changed }));
+      });
+      // The SDK has merged the notification's fields into `getHostContext()`.
+      app.addEventListener('hostcontextchanged', () =>
+        setHostContext(app.getHostContext())
+      );
       registerTools(app);
     },
   });
 
+  // The host context sent with the handshake.
   useEffect(() => {
     telemetry.current.app = app ?? undefined;
-    if (app) setHostContext((current) => app.getHostContext() ?? current);
+    const context = app?.getHostContext();
+    if (context) setHostContext(context);
   }, [app]);
 
   // Once per view instance: not again on a re-render or under <StrictMode>,

@@ -1,5 +1,6 @@
 import type {
   App,
+  AppEventMap,
   McpUiHostCapabilities,
 } from '@modelcontextprotocol/ext-apps';
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -9,7 +10,7 @@ import { useMcpView } from './use-mcp-view';
 import { sdk, resetSdk } from './use-mcp-view.test-sdk';
 import type { McpViewTool } from './use-view-tools';
 
-export type ToolResult = Parameters<NonNullable<App['ontoolresult']>>[0];
+export type ToolResult = AppEventMap['toolresult'];
 
 export function view(
   capabilities: McpUiHostCapabilities = {},
@@ -21,8 +22,31 @@ export function view(
   );
 }
 
+/** The host sends `app` an event, which the SDK passes to each listener. */
+export function emit<K extends keyof AppEventMap>(
+  app: App,
+  event: K,
+  params: AppEventMap[K]
+) {
+  const { listeners } = app as unknown as {
+    listeners: Map<string, Set<(params: unknown) => void>>;
+  };
+  for (const listener of [...(listeners.get(event) ?? [])]) listener(params);
+}
+
 export const deliver = (result: ToolResult) =>
-  act(() => sdk.app.ontoolresult?.(result));
+  act(() => emit(sdk.app, 'toolresult', result));
+
+/**
+ * A host notification carrying only the changed fields. Like the SDK's `App`,
+ * it merges them into a new `getHostContext()` object, then calls the
+ * listeners.
+ */
+export const hostChanges = (changed: object) =>
+  act(() => {
+    sdk.hostContext = { ...(sdk.hostContext as object), ...changed };
+    emit(sdk.app, 'hostcontextchanged', changed as never);
+  });
 
 /** A view whose one tool, as of each render, is `test_tool` with these props. */
 export function viewWithTool(
