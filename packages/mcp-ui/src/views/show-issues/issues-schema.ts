@@ -6,6 +6,7 @@
  * its own, and a row that can't be read is dropped and counted.
  */
 import type {
+  Issue,
   IssueCounts,
   IssueSummary,
   IssuesPage,
@@ -140,6 +141,78 @@ export type ParsedViewData = {
   context?: ParsedPromptContext;
 };
 
+/** One object an issue affects, as the server names it. */
+export type AffectedObject = Issue['affected'][number];
+
+const affectedSchema = z.object({
+  id: z.string(),
+  resource: z.object({
+    type: z.string(),
+    name: z.string(),
+    schema: z.string().nullable(),
+  }),
+  detail: z.string(),
+  severity: z.enum(['info', 'warning', 'critical']),
+});
+
+/**
+ * Whether `url` is an `https:` link: a link the host opens must be a web
+ * page. Any other docs link is dropped as it is read.
+ */
+const isHttps = (url: string) => {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const issueSchema = z.object({
+  id: z.string(),
+  category: categorySchema,
+  description: z.string().catch(''),
+  docs_url: optional(z.string().refine(isHttps)),
+  affected_count: optional(count),
+  // Read one by one below, so one bad object doesn't fail the issue.
+  affected: z.array(z.unknown()).catch([]),
+});
+
+/**
+ * An `app_get_issue` result as the detail reads it. The title, severity and
+ * category come from the row that opened it; this adds the rest.
+ */
+export type ParsedIssue = {
+  id: string;
+  category: IssueCategory;
+  /** Empty when the server sent none. */
+  description: string;
+  /** Absent when missing, or not an `https:` link. */
+  docs_url?: string;
+  /** Most severe first, at most the server's cap. */
+  affected: AffectedObject[];
+  /** Every affected object, shown or not; absent when missing. */
+  affected_count?: number;
+};
+
+/**
+ * Parses an `app_get_issue` result. Throws `OUT_OF_STEP_MESSAGE` when it
+ * isn't an issue at all; an affected object that can't be read is left out.
+ */
+export function parseIssue(raw: unknown): ParsedIssue {
+  const parsed = issueSchema.safeParse(raw);
+  if (!parsed.success) throw outOfStep();
+  const { affected, docs_url, affected_count, ...rest } = parsed.data;
+  return {
+    ...rest,
+    ...(docs_url !== undefined && { docs_url }),
+    ...(affected_count !== undefined && { affected_count }),
+    affected: affected.flatMap((object) => {
+      const parsed = affectedSchema.safeParse(object);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  };
+}
+
 /** A parsed page and how many of its rows couldn't be read. */
 export type PageResult = { page: ParsedIssuesPage; dropped: number };
 
@@ -217,4 +290,6 @@ export type SchemaChecks = [
   Assert<Mutual<z.output<typeof projectSchema>, PromptContext['project']>>,
   Assert<Mutual<z.output<typeof pagingSchema>, PagingScope>>,
   Assert<ShowIssuesViewData extends ParsedViewData ? true : false>,
+  Assert<Mutual<z.output<typeof affectedSchema>, AffectedObject>>,
+  Assert<Issue extends ParsedIssue ? true : false>,
 ];

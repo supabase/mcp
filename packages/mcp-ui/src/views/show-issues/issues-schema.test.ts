@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   issueKey,
   OUT_OF_STEP_MESSAGE,
+  parseIssue,
   parseIssuesPage,
   parseViewData,
 } from './issues-schema';
@@ -188,6 +189,31 @@ describe('parseViewData', () => {
     ['a page with no rows', { page: { total: 1 } }],
   ])('throws when the whole payload is %s', (_, raw) => {
     expect(() => parseViewData(raw)).toThrow(OUT_OF_STEP_MESSAGE);
+  });
+});
+
+describe('parseIssue', () => {
+  const issue = {
+    id: 'rls_disabled_in_public',
+    category: 'security',
+    description: 'Description',
+    affected: [],
+  };
+
+  it('keeps an https docs link', () => {
+    const docs_url =
+      'https://supabase.com/docs/guides/database/database-linter';
+    expect(parseIssue({ ...issue, docs_url }).docs_url).toBe(docs_url);
+  });
+
+  it.each([
+    ['an http link', 'http://supabase.com/docs'],
+    ['a javascript: link', 'javascript:alert(1)'],
+    ['not a URL', 'supabase.com/docs'],
+    ['empty', ''],
+    ['not a string', 42],
+  ])('drops a docs link that is %s', (_, docs_url) => {
+    expect(parseIssue({ ...issue, docs_url })).not.toHaveProperty('docs_url');
   });
 });
 
