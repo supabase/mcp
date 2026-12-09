@@ -49,6 +49,7 @@ export type LocalHttpEntryOptions = {
 
 const LOOPBACK_ADDRESSES = ['127.0.0.1', '::1', 'localhost'];
 
+const featuresSchema = z.array(featureGroupSchema);
 const skipElicitationsSchema = z.array(z.enum(CURRENT_ELICITATION_TOOLS));
 
 // https://supabase.com/docs/guides/ai-tools/mcp#configuration-options
@@ -60,7 +61,8 @@ const querySchema = z.object({
   features: z
     .string()
     .transform((value) => parseList(value))
-    .optional(),
+    .optional()
+    .pipe(featuresSchema.optional()),
   skip_elicitations: z
     .string()
     .transform((value) => parseList(value))
@@ -143,7 +145,8 @@ export async function startLocalHttpEntry({
   if (!tokenAuth && !LOOPBACK_ADDRESSES.includes(bindAddress)) {
     throw new Error('A non-loopback --bind-address requires --http-token.');
   }
-  if (startupFeatures) z.array(featureGroupSchema).parse(startupFeatures);
+  const fixedFeatures =
+    startupFeatures && featuresSchema.parse(startupFeatures);
   const fixedSkips = startupSkips && skipElicitationsSchema.parse(startupSkips);
   const dashboardUrl = dashboardUrlForApiUrl(apiUrl);
   if (secretUrlTemplate === undefined) {
@@ -192,7 +195,7 @@ export async function startLocalHttpEntry({
 
           const url = new URL(request.url);
           for (const [name, fixed] of [
-            ['features', startupFeatures],
+            ['features', fixedFeatures],
             ['skip_elicitations', fixedSkips],
           ] as const) {
             if (fixed && url.searchParams.has(name)) {
@@ -231,7 +234,7 @@ export async function startLocalHttpEntry({
             features: queryFeatures,
             skip_elicitations: querySkips,
           } = query.data;
-          const features = startupFeatures ?? queryFeatures;
+          const features = fixedFeatures ?? queryFeatures;
           const skipElicitations = fixedSkips ?? querySkips;
 
           log(

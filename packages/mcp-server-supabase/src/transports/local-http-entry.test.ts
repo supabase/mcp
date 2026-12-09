@@ -1131,6 +1131,19 @@ describe('startLocalHttpEntry', () => {
     }
   );
 
+  test.each(['unknown_group', 'docs,unknown_group'])(
+    'rejects unsupported feature group %s over HTTP',
+    async (features) => {
+      const response = await fetch(`${entry.url}?features=${features}`, {
+        method: 'POST',
+        headers: { ...AUTH_HEADERS, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: expect.any(String) });
+    }
+  );
+
   test.each([
     'skip_elicitations=create_project&skip_elicitations=create_branch',
     'skip_elicitations=create_project&skip_elicitations=create_project',
