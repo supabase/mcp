@@ -23,13 +23,9 @@ import {
   type PageRequest,
   pageSizeFor,
 } from './issues-list';
-import {
-  type IssueSummary,
-  type IssueType,
-  type ParsedPromptContext,
-  parseViewData,
-} from './issues-schema';
+import type { IssueSummary, IssueType } from './issues-schema';
 import { type ListModel, presentList } from './list-model';
+import { openingOf, promptContextOf } from './opening';
 import { reviewIssuesPrompt } from './prompts';
 import {
   CANNOT_RELOAD_MESSAGE,
@@ -51,19 +47,6 @@ import {
   viewTransition,
 } from './view-state';
 
-const ISSUE_TYPES: readonly IssueType[] = [
-  'all',
-  'security',
-  'performance',
-  'health',
-];
-
-/** The `type` `show_issues` was called with; the server's default is `all`. */
-function issueTypeOf(input: Record<string, unknown> | undefined) {
-  const type = input?.type;
-  return ISSUE_TYPES.find((known) => known === type) ?? 'all';
-}
-
 /** This view's name on the channel that retires older views. */
 const VIEW_NAME = 'show-issues';
 
@@ -74,14 +57,10 @@ export const TOO_LONG_MESSAGE =
  * the connection failed, or the host can't take messages at all.
  */
 export const SEND_FAILED_MESSAGE = 'Could not send message to chat.';
-const CANCELLED_MESSAGE = 'The request was cancelled.';
 const NO_TOOL_CALLS_MESSAGE = "This host can't load more issues.";
 
 const errorMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
-
-/** What every page fetch asks for: the type, and `project_id` if any. */
-type Scope = { type: IssueType; projectId?: string };
 
 /** How a page fetch ended, as the event the list machine gets. */
 type PageOutcome = Extract<Event, { type: 'pageLoaded' | 'pageFailed' }>;
@@ -152,13 +131,12 @@ export type IssuesView = ActiveIssuesView | RetiredIssuesView;
 /**
  * State and actions for the issues view, from the `useMcpView` connection.
  * The type and project every page fetch asks for come from the opening data's
- * `paging` (see `scope` below), never from the tool input.
+ * `paging` (see `openingOf`), never from the tool input.
  */
 export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
   const {
     toolCall,
     input,
-    inputText,
     hostContext,
     callTool,
     sendMessage,
@@ -167,57 +145,24 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
     snapshotTrack,
   } = view;
 
-  // Keyed on the data, not `toolCall`, which can be a new object each render.
-  // A result without view data (`undefined`) is parsed too, so the user gets
-  // `OUT_OF_STEP_MESSAGE`, not a view that loads forever.
-  const ready = toolCall.status === 'ready';
-  const raw = toolCall.status === 'ready' ? toolCall.data : undefined;
-  const delivered = useMemo(() => {
-    if (!ready) return undefined;
-    try {
-      return { result: parseViewData(raw) };
-    } catch (err) {
-      return { error: errorMessage(err) };
-    }
-  }, [ready, raw]);
-
-  /** Why the tool call that opened the view gave no list, if it gave none. */
-  const openFailure =
-    toolCall.status === 'error'
-      ? toolCall.message
-      : toolCall.status === 'cancelled'
-        ? (toolCall.reason ?? CANCELLED_MESSAGE)
-        : delivered?.error;
-
-  /**
-   * What to page and refresh with: the opening data's `paging`. Data from an
-   * older server has none, and then the view loads nothing more rather than
-   * guess (a missing tool input looks like a project-scoped server). A call
-   * that gave no data at all can only be retried with the arguments it was
-   * called with, so only once the host has sent them.
-   */
-  const paging = delivered?.result?.data.paging;
-  const scope: Scope | undefined = delivered?.result
-    ? paging && { type: paging.type, projectId: paging.project_id ?? undefined }
-    : openFailure !== undefined && input
-      ? { type: issueTypeOf(input), projectId: inputText('project_id') }
-      : undefined;
-
-  const context: ParsedPromptContext | undefined =
-    delivered?.result?.data.context ??
-    (scope?.projectId ? { project: { id: scope.projectId } } : undefined);
+  // Read again only when the call's state or its input changes.
+  const opening = useMemo(() => openingOf(toolCall, input), [toolCall, input]);
+  /** What to page and refresh with, where the opening says. */
+  const pageQueryScope =
+    opening.status === 'opening' ? undefined : opening.pageQueryScope;
+  const promptContext = promptContextOf(opening);
 
   /** Reads one page from the server, as the event for the list machine. */
   async function readPage(request: PageRequest): Promise<PageOutcome> {
     const { id } = request;
-    if (!callTool || !scope) {
+    if (!callTool || !pageQueryScope) {
       return { type: 'pageFailed', id, message: NO_TOOL_CALLS_MESSAGE };
     }
     try {
       const { page, dropped } = await fetchIssuesPage(callTool, {
-        type: scope.type,
+        type: pageQueryScope.type,
         cursor: request.cursor,
-        projectId: scope.projectId,
+        projectId: pageQueryScope.projectId,
       });
       return { type: 'pageLoaded', id, page, dropped };
     } catch (err) {
@@ -255,7 +200,7 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
         lint_names: [...new Set(issues.map((issue) => issue.id))],
       });
     try {
-      await sendMessage(reviewIssuesPrompt(context, issues));
+      await sendMessage(reviewIssuesPrompt(promptContext, issues));
       followup('sent');
       send({ type: 'sent' });
     } catch (err) {
@@ -309,11 +254,12 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
       }
     }
   );
-  // The tool call that opened the view settles the opening listing.
-  const canFetch = !!callTool && !!scope;
+  // The tool call that opened the view settles the opening listing. Sent
+  // again on each new reading, which the machine refuses once it is settled.
+  const canFetch = !!callTool && !!pageQueryScope;
   useEffect(() => {
-    const result = delivered?.result;
-    if (result) {
+    if (opening.status === 'delivered') {
+      const { result } = opening;
       send({
         type: 'list',
         event: {
@@ -323,13 +269,13 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
           canFetch,
         },
       });
-    } else if (openFailure !== undefined) {
+    } else if (opening.status === 'failed') {
       send({
         type: 'list',
-        event: { type: 'openFailed', reason: openFailure },
+        event: { type: 'openFailed', reason: opening.reason },
       });
     }
-  }, [delivered, openFailure, canFetch, send]);
+  }, [opening, canFetch, send]);
 
   // The visible page is view state: Previous and Next move it, and the list
   // machine only learns that more rows are needed (`more`).
@@ -349,14 +295,14 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
 
   // A newer issues view of this project, in the same conversation where the
   // host says which, retires this one.
-  const opened = delivered?.result?.data.opened;
+  const data = opening.status === 'delivered' ? opening.result.data : undefined;
   useSupersession({
     key: {
       view: VIEW_NAME,
-      project: opened?.project,
-      scope: delivered?.result?.data.conversation_scope,
+      project: data?.opened?.project,
+      scope: data?.conversation_scope,
     },
-    at: opened?.at,
+    at: data?.opened?.at,
     onSuperseded: () => send({ type: 'retire' }),
   });
 
@@ -405,10 +351,10 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
     };
   };
 
-  // While the view opens, Refresh shows but is disabled until the scope is in.
-  const opening = !delivered && openFailure === undefined;
+  // While the view opens, Refresh shows but is disabled until the page
+  // query scope is in.
   const server: ServerAccess =
-    callTool && (scope || opening)
+    callTool && (pageQueryScope || opening.status === 'opening')
       ? { kind: 'tools', refresh: () => startOver('user'), reload }
       : { kind: 'delivered' };
 
@@ -424,7 +370,7 @@ export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
 
   return {
     status: 'active',
-    type: scope?.type ?? 'all',
+    type: pageQueryScope?.type ?? 'all',
     list,
     previous: () => setPage(Math.max(0, list.page - 1)),
     next: () => setPage(list.page + 1),

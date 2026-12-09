@@ -379,7 +379,7 @@ describe('ShowIssues', () => {
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
   });
 
-  describe('paging scope', () => {
+  describe('page query scope', () => {
     it('pages and refreshes with the opening data, whatever the tool input says', async () => {
       host.input = { project_id: 'zyxwvutsrqponmlkjihg', type: 'health' };
       manyIssues({ type: 'security', project_id: PROJECT });
@@ -418,7 +418,7 @@ describe('ShowIssues', () => {
         { type: 'all' },
       ],
     ])(
-      "replays without tool input from %s, with the opening data's scope",
+      "replays without tool input from %s, with the opening data's page query scope",
       async (_, paging, args) => {
         host.input = undefined;
         manyIssues(paging);
@@ -438,7 +438,7 @@ describe('ShowIssues', () => {
       }
     );
 
-    it('loads nothing more, and says to open a new view, when older opening data has no paging scope', async () => {
+    it('loads nothing more, and says to open a new view, when older opening data has no page query scope', async () => {
       host.input = undefined;
       host.toolCall = {
         status: 'ready',
@@ -467,7 +467,7 @@ describe('ShowIssues', () => {
       expect(callTool).not.toHaveBeenCalled();
     });
 
-    it('keeps its place and its scope when the tool input arrives after the result', async () => {
+    it('keeps its place and its page query scope when the tool input arrives after the result', async () => {
       host.input = undefined;
       manyIssues({ type: 'security', project_id: PROJECT });
       const view = renderView();
