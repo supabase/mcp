@@ -12,18 +12,20 @@ import type { Layout } from '../../shared/use-display-mode';
 import type { Transition } from '../../shared/use-machine';
 import { type Handoff, initialHandoff } from './handoff';
 import {
-  type Effect as ListEffect,
-  type Event as ListEvent,
-  initialIssuesList,
-  issuesListTransition,
-  PAGE_SIZE,
-  pageWindow,
-  type State as ListState,
-} from './issues-list';
-import { type IssueSummary, issueKey } from './issues-schema';
+  activeList,
+  categoryListsTransition,
+  showOpened,
+  initialCategoryLists,
+  type Effect as ListsEffect,
+  type Event as ListsEvent,
+  type State as ListsState,
+} from './category-lists';
+import { PAGE_SIZE, pageWindow } from './issues-list';
+import { type IssueSummary, type IssueType, issueKey } from './issues-schema';
 import {
   emptySelection,
   type Selection,
+  selectionOfType,
   type SelectionEvent,
   selectionReducer,
 } from './selection';
@@ -37,13 +39,14 @@ export type Frame = { layout: Layout; pageSize: number };
 export type ViewState =
   | {
       status: 'active';
-      list: ListState;
+      /** The list for each category filter opened, and the one shown. */
+      list: ListsState;
       selection: Selection;
       handoff: Handoff;
       frame: Frame;
       /**
        * The view page shown in fit layout, 0-based. Kept in fill, so fit
-       * comes back to it.
+       * comes back to it unless the filter changed.
        */
       page: number;
     }
@@ -52,8 +55,13 @@ export type ViewState =
 export type ActiveState = Extract<ViewState, { status: 'active' }>;
 
 export type ViewEvent =
-  | { type: 'list'; event: ListEvent }
-  /** The host context framed the list anew. */
+  | { type: 'list'; event: ListsEvent }
+  /**
+   * The host context framed the list anew. Back in fit from fill, which has
+   * no filter, the opened filter's list shows again, dropping the selected
+   * issues it can't show, which the user could neither see nor untick there.
+   * The filter shown doesn't come back by itself on the way back to fill.
+   */
   | { type: 'reframed'; frame: Frame }
   /** Show view page `page` (fit layout's Previous and Next). */
   | { type: 'showPage'; page: number }
@@ -66,13 +74,14 @@ export type ViewEvent =
   | { type: 'retire' };
 
 export type ViewEffect =
-  | ListEffect
+  | ListsEffect
   | { type: 'sendMessage'; issues: IssueSummary[] }
   /**
-   * Share the whole selection with the model: each update replaces the last,
-   * and an empty one clears it. Sent when it changes.
+   * Share the whole selection with the model, and the filter shown where the
+   * view has one (fill layout): each update replaces the last. Sent when
+   * either changes.
    */
-  | { type: 'shareSelection'; selection: Selection }
+  | { type: 'shareSelection'; selection: Selection; filter?: IssueType }
   /**
    * The user ticked or unticked `issue`, which is now `selected`, leaving
    * `selectedCount` selected. Where `mcp_app_issue_selected` is tracked.
@@ -88,7 +97,7 @@ export type ViewEffect =
 
 export const initialViewState: ActiveState = {
   status: 'active',
-  list: initialIssuesList,
+  list: initialCategoryLists,
   selection: emptySelection,
   handoff: initialHandoff,
   frame: { layout: 'fit', pageSize: PAGE_SIZE },
@@ -97,16 +106,47 @@ export const initialViewState: ActiveState = {
 
 type Step = { state: ActiveState; effects?: ViewEffect[] };
 
-/** Shares the selection in `state` with the model. */
+/**
+ * Shares the selection in `state` with the model, and the filter shown in
+ * fill layout.
+ */
 const share = (state: ActiveState): ViewEffect => ({
   type: 'shareSelection',
   selection: state.selection,
+  filter: state.frame.layout === 'fill' ? state.list.active : undefined,
 });
 
-/** Shares the selection with the model whenever it changed. */
-function withShared(before: ActiveState, step: Step): Step {
+/**
+ * Enters fit layout from fill: shows the opened filter's list, keeping only
+ * the selected issues it has.
+ */
+function backInFit(state: ActiveState): Step {
+  const opened = showOpened(state.list);
+  return {
+    state: {
+      ...state,
+      list: opened?.state ?? state.list,
+      selection: selectionOfType(state.selection, state.list.opened),
+    },
+    effects: opened?.effects,
+  };
+}
+
+/**
+ * Shares the selection with the model whenever it, or the filter shown,
+ * changed. Not when the opening result or a refresh files the list under
+ * the type it was asked for: the user chose no filter then.
+ */
+function withShared(before: ActiveState, event: ViewEvent, step: Step): Step {
   const { state } = step;
-  if (state.selection === before.selection) return step;
+  const filed = event.type === 'list' && event.event.type !== 'select';
+  if (
+    filed ||
+    (state.selection === before.selection &&
+      state.list.active === before.list.active)
+  ) {
+    return step;
+  }
   return { ...step, effects: [...(step.effects ?? []), share(state)] };
 }
 
@@ -118,7 +158,7 @@ function withShared(before: ActiveState, step: Step): Step {
  */
 function withRowsShown(step: Step): Step {
   const { state } = step;
-  const { listing } = state.list;
+  const { listing } = activeList(state.list);
   if (
     state.frame.layout !== 'fit' ||
     listing.status !== 'ready' ||
@@ -126,7 +166,7 @@ function withRowsShown(step: Step): Step {
   ) {
     return step;
   }
-  const more = issuesListTransition(state.list, { type: 'more' });
+  const more = categoryListsTransition(state.list, { type: 'more' });
   if (!more) return step;
   return {
     state: { ...state, list: more.state },
@@ -146,7 +186,7 @@ export const viewTransition: Transition<ViewState, ViewEvent, ViewEffect> = (
     };
   }
   const next = activeTransition(state, event);
-  return next && withRowsShown(withShared(state, next));
+  return next && withRowsShown(withShared(state, event, next));
 };
 
 const activeTransition: Transition<
@@ -156,10 +196,11 @@ const activeTransition: Transition<
 > = (state, event) => {
   switch (event.type) {
     case 'list': {
-      const next = issuesListTransition(state.list, event.event);
+      const next = categoryListsTransition(state.list, event.event);
       if (!next) return null;
-      // A reload starts at the first view page.
-      const restarted = event.event.type === 'refresh';
+      // A new filter, or a reload, starts at the first view page.
+      const restarted =
+        event.event.type === 'select' || event.event.type === 'refresh';
       const entered: ActiveState = {
         ...state,
         list: next.state,
@@ -175,7 +216,10 @@ const activeTransition: Transition<
       ) {
         return null;
       }
-      return { state: { ...state, frame } };
+      const reframed: ActiveState = { ...state, frame };
+      return state.frame.layout === 'fill' && frame.layout === 'fit'
+        ? backInFit(reframed)
+        : { state: reframed };
     }
     case 'showPage': {
       const page = Math.max(0, event.page);

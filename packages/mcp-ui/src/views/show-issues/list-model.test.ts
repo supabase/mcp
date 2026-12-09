@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import {
+  categoryListsTransition,
+  initialCategoryLists,
+  type State as CategoryLists,
+} from './category-lists';
 import type { Ready } from './issues-list';
 import type { IssueSummary } from './issues-schema';
-import { presentAppending, presentList, rangeLabel } from './list-model';
+import {
+  presentAppending,
+  presentList,
+  presentLists,
+  rangeLabel,
+} from './list-model';
 
 const issue = (n: number): IssueSummary => ({
   id: `check_${n}`,
@@ -36,12 +46,20 @@ describe('presentList', () => {
     });
 
     it('shows loading rows and the Refresh spinner while the first page reloads', () => {
-      const model = presentList({ status: 'loading' }, 0, 4);
+      const model = presentList({ status: 'loading', refresh: true }, 0, 4);
       expect(model.content).toEqual({ status: 'loading', rows: 4 });
       expect(model.refreshing).toBe(true);
       expect(model.canRefresh).toBe(false);
       expect(model.loadingAll).toBe(true);
       expect(model.announce).toBe('Loading issues');
+    });
+
+    it("shows loading rows without the spinner while a category's first page loads", () => {
+      const model = presentList({ status: 'loading', refresh: false }, 0, 4);
+      expect(model.content).toEqual({ status: 'loading', rows: 4 });
+      expect(model.refreshing).toBe(false);
+      expect(model.canRefresh).toBe(false);
+      expect(model.loadingAll).toBe(true);
     });
 
     it('says why the tool call gave no list, at once', () => {
@@ -345,7 +363,8 @@ describe('presentAppending', () => {
   it('draws the first page loading or failing as presentList does', () => {
     for (const listing of [
       { status: 'opening' },
-      { status: 'loading' },
+      { status: 'loading', refresh: true },
+      { status: 'loading', refresh: false },
       { status: 'failed', message: 'gone' },
       { status: 'unavailable', reason: 'paused' },
     ] as const) {
@@ -353,6 +372,66 @@ describe('presentAppending', () => {
     }
   });
 });
+
+describe('presentLists', () => {
+  /** Opened on `all` with 7 issues, then Security's first page asked for. */
+  const opened = categoryListsTransition(initialCategoryLists, {
+    type: 'delivered',
+    filter: 'all',
+    page: {
+      issues: Array.from({ length: 7 }, (_, i) => issue(i)),
+      checks: [],
+      next_cursor: null,
+    },
+    dropped: 0,
+    canFetch: true,
+  })!.state;
+  const run = (state: CategoryLists, event: 'select' | 'refresh') =>
+    categoryListsTransition(
+      state,
+      event === 'select'
+        ? { type: 'select', filter: 'security' }
+        : { type: 'refresh' }
+    )!.state;
+
+  it('draws the list shown: one view page in fit, every loaded row in fill', () => {
+    expect(presentLists(opened, 'fit', 1, 5)).toEqual(
+      presentList(issuesOf(opened), 1, 5)
+    );
+    expect(presentLists(opened, 'fill', 1, 3)).toEqual(
+      presentAppending(issuesOf(opened), 5)
+    );
+  });
+
+  it("is refreshing while a refresh reloads, not on a category's first load", () => {
+    const selected = run(opened, 'select');
+    expect(presentLists(selected, 'fill', 0, 5).refreshing).toBe(false);
+    expect(presentLists(run(opened, 'refresh'), 'fill', 0, 5).refreshing).toBe(
+      true
+    );
+    // A refresh while that first load is on its way makes it the reload.
+    expect(
+      presentLists(run(selected, 'refresh'), 'fill', 0, 5).refreshing
+    ).toBe(true);
+  });
+
+  it('is refreshing while a refresh replaces an opening that gave no list', () => {
+    const unavailable = categoryListsTransition(initialCategoryLists, {
+      type: 'openFailed',
+      filter: 'all',
+      reason: 'Project not found',
+    })!.state;
+    expect(presentLists(unavailable, 'fit', 0, 5).refreshing).toBe(false);
+    expect(
+      presentLists(run(unavailable, 'refresh'), 'fit', 0, 5).refreshing
+    ).toBe(true);
+  });
+});
+
+/** The listing shown in `state`. */
+function issuesOf(state: CategoryLists) {
+  return state.lists[state.active]!.listing;
+}
 
 describe('rangeLabel', () => {
   it.each([

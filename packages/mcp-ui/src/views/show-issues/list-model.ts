@@ -4,9 +4,12 @@
  * layout, `presentAppending`), so no component reads the machine's states.
  * Pure.
  */
+import type { Layout } from '../../shared/use-display-mode';
+import { activeList, type State as CategoryLists } from './category-lists';
 import type { IssueCheck, IssueSummary } from './issues-schema';
 import {
   type Listing,
+  PAGE_SIZE,
   pageWindow,
   type Ready,
   type Tail,
@@ -112,7 +115,7 @@ export function presentList(
         ...unpaged,
         content: { status: 'loading', rows: pageSize },
         loadingAll: true,
-        refreshing: listing.status === 'loading',
+        refreshing: listing.status === 'loading' && listing.refresh,
         canRefresh: false,
         announce: LOADING_ANNOUNCEMENT,
       };
@@ -241,6 +244,7 @@ function loadMoreOf(tail: Tail): LoadMore | undefined {
  * The list as drawn in fill layout: every loaded row, in one list that grows
  * as "Load more" appends the next server page, with no pager. Until the first
  * page is in, the same as `presentList`, with `skeletonRows` placeholder rows.
+ * Takes one listing, so it can draw any one of several (one per category).
  */
 export function presentAppending(
   listing: Listing,
@@ -282,4 +286,20 @@ export function presentAppending(
         ? LOADING_MORE_ANNOUNCEMENT
         : range && `Issues ${range}`,
   };
+}
+
+/**
+ * The list of the filter shown, as drawn: fill every loaded row, fit the
+ * view page `page` of `pageSize` rows.
+ */
+export function presentLists(
+  lists: CategoryLists,
+  layout: Layout,
+  page: number,
+  pageSize: number
+): ListModel {
+  const { listing } = activeList(lists);
+  return layout === 'fill'
+    ? presentAppending(listing, PAGE_SIZE)
+    : presentList(listing, page, pageSize);
 }

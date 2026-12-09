@@ -31,6 +31,12 @@ export const paginateIssuesInputSchema = showIssuesInputSchema.extend({
     .min(1)
     .max(ISSUES_PAGE_MAX_LIMIT)
     .default(ISSUES_PAGE_DEFAULT_LIMIT),
+  counts: z
+    .boolean()
+    .default(true)
+    .describe(
+      "Whether a first page also counts each category's issues, which reads every category whatever the type. Pass false to read only the type; the page then has no counts. Later pages never count."
+    ),
 });
 
 export const getIssueInputSchema = z.object({

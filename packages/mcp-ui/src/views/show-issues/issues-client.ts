@@ -22,6 +22,11 @@ export type FetchIssuesPageRequest = {
    * project-scoped server has no `project_id` input.
    */
   projectId?: string;
+  /**
+   * `false` for a first page without the counts, which then reads only
+   * `type`. The server counts by default.
+   */
+  counts?: false;
 };
 
 /**
@@ -30,7 +35,7 @@ export type FetchIssuesPageRequest = {
  */
 export async function fetchIssuesPage(
   callTool: CallTool,
-  { type, cursor, projectId }: FetchIssuesPageRequest
+  { type, cursor, projectId, counts }: FetchIssuesPageRequest
 ): Promise<PageResult> {
   // Set key by key: properties spread into a literal escape the excess
   // property check, so a renamed parameter would still typecheck.
@@ -38,6 +43,7 @@ export async function fetchIssuesPage(
   if (projectId) args.project_id = projectId;
   args.type = type;
   if (cursor) args.cursor = cursor;
+  if (counts === false) args.counts = false;
   const raw = await callTool<unknown>(PAGINATE_ISSUES_TOOL, args);
   return parseIssuesPage(raw);
 }

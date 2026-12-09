@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import {
   EmptyMessageError,
   MessageTooLongError,
@@ -10,6 +10,7 @@ import {
   cleanupView,
   click,
   delivered,
+  FILL,
   issue,
   issues,
   manyIssues,
@@ -367,6 +368,49 @@ describe('ShowIssues', () => {
         expect(tracked('mcp_app_view_refreshed')).toEqual([
           expect.objectContaining({ display_mode: 'inline' }),
         ]);
+      });
+    });
+
+    describe('fill layout', () => {
+      const filter = (name: RegExp) =>
+        fireEvent.click(
+          within(
+            screen.getByRole('group', { name: 'Filter issues by category' })
+          ).getByRole('button', { name })
+        );
+
+      beforeEach(() => {
+        host.displayModes = ['fullscreen', 'inline'];
+        host.hostContext = FILL;
+      });
+
+      it('tracks each filter change, and whether its list was cached', async () => {
+        delivered(
+          page({
+            rows: issues(1, 5),
+            total: 5,
+            counts: { all: 5, security: 5, performance: 2, health: 0 },
+          })
+        );
+        callTool.mockResolvedValueOnce(
+          page({
+            rows: [issue(6, { category: 'performance' })],
+            total: 1,
+          })
+        );
+        renderView();
+
+        filter(/^Performance/);
+        await settle();
+        filter(/^All/);
+        filter(/^Performance/);
+
+        expect(tracked('mcp_app_filter_changed')).toEqual([
+          { type: 'performance', cached: false },
+          { type: 'all', cached: true },
+          { type: 'performance', cached: true },
+        ]);
+        expect(callTool).toHaveBeenCalledTimes(1);
       });
     });
   });

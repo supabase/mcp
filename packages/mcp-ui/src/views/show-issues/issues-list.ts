@@ -1,7 +1,8 @@
 /**
  * What the issues view has loaded, is loading, or failed to load. Pure: the
- * wiring runs the `fetchPage` effects and sends back `pageLoaded` or
- * `pageFailed` with the request's id. Which view page is on screen is view
+ * caller hands out request ids (each event that may make a request carries
+ * the id it would get), the wiring runs the `fetchPage` effects and sends
+ * back `pageLoaded` or `pageFailed` with the request's id. Which view page is on screen is view
  * state, outside this machine; `pageWindow` maps one onto the loaded items
  * in fit layout, and fill layout shows them all (`presentAppending` in
  * `list-model.ts`). Both layouts draw the same listing, so switching between
@@ -24,6 +25,12 @@ import {
 export type PageRequest = {
   id: number;
   cursor: string | null;
+  /**
+   * `false` on a category's first load: its first page leaves out the
+   * counts, which would read every category, and the view keeps the counts
+   * it has. A refresh's first page counts.
+   */
+  counts?: false;
 };
 
 /** Whether more issues can be loaded after the ones in a ready listing. */
@@ -50,8 +57,11 @@ export type Listing =
    * couldn't be read. Refresh replaces it.
    */
   | { status: 'unavailable'; reason: string }
-  /** The first page is on its way from the server. */
-  | { status: 'loading' }
+  /**
+   * The first page is on its way from the server: with `refresh`, because
+   * a refresh reloads the list; else a category's first load.
+   */
+  | { status: 'loading'; refresh: boolean }
   | { status: 'failed'; message: string }
   | {
       status: 'ready';
@@ -66,8 +76,11 @@ export type Listing =
 
 export type State = {
   listing: Listing;
-  /** The id of the newest request: only its answer is accepted. */
-  lastRequest: number;
+  /**
+   * The id of the request in flight, whose answer is the only one accepted.
+   * Absent when none is: then every answer is stale.
+   */
+  awaiting?: number;
 };
 
 export type Event =
@@ -83,11 +96,15 @@ export type Event =
     }
   /** The tool call that opened the view gave no list, and why. */
   | { type: 'openFailed'; reason: string }
-  /** Load the next server page. */
-  | { type: 'more' }
-  /** Load the next server page again, after it failed with a cursor to retry. */
-  | { type: 'retry' }
-  | { type: 'refresh' }
+  /** Load the next server page, as request `id`. */
+  | { type: 'more'; id: number }
+  /**
+   * Load the next server page again, as request `id`, after it failed with a
+   * cursor to retry.
+   */
+  | { type: 'retry'; id: number }
+  /** Load the first page again, as request `id`. */
+  | { type: 'refresh'; id: number }
   /** The answer to the request with this `id`. */
   | { type: 'pageLoaded'; id: number; page: ParsedIssuesPage; dropped: number }
   | {
@@ -113,20 +130,39 @@ export const INVALID_CURSOR_CODE: InvalidCursorCode = 'invalid_cursor';
 
 export const initialIssuesList: State = {
   listing: { status: 'opening' },
-  lastRequest: 0,
 };
 
-/** Moves to `listing` and fetches the page after `cursor`, as the newest request. */
+/**
+ * Moves to `listing` and makes `request`, whose answer is then the one
+ * accepted.
+ */
 function fetching(
-  state: State,
   listing: Listing,
-  cursor: string | null
+  request: PageRequest
 ): { state: State; effects: Effect[] } {
-  const request: PageRequest = { id: state.lastRequest + 1, cursor };
   return {
-    state: { ...state, listing, lastRequest: request.id },
+    state: { listing, awaiting: request.id },
     effects: [{ type: 'fetchPage', request }],
   };
+}
+
+/** Moves to `listing` on the awaited answer: nothing is in flight after it. */
+const answered = (listing: Listing): { state: State } => ({
+  state: { listing },
+});
+
+/**
+ * A new list that loads its first page as request `id`: a category the view
+ * has not loaded yet. The page brings no counts.
+ */
+export function loadingList(id: number): {
+  state: State;
+  effects: Effect[];
+} {
+  return fetching(
+    { status: 'loading', refresh: false },
+    { id, cursor: null, counts: false }
+  );
 }
 
 const tailOf = (page: ParsedIssuesPage, canFetch: boolean): Tail => {
@@ -192,12 +228,11 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
         return null;
       }
       return fetching(
-        state,
         {
           ...listing,
           tail: { status: 'loading', cursor: listing.tail.cursor },
         },
-        listing.tail.cursor
+        { id: event.id, cursor: listing.tail.cursor }
       );
 
     case 'retry':
@@ -209,12 +244,11 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
         return null;
       }
       return fetching(
-        state,
         {
           ...listing,
           tail: { status: 'loading', cursor: listing.tail.cursor },
         },
-        listing.tail.cursor
+        { id: event.id, cursor: listing.tail.cursor }
       );
 
     case 'refresh':
@@ -222,49 +256,39 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
       // to ask for: a fetch now would have no page query scope, and the
       // list would then refuse the result.
       if (listing.status === 'opening') return null;
-      // Already loading the first page: don't fetch it twice.
-      if (listing.status === 'loading') return null;
-      return fetching(state, { status: 'loading' }, null);
+      // Already reloading the first page: don't fetch it twice. A
+      // category's first load brings no counts, so a refresh asks again,
+      // and its answer is the one accepted.
+      if (listing.status === 'loading' && listing.refresh) return null;
+      return fetching(
+        { status: 'loading', refresh: true },
+        { id: event.id, cursor: null }
+      );
 
     case 'pageLoaded': {
-      if (event.id !== state.lastRequest) return null;
+      if (event.id !== state.awaiting) return null;
       if (listing.status === 'loading') {
-        return {
-          state: {
-            ...state,
-            listing: firstPage(event.page, event.dropped, true),
-          },
-        };
+        return answered(firstPage(event.page, event.dropped, true));
       }
       if (listing.status !== 'ready' || listing.tail.status !== 'loading') {
         return null;
       }
       const { page } = event;
-      return {
-        state: {
-          ...state,
-          listing: {
-            ...listing,
-            items: appendNew(listing.items, page.issues),
-            // The newest total wins; the server sends it on every page.
-            total: page.total ?? listing.total,
-            checks: page.checks,
-            dropped: listing.dropped + event.dropped,
-            tail: tailOf(page, true),
-          },
-        },
-      };
+      return answered({
+        ...listing,
+        items: appendNew(listing.items, page.issues),
+        // The newest total wins; the server sends it on every page.
+        total: page.total ?? listing.total,
+        checks: page.checks,
+        dropped: listing.dropped + event.dropped,
+        tail: tailOf(page, true),
+      });
     }
 
     case 'pageFailed': {
-      if (event.id !== state.lastRequest) return null;
+      if (event.id !== state.awaiting) return null;
       if (listing.status === 'loading') {
-        return {
-          state: {
-            ...state,
-            listing: { status: 'failed', message: event.message },
-          },
-        };
+        return answered({ status: 'failed', message: event.message });
       }
       if (listing.status !== 'ready' || listing.tail.status !== 'loading') {
         return null;
@@ -280,7 +304,7 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
               message: event.message,
               cursor: listing.tail.cursor,
             };
-      return { state: { ...state, listing: { ...listing, tail } } };
+      return answered({ ...listing, tail });
     }
   }
 };

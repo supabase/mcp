@@ -43,15 +43,19 @@ export function page({
   total,
   next_cursor = null,
   checks = [],
+  counts,
 }: {
   rows: unknown[];
   total?: number;
   next_cursor?: string | null;
   checks?: unknown[];
+  /** Each category's count, which a first page carries. */
+  counts?: Record<string, number | null>;
 }) {
   return {
     issues: rows,
     ...(total !== undefined && { total }),
+    ...(counts !== undefined && { counts }),
     checks,
     next_cursor,
   };
@@ -171,7 +175,7 @@ export const FILL = {
   availableDisplayModes: ['inline', 'fullscreen'],
   containerDimensions: { width: 960, height: 700 },
 };
-/** `FILL` in a narrower container, as the load more tests use. */
+/** `FILL` in a narrower container, as the load more and filter tests use. */
 export const FILL_NARROW = {
   ...FILL,
   containerDimensions: { width: 600, height: 700 },

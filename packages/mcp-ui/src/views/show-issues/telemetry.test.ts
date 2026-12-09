@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import {
   capture,
   type TelemetryContext,
+  type Track,
   type ViewEvents,
   viewEvents,
 } from '../../shared/telemetry';
@@ -146,6 +147,18 @@ describe('issues events', () => {
     expect(properties.selected_count).toBe(4);
   });
 
+  it('sends a filter change, and drops a type or cached it does not know', () => {
+    expect(
+      sentOwn('mcp_app_filter_changed', { type: 'health', cached: false })
+    ).toStrictEqual({ type: 'health', cached: false });
+    expect(
+      sentOwn('mcp_app_filter_changed', {
+        type: unknown('public.secret_table'),
+        cached: unknown('yes'),
+      })
+    ).toStrictEqual({});
+  });
+
   it('sends the action and display mode of a review, and drops unknown ones', () => {
     const review = {
       outcome: 'sent' as const,
@@ -219,6 +232,13 @@ describe('issues events', () => {
       selected_count: 1,
     });
   });
+
+  it('types each event against its own schema', () => {
+    const track: Track<ViewEvents<IssuesEvents>> = () => {};
+    track('mcp_app_filter_changed', { type: 'security', cached: true });
+    // @ts-expect-error A filter is a category or `all`, not a severity.
+    track('mcp_app_filter_changed', { type: 'critical', cached: true });
+  });
 });
 
 describe('trackEffect', () => {
@@ -256,5 +276,11 @@ describe('trackEffect', () => {
         },
       ],
     ]);
+  });
+
+  it('tracks a filter change, and whether its list was cached', () => {
+    expect(
+      tracked({ type: 'trackFilterChange', filter: 'health', cached: true })
+    ).toEqual([['mcp_app_filter_changed', { type: 'health', cached: true }]]);
   });
 });

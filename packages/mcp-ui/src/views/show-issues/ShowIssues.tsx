@@ -12,10 +12,11 @@ import { ExpandIcon, RefreshIcon, SpinnerIcon } from '../../shared/icons';
 import { readViewData } from '../../shared/tool-result';
 import type { DisplayMode, Layout } from '../../shared/use-display-mode';
 import { useMcpView } from '../../shared/use-mcp-view';
+import { CategoryFilter } from './CategoryFilter';
 import { HANDED_MESSAGE } from './handoff';
 import { IssuesList } from './IssuesList';
 import type { IssueCheck } from './issues-schema';
-import { checkNotice, plural } from './labels';
+import { checkNotice, fitHeading, plural } from './labels';
 import type { ListModel, PartialList } from './list-model';
 import { LoadMore } from './LoadMore';
 import { Pager } from './Pager';
@@ -48,8 +49,8 @@ export function ShowIssues() {
     tools: () => [refreshTool(issues)],
   });
   const { display } = view;
-  // The list pane (fill layout), which shows a list that starts over (a
-  // refresh, as it starts) from the top.
+  // The list pane (fill layout), which shows a list that starts over (another
+  // filter, or a refresh as it starts) from the top.
   const pane = useRef<HTMLDivElement>(null);
   const issues = useIssues(view, {
     onRestart: () => {
@@ -74,12 +75,14 @@ export function ShowIssues() {
 function IssuesScaffold({
   layout = 'fit',
   cappedHeight,
+  heading = 'Issues',
   headerEnd,
   children,
 }: {
   layout?: Layout;
   /** The height to take in fill, when the host caps it (see `DisplayMode`). */
   cappedHeight?: number;
+  heading?: string;
   /** Follows the title in the header. */
   headerEnd?: ReactNode;
   children: ReactNode;
@@ -103,7 +106,7 @@ function IssuesScaffold({
       <div data-slot="content">
         <header data-slot="header">
           <h2 data-slot="title" id={TITLE_ID}>
-            Issues
+            {heading}
           </h2>
           {headerEnd}
         </header>
@@ -170,6 +173,8 @@ function ActiveIssues({
     <IssuesScaffold
       layout={display.layout}
       cappedHeight={display.cappedHeight}
+      // In fill, the pressed filter button names the type shown.
+      heading={fill ? undefined : fitHeading(issues.type)}
       headerEnd={
         <>
           {display.canExpand && <ExpandButton onExpand={display.expand} />}
@@ -219,7 +224,10 @@ function ActiveIssues({
   );
 }
 
-/** Fill layout's body: `main`, the list pane, which scrolls on its own. */
+/**
+ * Fill layout's body: the filter, then `main`: the list pane, which scrolls
+ * on its own.
+ */
 function FillBody({
   issues,
   rows,
@@ -236,6 +244,7 @@ function FillBody({
   const { list } = issues;
   return (
     <>
+      {issues.filter && <CategoryFilter {...issues.filter} />}
       <div data-slot="main">
         <div data-slot="list-pane" ref={pane}>
           <Notices {...list.notices} />

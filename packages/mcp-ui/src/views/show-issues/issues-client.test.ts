@@ -23,6 +23,19 @@ describe('fetchIssuesPage', () => {
     expect(mock).toHaveBeenCalledWith('app_paginate_issues', { type: 'all' });
   });
 
+  it('asks for a first page without the counts', async () => {
+    const { callTool, mock } = fakeCallTool({ issues: [] });
+    await fetchIssuesPage(callTool, {
+      type: 'security',
+      cursor: null,
+      counts: false,
+    });
+    expect(mock).toHaveBeenCalledWith('app_paginate_issues', {
+      type: 'security',
+      counts: false,
+    });
+  });
+
   it('passes the project and cursor when known', async () => {
     const { callTool, mock } = fakeCallTool({ issues: [] });
     await fetchIssuesPage(callTool, {

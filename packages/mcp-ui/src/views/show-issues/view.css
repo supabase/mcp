@@ -25,6 +25,15 @@
       var(--sb-control-compact-padding-block) +
       var(--border-width-regular)
     );
+    /* A compact button's height, borders included. `1lh` is read where
+       the property is used, in that element's line height. */
+    --sb-view-show-issues-button-height: calc(
+      1lh +
+      2 *
+      var(--sb-control-compact-padding-block) +
+      2 *
+      var(--border-width-regular)
+    );
 
     /* The parts follow the view's width, not the window's: a host may
        frame the view narrower than its iframe. */
@@ -109,6 +118,17 @@
       margin-inline-start: 0;
     }
 
+    /* What stands in for something loading: a row's lines, a filter's
+       count, the Review button. Each sets its size. */
+    :where(
+        [data-slot="skeleton"],
+        .category-filter [data-slot="count"][data-state="loading"]
+      ) {
+      border-radius: var(--border-radius-md);
+      background: var(--sb-skeleton-background);
+      animation: var(--sb-skeleton-animation);
+    }
+
     /* Checks that couldn't be read, rows that couldn't be shown. */
     :where([data-slot="notices"]) {
       display: flex;
@@ -164,9 +184,9 @@
     /* Fill layout, where the host fixes the height: the view fills the
        viewport and pads it by the host's safe area, so the selection bar,
        pinned at the bottom, clears a composer drawn over it. No frame, so
-       the content reaches the edges. Under the header, `main` takes the
-       rest of the height, and its list pane is the only thing that
-       scrolls. */
+       the content reaches the edges. Under the header and the category
+       filter, `main` takes the rest of the height, and its list pane is the
+       only thing that scrolls. */
     &:where([data-layout="fill"]) {
       position: fixed;
       inset: 0;
@@ -181,7 +201,7 @@
         block-size: 100%;
       }
 
-      :where([data-slot="header"]) {
+      :where([data-slot="header"], .category-filter) {
         flex: none;
       }
 
@@ -287,12 +307,56 @@
     :where([data-slot="skeleton-row"] [data-slot="skeleton"]) {
       inline-size: 60%;
       block-size: 0.8em;
-      border-radius: var(--border-radius-md);
-      background: var(--sb-skeleton-background);
-      animation: var(--sb-skeleton-animation);
 
       &:where([data-width="short"]) {
         inline-size: 35%;
+      }
+    }
+  }
+
+  /*
+   * The category filter in fill layout: a button per category, wrapping onto
+   * a second line in a narrow view rather than scrolling. The one shown is
+   * pressed: filled, with a border; the others are quiet until hovered.
+   */
+  :where(.category-filter) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sb-space-1);
+    padding-inline: var(--sb-view-show-issues-padding-inline);
+
+    :where([data-slot="option"]) {
+      flex: none;
+      border-color: transparent;
+      color: var(--sb-color-muted-foreground);
+
+      &:where(:hover:not(:disabled)) {
+        color: var(--sb-color-foreground);
+      }
+
+      &:where([aria-pressed="true"]) {
+        border-color: var(--sb-color-input);
+        background: var(--sb-color-muted);
+        color: var(--sb-color-foreground);
+      }
+    }
+
+    /* The category's count after its name, in figures of one width. */
+    :where([data-slot="option"] [data-slot="count"]) {
+      display: inline-flex;
+      align-items: center;
+      color: var(--sb-color-muted-foreground);
+      font-variant-numeric: tabular-nums;
+
+      /* Its check failed: a warning in place of the number. */
+      &:where([data-state="failed"]) {
+        color: var(--sb-color-warning);
+      }
+
+      /* The counts are on their way: a short number's width. */
+      &:where([data-state="loading"]) {
+        inline-size: 2ch;
+        block-size: 0.8em;
       }
     }
   }
@@ -562,13 +626,7 @@
         );
       gap: var(--sb-space-3);
       justify-items: start;
-      min-block-size: calc(
-        1lh +
-        2 *
-        var(--sb-control-compact-padding-block) +
-        2 *
-        var(--border-width-regular)
-      );
+      min-block-size: var(--sb-view-show-issues-button-height);
       font-size: var(--font-text-xs-size);
       line-height: var(--font-text-xs-line-height);
       white-space: normal;
@@ -627,17 +685,8 @@
     :where([data-slot="actions"] [data-slot="skeleton"]) {
       flex: none;
       inline-size: 14.5ch;
-      block-size: calc(
-        1lh +
-        2 *
-        var(--sb-control-compact-padding-block) +
-        2 *
-        var(--border-width-regular)
-      );
+      block-size: var(--sb-view-show-issues-button-height);
       margin-inline-start: auto;
-      border-radius: var(--border-radius-md);
-      background: var(--sb-skeleton-background);
-      animation: var(--sb-skeleton-animation);
       font-size: var(--font-text-xs-size);
       line-height: var(--font-text-xs-line-height);
 

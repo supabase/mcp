@@ -575,7 +575,7 @@ export function getDebuggingTools({
       ...debuggingToolDefs.app_paginate_issues,
       inject: { project_id },
       execute: async (
-        { project_id, type, cursor, limit },
+        { project_id, type, cursor, limit, counts },
         _ctx: ServerContext,
         observation?: ToolObservation<ObservationFact>
       ) => {
@@ -584,12 +584,15 @@ export function getDebuggingTools({
         const after =
           cursor === undefined ? undefined : decodeCursorForTool(cursor, type);
         if (!after) {
-          // A first page, which is also how the view refreshes.
+          // A first page, which is also how the view refreshes. A category's
+          // first load in the view keeps the counts it has, so it asks for
+          // none.
           return firstIssuesPage({
             debugging,
             project_id,
             type,
             limit,
+            counts,
             observation,
           });
         }
@@ -686,33 +689,34 @@ function conversationScopeOf(ctx: ServerContext) {
 
 /**
  * The first page of `type`'s issues, as `show_issues` opens the view with and
- * `app_paginate_issues` refreshes it with. Reads every category, so `counts`
- * covers the whole project whatever `type` is; the rest of the page, and the
- * issues summary it records, cover only `type`.
+ * `app_paginate_issues` refreshes it with. With `counts`, the default, reads
+ * every category, so `counts` covers the whole project whatever `type` is;
+ * without, reads only `type` and leaves `counts` out. The rest of the page,
+ * and the issues summary it records, cover only `type`.
  */
 async function firstIssuesPage({
   debugging,
   project_id,
   type,
   limit,
+  counts = true,
   observation,
 }: {
   debugging: DebuggingOperations;
   project_id: string;
   type: IssueType;
   limit: number;
+  counts?: boolean;
   observation?: ToolObservation<ObservationFact>;
 }): Promise<IssuesPage> {
-  const whole = await readIssues(debugging, project_id, 'all');
-  const result = issuesOfType(whole, type);
+  const read = await readIssues(debugging, project_id, counts ? 'all' : type);
+  const result = issuesOfType(read, type);
   observation?.record({
     kind: 'mcp_apps_issues',
     ...summarizeIssuesTelemetry(result),
   });
-  return {
-    ...pageIssues(result, { type, limit }),
-    counts: countIssues(whole),
-  };
+  const page = pageIssues(result, { type, limit });
+  return counts ? { ...page, counts: countIssues(read) } : page;
 }
 
 /** "health", "security and health", "security, performance and health". */

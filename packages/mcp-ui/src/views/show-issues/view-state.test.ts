@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Handoff } from './handoff';
-import type { IssueSummary, ParsedIssuesPage } from './issues-schema';
+import type {
+  IssueSummary,
+  IssueType,
+  ParsedIssuesPage,
+} from './issues-schema';
 import { emptySelection, issueKey } from './selection';
 import {
   type Frame,
@@ -41,10 +45,13 @@ const FIT: Frame = { layout: 'fit', pageSize: 5 };
 const FILL: Frame = { layout: 'fill', pageSize: 5 };
 const filling: ViewState = { ...initialViewState, frame: FILL };
 
-/** The opening result: `page`. */
-const deliver = (page: ParsedIssuesPage): ViewEvent => ({
+/** The opening result: `page`, for the type it was cut for. */
+const deliver = (
+  page: ParsedIssuesPage,
+  filter: IssueType = 'all'
+): ViewEvent => ({
   type: 'list',
-  event: { type: 'delivered', page, dropped: 0, canFetch: true },
+  event: { type: 'delivered', filter, page, dropped: 0, canFetch: true },
 });
 
 /** Issues 1 to `count`. */
@@ -68,10 +75,14 @@ describe('view state', () => {
       deliver({ issues: [issue], checks: [], next_cursor: null }),
       { type: 'list', event: { type: 'refresh' } }
     );
-    expect(active(state).list.listing).toEqual({ status: 'loading' });
+    expect(active(state).list.lists.all?.listing).toEqual({
+      status: 'loading',
+      refresh: true,
+    });
     expect(effects).toEqual([
       {
         type: 'fetchPage',
+        filter: 'all',
         request: { id: 1, cursor: null },
       },
     ]);
@@ -88,7 +99,7 @@ describe('view state', () => {
       initialViewState,
       deliver({ issues: [issue], checks: [], next_cursor: null })
     );
-    expect(active(state).list.listing).toMatchObject({
+    expect(active(state).list.lists.all?.listing).toMatchObject({
       status: 'ready',
       items: [issue],
     });
@@ -127,8 +138,76 @@ describe('view state', () => {
       ]);
     });
 
+    it('shares the filter shown in fill layout, which has a filter', () => {
+      expect(run(filling, toggle).effects).toEqual([
+        { type: 'trackIssueToggle', issue, selected: true, selectedCount: 1 },
+        {
+          type: 'shareSelection',
+          selection: new Map([[issueKey(issue), issue]]),
+          filter: 'all',
+        },
+      ]);
+    });
+
     it('shares nothing when clearing an empty selection', () => {
       expect(viewTransition(initialViewState, { type: 'cleared' })).toBeNull();
+    });
+
+    describe('back in fit from fill', () => {
+      const perf: IssueSummary = {
+        ...issue,
+        id: 'unindexed_foreign_keys',
+        category: 'performance',
+        title: 'Unindexed foreign keys',
+      };
+      const backInFit: ViewEvent = { type: 'reframed', frame: FIT };
+      /** Opened on `type` in fill, with `issue` and `perf` selected. */
+      const openedOn = (type: IssueType) =>
+        run(
+          filling,
+          toggle,
+          { type: 'toggled', issue: perf },
+          deliver({ issues: [issue], checks: [], next_cursor: null }, type)
+        ).state;
+
+      it('goes back to the opened filter, keeping its issues, and shares them without a filter', () => {
+        const filtered = run(openedOn('all'), {
+          type: 'list',
+          event: { type: 'select', filter: 'performance' },
+        }).state;
+        const { state, effects } = run(filtered, backInFit);
+        expect(active(state).list.active).toBe('all');
+        expect([...active(state).selection.values()]).toEqual([issue, perf]);
+        expect(effects).toEqual([
+          { type: 'shareSelection', selection: active(state).selection },
+        ]);
+      });
+
+      it('drops the selected issues the opened filter has not, even when it is shown', () => {
+        const { state, effects } = run(openedOn('security'), backInFit);
+        expect(active(state).list.active).toBe('security');
+        expect([...active(state).selection.values()]).toEqual([issue]);
+        expect(effects).toEqual([
+          {
+            type: 'shareSelection',
+            selection: new Map([[issueKey(issue), issue]]),
+          },
+        ]);
+      });
+
+      it('shares nothing on the opened filter with nothing to drop', () => {
+        const { state, effects } = run(openedOn('all'), backInFit);
+        expect(active(state).frame).toEqual(FIT);
+        expect(active(state).list.active).toBe('all');
+        expect(effects).toEqual([]);
+      });
+
+      it('keeps the filter shown on the way back to fill', () => {
+        const fit = run(openedOn('security'), backInFit).state;
+        const { state, effects } = run(fit, { type: 'reframed', frame: FILL });
+        expect(active(state).list.active).toBe('security');
+        expect(effects).toEqual([]);
+      });
     });
   });
 
@@ -218,6 +297,7 @@ describe('view state', () => {
     });
     const fetchMore = {
       type: 'fetchPage',
+      filter: 'all',
       request: { id: 1, cursor: 'c1' },
     };
 
@@ -231,7 +311,7 @@ describe('view state', () => {
       });
       expect(active(state).page).toBe(1);
       expect(effects).toEqual([fetchMore]);
-      expect(active(state).list.listing).toMatchObject({
+      expect(active(state).list.lists.all?.listing).toMatchObject({
         tail: { status: 'loading', cursor: 'c1' },
       });
     });
@@ -262,6 +342,7 @@ describe('view state', () => {
         type: 'list',
         event: {
           type: 'pageFailed',
+          filter: 'all',
           id: 1,
           message: 'Boom',
         },
@@ -275,6 +356,7 @@ describe('view state', () => {
         type: 'list',
         event: {
           type: 'pageLoaded',
+          filter: 'all',
           id: 2,
           page: { issues: [], checks: [], next_cursor: 'c2' },
           dropped: 0,
@@ -290,6 +372,7 @@ describe('view state', () => {
       expect(effects).toEqual([
         {
           type: 'fetchPage',
+          filter: 'all',
           request: { id: 3, cursor: 'c2' },
         },
       ]);
@@ -313,6 +396,7 @@ describe('view state', () => {
           type: 'list',
           event: {
             type: 'pageFailed',
+            filter: 'all',
             id: 1,
             message: 'Boom',
           },
@@ -326,8 +410,15 @@ describe('view state', () => {
       expect(effects).toEqual([]);
     });
 
-    it('starts again at the first page on a refresh', () => {
-      const again = run(filling, seven, { type: 'showPage', page: 1 }).state;
+    it('starts again at the first page on a new filter or a refresh', () => {
+      const second = run(filling, seven, { type: 'showPage', page: 1 }).state;
+      const filtered = run(second, {
+        type: 'list',
+        event: { type: 'select', filter: 'security' },
+      }).state;
+      expect(active(filtered).page).toBe(0);
+
+      const again = run(filtered, { type: 'showPage', page: 1 }).state;
       const refreshed = run(again, {
         type: 'list',
         event: { type: 'refresh' },
@@ -360,6 +451,7 @@ describe('view state', () => {
         type: 'list',
         event: {
           type: 'pageLoaded',
+          filter: 'all',
           id: 1,
           page: { issues: [issue], checks: [], next_cursor: null },
           dropped: 0,

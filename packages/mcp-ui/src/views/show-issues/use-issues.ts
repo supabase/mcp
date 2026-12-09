@@ -3,11 +3,12 @@
  * selection, the handoff and the page shown, until a newer
  * view retires this one), feeds it the host's layout as it changes, performs
  * its effects (server calls, messages and model context), and presents the
- * list for the components (`presentList`, `presentAppending`). The only
+ * list for the components (`presentLists`). The only
  * place in the view that catches errors: each failure becomes an event, and
  * the machine keeps the message in state for the components to draw.
  */
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
+import type { IssueCounts } from '@supabase/mcp-server-supabase/show-issues';
 import { useEffect, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { ToolCallError } from '../../shared/call-tool';
@@ -16,20 +17,20 @@ import { useMachine } from '../../shared/use-machine';
 import type { McpView } from '../../shared/use-mcp-view';
 import { useSupersession } from '../../shared/use-supersession';
 import {
+  activeList,
+  filterOptions,
+  knownCount,
+  listingCount,
+} from './category-lists';
+import {
   handoffFailure,
   type ReviewAction,
   SEND_FAILED_MESSAGE,
 } from './handoff';
 import { fetchIssuesPage } from './issues-client';
-import {
-  type Event,
-  type Listing,
-  PAGE_SIZE,
-  type PageRequest,
-  pageSizeFor,
-} from './issues-list';
+import { type Event, type PageRequest, pageSizeFor } from './issues-list';
 import type { IssueSummary, IssueType } from './issues-schema';
-import { type ListModel, presentAppending, presentList } from './list-model';
+import { type ListModel, presentLists } from './list-model';
 import { openingOf, promptContextOf } from './opening';
 import { reviewIssuesPrompt } from './prompts';
 import {
@@ -69,20 +70,6 @@ const frameOf = (hostContext: McpUiHostContext | undefined): Frame => ({
 /** How a page fetch ended, as the event the list machine gets. */
 type PageOutcome = Extract<Event, { type: 'pageLoaded' | 'pageFailed' }>;
 
-/** The issues in a ready listing, if known: the total, or all are loaded. */
-function listingCount(listing: Listing) {
-  if (listing.status !== 'ready') return undefined;
-  return (
-    listing.total ??
-    (listing.tail.status === 'end' ? listing.items.length : undefined)
-  );
-}
-
-/** Whether a page fetch for `listing` is on its way. */
-const loadingPage = (listing: Listing) =>
-  listing.status === 'loading' ||
-  (listing.status === 'ready' && listing.tail.status === 'loading');
-
 /** What the host and the opening data let the view load from the server. */
 export type ServerAccess =
   /** The host can call tools, and the view knows what to ask for. */
@@ -112,9 +99,32 @@ export type Selecting = {
   review: ReviewAction;
 };
 
+/** The category filter (fill layout), on a host that can load each list. */
+export type Filtering = {
+  /** The filter shown. */
+  active: IssueType;
+  /** The filters to offer: `health` only where the server has it. */
+  options: IssueType[];
+  /**
+   * Each category's issue count, from the opening result or the newest
+   * refresh. Switching filter keeps them. Cleared by a refresh until its
+   * first page is in.
+   */
+  counts?: IssueCounts;
+  /** No counts yet, and the opening result or a refresh will bring them. */
+  countsLoading: boolean;
+  /** Nothing can be filtered until the opening result is in. */
+  disabled: boolean;
+  /** Shows the list for `filter`, loading its first page if it has none. */
+  select: (filter: IssueType) => void;
+};
+
 export type ActiveIssuesView = {
   status: 'active';
-  /** The type the view opened with. */
+  /**
+   * The filter shown: the type the view opened with until it changes in
+   * fill layout, and always that type in fit.
+   */
   type: IssueType;
   /** The list as drawn. */
   list: ListModel;
@@ -129,6 +139,8 @@ export type ActiveIssuesView = {
    */
   loadMore: () => Promise<boolean>;
   retryMore: () => Promise<boolean>;
+  /** Absent where the view can't load other lists (see `ServerAccess`). */
+  filter?: Filtering;
   /**
    * Absent on a host that can neither take a message from the view nor show
    * the assistant the selection: selecting would do nothing there, so the
@@ -150,8 +162,8 @@ export type IssuesView = ActiveIssuesView | RetiredIssuesView;
  * State and actions for the issues view, from the `useMcpView` connection.
  * The type and project every page fetch asks for come from the opening data's
  * `paging` (see `openingOf`), never from the tool input. `onRestart` runs
- * when the list starts over from its top: a refresh starts (from Refresh or
- * `refresh_issues_view`).
+ * when the list shown starts over from its top: another filter is chosen, or
+ * a refresh starts (from Refresh or `refresh_issues_view`).
  */
 export function useIssues(
   view: McpView<unknown, IssuesEvents>,
@@ -176,17 +188,24 @@ export function useIssues(
     opening.status === 'opening' ? undefined : opening.pageQueryScope;
   const promptContext = promptContextOf(opening);
 
-  /** Reads one page from the server, as the event for the list machine. */
-  async function readPage(request: PageRequest): Promise<PageOutcome> {
+  /**
+   * Reads one page of the issues of `type` from the server, as the event
+   * for the list machine.
+   */
+  async function readPage(
+    request: PageRequest,
+    type: IssueType
+  ): Promise<PageOutcome> {
     const { id } = request;
     if (!callTool || !pageQueryScope) {
       return { type: 'pageFailed', id, message: NO_TOOL_CALLS_MESSAGE };
     }
     try {
       const { page, dropped } = await fetchIssuesPage(callTool, {
-        type: pageQueryScope.type,
+        type,
         cursor: request.cursor,
         projectId: pageQueryScope.projectId,
+        counts: request.counts,
       });
       return { type: 'pageLoaded', id, page, dropped };
     } catch (err) {
@@ -199,9 +218,11 @@ export function useIssues(
     }
   }
 
-  // The newest page fetch: the one the list awaits, while it awaits one
-  // (the list awaits at most one request).
-  const inflight = useRef<Promise<PageOutcome | undefined>>(undefined);
+  // Each list's newest page fetch: the one it awaits, while it awaits one
+  // (a list awaits at most one request).
+  const inflight = useRef(
+    new Map<IssueType, Promise<PageOutcome | undefined>>()
+  );
 
   /** Builds the prompt for `issues` and sends it as the user. */
   async function handOff(
@@ -241,14 +262,17 @@ export function useIssues(
     (effect, send) => {
       switch (effect.type) {
         case 'fetchPage': {
+          const { filter, request } = effect;
           // Nothing, when the machine refuses the result: it has retired,
-          // or a refresh asked again. Drawn at once (`flushSync`), so
-          // whoever waits on the fetch finds its answer on the page: Load
-          // more moves focus by what it drew.
-          const loading = readPage(effect.request).then((event) =>
-            flushSync(() => send({ type: 'list', event })) ? event : undefined
+          // or a refresh dropped the list it was for, or asked again. Drawn
+          // at once (`flushSync`), so whoever waits on the fetch finds its
+          // answer on the page: Load more moves focus by what it drew.
+          const loading = readPage(request, filter).then((event) =>
+            flushSync(() => send({ type: 'list', event: { ...event, filter } }))
+              ? event
+              : undefined
           );
-          inflight.current = loading;
+          inflight.current.set(filter, loading);
           break;
         }
         case 'sendMessage':
@@ -257,13 +281,14 @@ export function useIssues(
         // Best effort: the selection is also in the Review message, and a
         // failed update has nothing the user could do about it.
         case 'shareSelection':
-          updateModelContext?.(selectionContext(effect.selection)).catch(
-            () => {}
-          );
+          updateModelContext?.(
+            selectionContext(effect.selection, effect.filter)
+          ).catch(() => {});
           break;
         case 'clearModelContext':
           updateModelContext?.({ content: [] }).catch(() => {});
           break;
+        case 'trackFilterChange':
         case 'trackIssueToggle':
           trackEffect(track, effect);
           break;
@@ -272,14 +297,16 @@ export function useIssues(
   );
 
   /**
-   * The page fetch the list awaits, if any, as of the machine's latest
+   * The page fetch the list shown awaits, if any, as of the machine's latest
    * state: the one the event just sent asked for, or the first page already
    * on its way.
    */
   const awaited = () => {
     const latest = current();
     if (latest.status !== 'active') return undefined;
-    return loadingPage(latest.list.listing) ? inflight.current : undefined;
+    return activeList(latest.list).awaiting === undefined
+      ? undefined
+      : inflight.current.get(latest.list.active);
   };
 
   // The tool call that opened the view settles the opening listing. Sent
@@ -287,11 +314,12 @@ export function useIssues(
   const canFetch = !!callTool && !!pageQueryScope;
   useEffect(() => {
     if (opening.status === 'delivered') {
-      const { result } = opening;
+      const { result, filter } = opening;
       send({
         type: 'list',
         event: {
           type: 'delivered',
+          filter,
           page: result.data.page,
           dropped: result.dropped,
           canFetch,
@@ -300,7 +328,11 @@ export function useIssues(
     } else if (opening.status === 'failed') {
       send({
         type: 'list',
-        event: { type: 'openFailed', reason: opening.reason },
+        event: {
+          type: 'openFailed',
+          filter: opening.filter,
+          reason: opening.reason,
+        },
       });
     }
   }, [opening, canFetch, send]);
@@ -335,11 +367,13 @@ export function useIssues(
   if (state.status === 'retired') return { status: 'retired' };
 
   const { layout, pageSize } = state.frame;
-  const { listing } = state.list;
-  const list =
-    layout === 'fill'
-      ? presentAppending(listing, PAGE_SIZE)
-      : presentList(listing, state.page, pageSize);
+  const list = presentLists(state.list, layout, state.page, pageSize);
+  const { listing } = activeList(state.list);
+
+  // While the view opens, the type it was asked for, which the opening list
+  // will be filed under.
+  const active =
+    listing.status === 'opening' ? opening.filter : state.list.active;
 
   /**
    * Reloads from the first page. Tracked once the refresh's fetch settles,
@@ -347,10 +381,17 @@ export function useIssues(
    * machine refuse the refresh, or when it is refused once the view retires.
    */
   const startOver = (trigger: RefreshTrigger) => {
-    if (!send({ type: 'list', event: { type: 'refresh' } })) return undefined;
+    if (
+      !send({
+        type: 'list',
+        event: { type: 'refresh', filter: pageQueryScope?.type },
+      })
+    ) {
+      return undefined;
+    }
     onRestart?.();
-    // The reloaded list's first page: the refresh's fetch or the one already
-    // in flight.
+    // The reloaded list is the one shown now: its first page, the refresh's
+    // fetch or the one already in flight.
     const loading = awaited();
     // The view instance and display mode as of the refresh, not newer ones
     // by the time it settles.
@@ -380,9 +421,11 @@ export function useIssues(
     const { page } = outcome;
     return {
       before,
-      after:
-        page.total ??
-        (page.next_cursor === null ? page.issues.length : undefined),
+      after: knownCount(
+        page.total,
+        page.issues.length,
+        page.next_cursor === null
+      ),
       checks: page.checks,
     };
   };
@@ -404,14 +447,34 @@ export function useIssues(
       ? { kind: 'hint' }
       : undefined;
 
+  // A filter needs a host that can load each list.
+  const filter: Filtering | undefined =
+    server.kind === 'tools'
+      ? {
+          active,
+          options: filterOptions(state.list, active, hostContext),
+          counts: state.list.counts,
+          countsLoading:
+            !state.list.counts &&
+            (listing.status === 'opening' || list.refreshing),
+          disabled: listing.status === 'opening',
+          select: (filter) => {
+            if (send({ type: 'list', event: { type: 'select', filter } })) {
+              onRestart?.();
+            }
+          },
+        }
+      : undefined;
+
   /** Asks for the next page, and settles once its answer is drawn. */
   const append = async (event: { type: 'more' } | { type: 'retry' }) =>
     send({ type: 'list', event }) && (await awaited()) !== undefined;
 
   return {
     status: 'active',
-    type: pageQueryScope?.type ?? 'all',
+    type: active,
     list,
+    filter,
     previous: () => send({ type: 'showPage', page: list.page - 1 }),
     next: () => send({ type: 'showPage', page: list.page + 1 }),
     loadMore: () => append({ type: 'more' }),

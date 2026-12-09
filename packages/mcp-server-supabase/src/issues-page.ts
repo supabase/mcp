@@ -51,7 +51,8 @@ export const issuesPageSchema = z.object({
   total: countSchema,
   /**
    * Only on a first page: from `show_issues`, and from `app_paginate_issues`
-   * without a cursor, which is how the view refreshes.
+   * without a cursor, which is how the view refreshes, unless it was asked
+   * not to count (`counts: false`).
    */
   counts: issueCountsSchema.optional(),
   checks: issuesResultSchema.shape.checks,

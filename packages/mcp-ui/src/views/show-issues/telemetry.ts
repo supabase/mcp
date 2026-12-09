@@ -10,7 +10,12 @@ import {
   type OwnEvents,
   type Track,
 } from '../../shared/telemetry';
-import { categorySchema, count, severitySchema } from './issues-schema';
+import {
+  categorySchema,
+  count,
+  filterSchema,
+  severitySchema,
+} from './issues-schema';
 import type { ViewEffect } from './view-state';
 
 /**
@@ -98,6 +103,12 @@ const refreshTriggerSchema = z.enum(['user', 'agent']);
 export type RefreshTrigger = z.output<typeof refreshTriggerSchema>;
 
 export const issuesEvents = {
+  /** The category filter changed (fill layout). */
+  mcp_app_filter_changed: z.object({
+    type: filterSchema,
+    /** Whether the category's list was loaded already: no request was sent. */
+    cached: z.boolean(),
+  }),
   mcp_app_followup_sent: z.object({
     action: z.literal('review_selected'),
     outcome: z.enum(['sent', 'refused', 'invalid']),
@@ -135,7 +146,10 @@ export const issuesEvents = {
 export type IssuesEvents = typeof issuesEvents;
 
 /** The view machine's effects that are product events. */
-export type TrackedEffect = Extract<ViewEffect, { type: 'trackIssueToggle' }>;
+export type TrackedEffect = Extract<
+  ViewEffect,
+  { type: 'trackFilterChange' | 'trackIssueToggle' }
+>;
 
 /**
  * Sends the product event `effect` stands for. The issue goes out as its
@@ -144,6 +158,13 @@ export type TrackedEffect = Extract<ViewEffect, { type: 'trackIssueToggle' }>;
  */
 export function trackEffect(track: Track<IssuesEvents>, effect: TrackedEffect) {
   switch (effect.type) {
+    // The list was cached, or its first page was asked for.
+    case 'trackFilterChange':
+      track('mcp_app_filter_changed', {
+        type: effect.filter,
+        cached: effect.cached,
+      });
+      break;
     case 'trackIssueToggle': {
       const { issue } = effect;
       track('mcp_app_issue_selected', {

@@ -30,6 +30,10 @@ export function checkNotice(check: IssueCheck) {
   return check.reason ? `${text}: ${check.reason}` : `${text}.`;
 }
 
+/** Fit layout's heading, which names the type it shows ("Security issues"). */
+export const fitHeading = (type: IssueType) =>
+  type === 'all' ? 'Issues' : `${TYPE_NAMES[type]} issues`;
+
 /** "Security · Error · 3 findings", the line under an issue's title. */
 export function issueMeta(issue: IssueSummary) {
   return [

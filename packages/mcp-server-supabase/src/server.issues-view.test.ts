@@ -368,6 +368,42 @@ describe('issues view tools', () => {
     }
   );
 
+  test.each([
+    ['security', ['security']],
+    ['performance', ['performance']],
+    ['health', ['run']],
+    ['all', ['performance', 'run', 'security']],
+  ])(
+    'a first page for type %s with counts false reads only that type and has no counts',
+    async (type, advisors) => {
+      mockLints('security', [{ name: 'sec_a', level: 'WARN' }]);
+      mockLints('performance', [{ name: 'perf_a', level: 'WARN' }]);
+      const { project } = await createProjectFixture();
+      const { client } = await setupApps();
+      const read: string[] = [];
+      harness.mockServer?.events.on('request:start', ({ request }) => {
+        const advisor = new URL(request.url).pathname.match(
+          /\/advisors\/(security|performance|run)$/
+        )?.[1];
+        if (advisor) read.push(advisor);
+      });
+
+      const result = await callView(client, 'app_paginate_issues', {
+        project_id: project.id,
+        type,
+        counts: false,
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(read.sort()).toEqual(advisors);
+      const page = JSON.parse(textOf(result)) as IssuesPage;
+      expect(page).not.toHaveProperty('counts');
+      expect(page.total).toBe(
+        { security: 1, performance: 1, health: 0, all: 2 }[type]
+      );
+    }
+  );
+
   test('show_issues is an error, not 0 issues, when no check can be read', async () => {
     harness.mockServer?.use(
       http.get(`${API_URL}/v1/projects/:projectId/advisors/:category`, () =>

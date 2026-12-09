@@ -6,6 +6,7 @@
  * its own, and a row that can't be read is dropped and counted.
  */
 import type {
+  IssueCounts,
   IssueSummary,
   IssuesPage,
   PagingScope,
@@ -24,6 +25,10 @@ export type IssueKey = `${IssueCategory}:${string}`;
 
 export const issueKey = (issue: IssueSummary): IssueKey =>
   `${issue.category}:${issue.id}`;
+
+/** Whether the list of `type` has `issue`: the list of `all` has every one. */
+export const isOfType = (issue: IssueSummary, type: IssueType) =>
+  type === 'all' || issue.category === type;
 
 export const OUT_OF_STEP_MESSAGE =
   'This view and the server are out of step. Ask the assistant to show the issues again.';
@@ -52,10 +57,22 @@ const checkSchema = z.object({
   reason: optional(z.string()),
 });
 
+/**
+ * Each category's count: a number, `null` when its check failed, absent when
+ * the platform doesn't offer it. A count that can't be read is absent too.
+ */
+const countsSchema = z.object({
+  all: count,
+  security: optional(count.nullable()),
+  performance: optional(count.nullable()),
+  health: optional(count.nullable()),
+});
+
 const pageSchema = z.object({
   // Rows are read one by one below, so one bad row doesn't fail the page.
   issues: z.array(z.unknown()),
   total: optional(count),
+  counts: optional(countsSchema),
   checks: z.array(z.unknown()).catch([]),
   next_cursor: z.string().nullable().catch(null),
 });
@@ -92,6 +109,11 @@ export type ParsedIssuesPage = {
   issues: IssueSummary[];
   /** Issues that match the page's `type`. Absent rather than guessed. */
   total?: number;
+  /**
+   * How many issues each category of the whole project has, on a first page
+   * only (not after a cursor), and absent from an older server's.
+   */
+  counts?: IssueCounts;
   checks: IssueCheck[];
   /** `null` on the last page. */
   next_cursor: string | null;
@@ -183,6 +205,7 @@ type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 export type SchemaChecks = [
   Assert<Mutual<z.output<typeof issueSummarySchema>, IssueSummary>>,
   Assert<Mutual<z.output<typeof checkSchema>, IssueCheck>>,
+  Assert<Mutual<z.output<typeof countsSchema>, IssueCounts>>,
   Assert<Mutual<z.output<typeof categorySchema>, IssueCategory>>,
   Assert<IssuesPage extends ParsedIssuesPage ? true : false>,
   Assert<Required<ParsedIssuesPage> extends IssuesPage ? true : false>,
