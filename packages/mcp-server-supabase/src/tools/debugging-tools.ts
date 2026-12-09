@@ -5,6 +5,7 @@ import type {
 import { ToolCallerError, type ToolObservation } from '@supabase/mcp-utils';
 import { z } from 'zod/v4';
 import {
+  parseViewInstanceId,
   VIEW_DATA_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
 } from '../apps/index.js';
@@ -617,13 +618,6 @@ export function getDebuggingTools({
 function conversationScopeOf(ctx: ServerContext) {
   const session = ctx.mcpReq._meta?.['openai/session'];
   return typeof session === 'string' && session ? session : undefined;
-}
-
-const viewInstanceIdSchema = z.uuid();
-
-function parseViewInstanceId(value: unknown): string | undefined {
-  const parsed = viewInstanceIdSchema.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
 }
 
 /** "health", "security and health", "security, performance and health". */

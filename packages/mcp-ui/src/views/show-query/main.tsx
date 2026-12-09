@@ -1,13 +1,14 @@
 import '../../shared/base.css';
+import './view.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ShowQuery } from './ShowQuery';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
 
-// Placeholder until the results view lands.
 createRoot(root).render(
   <StrictMode>
-    <p>Query view</p>
+    <ShowQuery />
   </StrictMode>
 );

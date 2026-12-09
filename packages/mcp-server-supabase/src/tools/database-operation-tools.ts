@@ -14,10 +14,15 @@ import {
 } from '../advisories/index.js';
 import { ToolCallerError } from '@supabase/mcp-utils';
 import {
+  parseViewInstanceId,
+  VIEW_DATA_META_KEY,
+  VIEW_INSTANCE_ID_META_KEY,
+} from '../apps/index.js';
+import {
+  type QueryRunResult,
   SHOW_QUERY_ROW_LIMIT,
   type ShowQueryViewData,
 } from '../apps/show-query.js';
-import { VIEW_DATA_META_KEY } from '../apps/index.js';
 import type { ObservationFact } from '../observation.js';
 import { listExtensionsSql, listTablesSql } from '../pg-meta/index.js';
 import {
@@ -40,6 +45,10 @@ import {
   observeOperation,
 } from './confirmation.js';
 import { isDestructiveSql } from './destructive-sql.js';
+import {
+  runQueryInputSchema,
+  showQueryInputSchema,
+} from './show-query-inputs.js';
 import {
   injectableTool,
   type ToolDefs,
@@ -253,25 +262,51 @@ const executeSqlOutputSchema = z.object({
 // The result is a sentence for the model, with the view's data in `_meta`.
 const showQueryOutputSchema = z.object({});
 
+const runQueryOutputSchema = z.object({
+  rows: z.array(z.record(z.string(), z.unknown())),
+  truncated: z.boolean(),
+  ran_at: z.number(),
+  duration_ms: z.number(),
+});
+
 /** Most bytes of JSON rows `show_query` reads for its view. */
 const SHOW_QUERY_MAX_RESULT_BYTES = 1_000_000;
 
-const showQueryInputSchema = z.object({
-  project_id: z.string(),
-  sql: z
-    .string()
-    .min(1)
-    .describe(
-      'The read-only SQL to show and run. Include an ORDER BY and a LIMIT.'
-    ),
-  title: z
-    .string()
-    .trim()
-    .min(1)
-    .max(100)
-    .optional()
-    .describe('A short title for the query, such as "Newest users".'),
-});
+/**
+ * Runs SQL for a query view, read-only whatever the server's mode: the view
+ * only displays data. Keeps at most `SHOW_QUERY_ROW_LIMIT` rows.
+ */
+async function runQueryForView(
+  database: DatabaseOperations,
+  projectId: string,
+  sql: string
+): Promise<QueryRunResult> {
+  const startedAt = Date.now();
+  const rows = await database.executeSql<Record<string, unknown>>(projectId, {
+    query: sql,
+    read_only: true,
+    max_result_bytes: SHOW_QUERY_MAX_RESULT_BYTES,
+  });
+  const durationMs = Date.now() - startedAt;
+  if (!Array.isArray(rows)) {
+    throw new Error('The query did not return rows.');
+  }
+  if (
+    new TextEncoder().encode(JSON.stringify(rows)).byteLength >
+    SHOW_QUERY_MAX_RESULT_BYTES
+  ) {
+    throw new ToolCallerError(
+      'The result is larger than 1 MB. Add a LIMIT or select fewer columns.'
+    );
+  }
+  const shown = rows.slice(0, SHOW_QUERY_ROW_LIMIT);
+  return {
+    rows: shown,
+    truncated: rows.length > shown.length,
+    ran_at: startedAt,
+    duration_ms: durationMs,
+  };
+}
 
 // Appended to both raw-SQL tool descriptions (execute_sql, apply_migration),
 // which forward arbitrary SQL. Shared to prevent drift. Discourages using SQL to
@@ -361,6 +396,22 @@ export const databaseToolDefs = {
     },
     viewOnly: true,
     _meta: { ui: { resourceUri: SHOW_QUERY_UI_URI } },
+  },
+  // The view calls this by `RunQueryToolName` (see apps/show-query.ts).
+  app_run_query: {
+    description:
+      'Runs a SQL query read-only and returns its rows for the query view. Only the view calls this tool.',
+    parameters: runQueryInputSchema,
+    outputSchema: runQueryOutputSchema,
+    annotations: {
+      title: 'Run query',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    viewOnly: true,
+    _meta: { ui: { visibility: ['app'] } },
   },
 } as const satisfies ToolDefs;
 
@@ -737,50 +788,44 @@ export function getDatabaseTools({
       ...databaseToolDefs.show_query,
       inject: { project_id },
       execute: async ({ project_id, sql, title }): Promise<CallToolResult> => {
-        const startedAt = Date.now();
-        // Read-only whatever the server's mode: this tool only displays data.
-        const rows = await database.executeSql<Record<string, unknown>>(
-          project_id,
-          {
-            query: sql,
-            read_only: true,
-            max_result_bytes: SHOW_QUERY_MAX_RESULT_BYTES,
-          }
-        );
-        const durationMs = Date.now() - startedAt;
-        if (!Array.isArray(rows)) {
-          throw new Error('The query did not return rows.');
-        }
-        if (
-          new TextEncoder().encode(JSON.stringify(rows)).byteLength >
-          SHOW_QUERY_MAX_RESULT_BYTES
-        ) {
-          throw new ToolCallerError(
-            'The result is larger than 1 MB. Add a LIMIT or select fewer columns.'
-          );
-        }
-
-        const shown = rows.slice(0, SHOW_QUERY_ROW_LIMIT);
-        const truncated = rows.length > shown.length;
+        const run = await runQueryForView(database, project_id, sql);
         const viewData: ShowQueryViewData = {
           sql,
           ...(title && { title }),
-          rows: shown,
-          truncated,
-          ran_at: startedAt,
-          duration_ms: durationMs,
+          ...run,
         };
-        const count = `${shown.length} ${shown.length === 1 ? 'row' : 'rows'}`;
+        const count = `${run.rows.length} ${run.rows.length === 1 ? 'row' : 'rows'}`;
         return {
           // The model gets a summary; the rows go to the view alone.
           content: [
             {
               type: 'text',
-              text: `Opened the query view for the user. It shows ${count}${truncated ? ` (truncated to the first ${SHOW_QUERY_ROW_LIMIT})` : ''}. To read the data yourself, use execute_sql.`,
+              text: `Opened the query view for the user. It shows ${count}${run.truncated ? ` (truncated to the first ${SHOW_QUERY_ROW_LIMIT})` : ''}. To read the data yourself, use execute_sql.`,
             },
           ],
           _meta: { [VIEW_DATA_META_KEY]: viewData },
         };
+      },
+    }),
+    app_run_query: injectableTool({
+      ...databaseToolDefs.app_run_query,
+      inject: { project_id },
+      execute: async (
+        { project_id, sql },
+        ctx: ServerContext,
+        observation?: ToolObservation<ObservationFact>
+      ) => {
+        const viewInstanceId = parseViewInstanceId(
+          ctx.mcpReq._meta?.[VIEW_INSTANCE_ID_META_KEY]
+        );
+        observation?.record({
+          kind: 'mcp_apps_tool_call',
+          view: 'query',
+          ...(viewInstanceId && { view_instance_id: viewInstanceId }),
+          apps_enabled: true,
+          trigger: 'ui_refresh',
+        });
+        return runQueryForView(database, project_id, sql);
       },
     }),
   };

@@ -11,6 +11,7 @@ import {
   isSpecType,
   type ServerContext,
 } from '@modelcontextprotocol/server';
+import { z } from 'zod/v4';
 import { MODERN_PROTOCOL_VERSION } from '../types.js';
 import {
   CREATE_BRANCH_UI_URI,
@@ -114,4 +115,12 @@ export function normalizeAppsTelemetry(
   if (url.username || url.password) return;
   if (url.pathname !== '/' || url.search || url.hash) return;
   return { posthogHost: url.origin, posthogKey };
+}
+
+const viewInstanceIdSchema = z.uuid();
+
+/** The view instance ID a view sent in a request's `_meta`, if it is one. */
+export function parseViewInstanceId(value: unknown): string | undefined {
+  const parsed = viewInstanceIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }

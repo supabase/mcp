@@ -1319,11 +1319,39 @@ describe('show_query', () => {
     const { client } = await setup({ clientCapabilities: {} });
 
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).not.toContain('show_query');
-    const result = await show(client, {
-      project_id: project.id,
-      sql: 'select 1',
+    for (const name of ['show_query', 'app_run_query']) {
+      expect(tools.map((tool) => tool.name)).not.toContain(name);
+      const result = await callModernTool(client, {
+        name,
+        arguments: { project_id: project.id, sql: 'select 1' },
+      });
+      expect(result, name).toMatchObject({ isError: true });
+    }
+  });
+
+  test('app_run_query is listed for the view only, and returns the rows as JSON', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    const executeSql = vi
+      .spyOn(platform.database!, 'executeSql')
+      .mockResolvedValue(ROWS);
+
+    const { tools } = await client.listTools();
+    expect(tools.find((tool) => tool.name === 'app_run_query')?._meta).toEqual({
+      ui: { visibility: ['app'] },
     });
-    expect(result.isError).toBe(true);
+
+    const result = await callModernTool(client, {
+      name: 'app_run_query',
+      arguments: { project_id: project.id, sql: 'delete from users' },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected a result');
+    const [content] = result.content;
+    if (content?.type !== 'text') throw new Error('expected text content');
+    expect(JSON.parse(content.text)).toMatchObject({
+      rows: ROWS,
+      truncated: false,
+    });
+    expect(executeSql.mock.calls[0]?.[1]).toMatchObject({ read_only: true });
   });
 });

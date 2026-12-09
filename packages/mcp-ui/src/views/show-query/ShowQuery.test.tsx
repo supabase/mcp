@@ -1,0 +1,234 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ToolCallState } from '../../shared/use-mcp-view';
+import { ShowQuery } from './ShowQuery';
+
+const { host } = vi.hoisted(() => ({
+  host: {
+    toolCall: { status: 'loading' } as ToolCallState<unknown>,
+    callTool: undefined as
+      | ((name: string, args: Record<string, unknown>) => Promise<unknown>)
+      | undefined,
+    input: {} as Record<string, string>,
+  },
+}));
+
+vi.mock('../../shared/use-mcp-view', () => ({
+  useMcpView: () => ({
+    toolCall: host.toolCall,
+    callTool: host.callTool,
+    inputText: (key: string) => host.input[key],
+  }),
+}));
+
+afterEach(() => {
+  cleanup();
+  host.callTool = undefined;
+  host.input = {};
+});
+
+function ready(data: Record<string, unknown>) {
+  host.toolCall = {
+    status: 'ready',
+    data: { sql: 'select 1', truncated: false, ...data },
+  };
+}
+
+const run = (rows: Record<string, unknown>[]) => ({
+  rows,
+  truncated: false,
+  ran_at: 0,
+  duration_ms: 5,
+});
+
+describe('ShowQuery', () => {
+  it('shows a column per key and a row per result, with NULL for nulls', () => {
+    ready({
+      title: 'Newest users',
+      rows: [
+        { id: 1, email: 'a@example.com' },
+        { id: 2, email: null },
+      ],
+      duration_ms: 12,
+    });
+    render(<ShowQuery />);
+
+    expect(screen.getByRole('heading', { name: 'Newest users' })).toBeDefined();
+    const table = screen.getByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['id', 'email']);
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(within(table).getByText('NULL')).toBeDefined();
+    expect(screen.getByText('2 rows · 12 ms')).toBeDefined();
+  });
+
+  it('says so when the query returned no rows, with no table', () => {
+    ready({ rows: [] });
+    render(<ShowQuery />);
+
+    expect(screen.getByText('No rows returned.')).toBeDefined();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('says the rest were dropped when the result was cut', () => {
+    ready({ rows: [{ id: 1 }], truncated: true });
+    render(<ShowQuery />);
+
+    expect(screen.getByText(/Showing the first 1\./)).toBeDefined();
+  });
+
+  it('shows a tool error instead of an empty table', () => {
+    host.toolCall = { status: 'error', message: 'relation "x" does not exist' };
+    render(<ShowQuery />);
+
+    expect(screen.getByText('relation "x" does not exist')).toBeDefined();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('is busy while the query runs', () => {
+    host.toolCall = { status: 'loading' };
+    render(<ShowQuery />);
+
+    expect(screen.getByRole('region', { busy: true })).toBeDefined();
+  });
+
+  describe('the query', () => {
+    it('is hidden until shown, then sits between the header and the results', () => {
+      ready({ rows: [{ id: 1 }], sql: 'select id from users limit 1' });
+      render(<ShowQuery />);
+      expect(screen.queryByText('select id from users limit 1')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show query' }));
+
+      const sql = screen.getByText('select id from users limit 1');
+      const heading = screen.getByRole('heading');
+      const table = screen.getByRole('table');
+      expect(
+        heading.compareDocumentPosition(sql) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        sql.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        screen
+          .getByRole('button', { name: 'Hide query' })
+          .getAttribute('aria-expanded')
+      ).toBe('true');
+    });
+
+    it('numbers each line of a multi-line query', () => {
+      ready({ rows: [{ id: 1 }], sql: 'select id\nfrom users\nlimit 1' });
+      const { container } = render(<ShowQuery />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show query' }));
+
+      expect(
+        [...container.querySelectorAll('[data-slot="line"]')].map(
+          (line) => line.textContent
+        )
+      ).toEqual(['select id', 'from users', 'limit 1']);
+    });
+
+    it('hides again when toggled off', () => {
+      ready({ rows: [{ id: 1 }], sql: 'select id from users limit 1' });
+      render(<ShowQuery />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show query' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hide query' }));
+
+      expect(screen.queryByText('select id from users limit 1')).toBeNull();
+    });
+  });
+
+  describe('Run', () => {
+    it('runs the same query again and shows the new rows', async () => {
+      ready({ rows: [{ id: 1 }], sql: 'select id from users' });
+      host.input = { project_id: 'abcdefghijklmnopqrst' };
+      host.callTool = vi.fn().mockResolvedValue(run([{ id: 1 }, { id: 2 }]));
+      render(<ShowQuery />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+      await waitFor(() =>
+        expect(screen.getByText('2 rows · 5 ms')).toBeDefined()
+      );
+      expect(host.callTool).toHaveBeenCalledWith('app_run_query', {
+        sql: 'select id from users',
+        project_id: 'abcdefghijklmnopqrst',
+      });
+    });
+
+    it('sends no project_id when the tool call had none (a scoped server)', async () => {
+      ready({ rows: [], sql: 'select 1' });
+      host.callTool = vi.fn().mockResolvedValue(run([]));
+      render(<ShowQuery />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+      await waitFor(() => expect(host.callTool).toHaveBeenCalled());
+      expect(host.callTool).toHaveBeenCalledWith('app_run_query', {
+        sql: 'select 1',
+      });
+    });
+
+    it('keeps the old rows and locks Run while the query is in flight', async () => {
+      ready({ rows: [{ id: 1 }] });
+      let finish: (value: unknown) => void = () => {};
+      host.callTool = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+      render(<ShowQuery />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+      const button = screen.getByRole('button', { name: 'Run' });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByRole('table')).toBeDefined();
+      fireEvent.click(button);
+      expect(host.callTool).toHaveBeenCalledTimes(1);
+
+      await act(async () => finish(run([{ id: 9 }])));
+      expect((button as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('shows why a run failed instead of the old rows', async () => {
+      ready({ rows: [{ id: 1 }] });
+      host.callTool = vi.fn().mockRejectedValue(new Error('permission denied'));
+      render(<ShowQuery />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+      await waitFor(() =>
+        expect(screen.getByText('permission denied')).toBeDefined()
+      );
+      expect(screen.queryByRole('table')).toBeNull();
+    });
+
+    it('lets the user try again after the first run failed', async () => {
+      host.toolCall = { status: 'error', message: 'timeout' };
+      host.input = { sql: 'select 1' };
+      host.callTool = vi.fn().mockResolvedValue(run([{ one: 1 }]));
+      render(<ShowQuery />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+      await waitFor(() => expect(screen.getByRole('table')).toBeDefined());
+    });
+
+    it('is not offered when the host cannot call tools', () => {
+      ready({ rows: [{ id: 1 }] });
+      render(<ShowQuery />);
+
+      expect(screen.queryByRole('button', { name: 'Run' })).toBeNull();
+    });
+  });
+});

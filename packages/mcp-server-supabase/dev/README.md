@@ -50,6 +50,10 @@ also starts its own sequence, advancing one step per poll.
 | `show-issues:none` | no issues in any category |
 | `show-issues:category-down` | health advisors fail with a 503, so the health check is unavailable |
 | `show-issues:page-fails` | 23 issues; the first read works, then security advisors fail with a 403, so the next page or a refresh fails |
+| `show-query:many` | 60 rows of mixed types (numbers, text, booleans, timestamps, json, nulls), so the table scrolls |
+| `show-query:none` | the query returns no rows |
+| `show-query:truncated` | 1,200 rows, more than `show_query` sends, so the view says the rest were dropped |
+| `show-query:failed` | the query fails with a 400, so the tool call returns an error |
 
 Every other scenario serves a few issues (one critical, three warnings, one info-level).
 
