@@ -5,7 +5,10 @@ import type {
   McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps';
 import { useApp } from '@modelcontextprotocol/ext-apps/react';
-import { DASHBOARD_URL_META_KEY } from '@supabase/mcp-server-supabase/apps-meta-keys';
+import {
+  DASHBOARD_URL_META_KEY,
+  VIEW_INSTANCE_ID_META_KEY,
+} from '@supabase/mcp-server-supabase/apps-meta-keys';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { callTool as callServerTool, type CallTool } from './call-tool';
@@ -16,7 +19,6 @@ import {
   readTelemetryConfig,
   readToolError,
   readViewInstanceId,
-  VIEW_INSTANCE_ID_META_KEY,
 } from './tool-result';
 import { useHostStyles } from './use-host-styles';
 import {

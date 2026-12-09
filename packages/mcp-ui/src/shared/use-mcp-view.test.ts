@@ -2,9 +2,10 @@ import type {
   App,
   McpUiHostCapabilities,
 } from '@modelcontextprotocol/ext-apps';
+import { VIEW_DATA_META_KEY } from '@supabase/mcp-server-supabase/apps-meta-keys';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readViewData, VIEW_DATA_META_KEY } from './tool-result';
+import { readViewData } from './tool-result';
 import type { McpViewOptions, McpViewTool } from './use-mcp-view';
 import { useMcpView } from './use-mcp-view';
 

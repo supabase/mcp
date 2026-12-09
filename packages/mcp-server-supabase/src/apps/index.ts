@@ -51,14 +51,12 @@ export const APPS_EXTENSIONS = {
 
 export {
   DASHBOARD_URL_META_KEY,
+  TELEMETRY_META_KEY,
   VIEW_DATA_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
 } from './meta-keys.js';
 
-export {
-  normalizeAppsTelemetry,
-  TELEMETRY_META_KEY,
-} from './telemetry-config.js';
+export { normalizeAppsTelemetry } from './telemetry-config.js';
 
 /** Canonical view names shared by backend logs and frontend events. */
 export type McpAppView = McpAppsTelemetry.View;

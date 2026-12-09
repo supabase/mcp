@@ -1,15 +1,11 @@
 import type { CallToolResult } from '@modelcontextprotocol/client';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import {
+  TELEMETRY_META_KEY,
   VIEW_DATA_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
 } from '@supabase/mcp-server-supabase/apps-meta-keys';
-import {
-  normalizeAppsTelemetry,
-  TELEMETRY_META_KEY,
-} from '@supabase/mcp-server-supabase/apps-telemetry-config';
-
-export { VIEW_DATA_META_KEY, VIEW_INSTANCE_ID_META_KEY };
+import { normalizeAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry-config';
 
 const FALLBACK_ERROR = 'The tool call failed.';
 
@@ -83,9 +79,6 @@ export function readViewInstanceId(result: CallToolResult): string | undefined {
   const value = result._meta?.[VIEW_INSTANCE_ID_META_KEY];
   return typeof value === 'string' ? value : undefined;
 }
-
-/** The `_meta` key carrying the PostHog config views send product events to. */
-export { TELEMETRY_META_KEY };
 
 /**
  * The telemetry config from a tool result's `_meta`, or `undefined` unless it

@@ -7,13 +7,6 @@
  */
 import type { McpAppsTelemetry } from './telemetry.js';
 
-/**
- * Tool result `_meta` key with the PostHog config a view sends its product
- * events to. Only present when the embedder configured `appsTelemetry`.
- */
-export const TELEMETRY_META_KEY =
-  'supabase.com/telemetry' satisfies McpAppsTelemetry.MetaKey;
-
 /** A PostHog project key: the `phc_` prefix and at least one more character. */
 const POSTHOG_PROJECT_KEY = /^phc_./;
 
