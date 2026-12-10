@@ -19,7 +19,9 @@ Before setting up the MCP server, we recommend you read our [security best pract
 
 To configure the Supabase MCP server on your client, visit our [setup documentation](https://supabase.com/docs/guides/getting-started/mcp#step-2-configure-your-ai-tool). You can also generate a custom MCP URL for your project by visiting the [MCP connection tab](https://supabase.com/dashboard/project/_?showConnect=true&connectTab=mcp) in the Supabase dashboard.
 
-Your MCP client will automatically prompt you to log in to Supabase during setup. Be sure to choose the organization that contains the project you wish to work with.
+If your MCP client supports dynamic OAuth client registration, it will prompt you to log in to Supabase during setup. Choose the organization that contains the project you wish to work with. You do not need to create a personal access token (PAT) for this flow.
+
+For CI environments without browser-based login, or clients that require manually configured OAuth credentials, follow the [manual authentication instructions](https://supabase.com/docs/guides/ai-tools/mcp#manual-authentication). For CI, pass a scoped PAT in the HTTP `Authorization` header rather than relying on the environment variable alone. Keep credentials out of source control.
 
 Most MCP clients require the following information:
 
