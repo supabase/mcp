@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.0](https://github.com/supabase/mcp/compare/mcp-utils-v0.11.1...mcp-utils-v0.12.0) (2026-12-10)
+
+
+### Features
+
+* **apps:** keep MCP Apps views drain-safe during rollback ([#653](https://github.com/supabase/mcp/issues/653)) ([76ff610](https://github.com/supabase/mcp/commit/76ff6107fbc9369783001ef78568746069ddefff))
+* **mcp-apps:** add backend telemetry contract and view_instance_id ([#654](https://github.com/supabase/mcp/issues/654)) ([40870e8](https://github.com/supabase/mcp/commit/40870e8201ebfe6925559b1ded224e82f101f0b9))
+* **mcp-apps:** add the show-issues view ([#636](https://github.com/supabase/mcp/issues/636)) ([a603b3a](https://github.com/supabase/mcp/commit/a603b3a867fe7ef8ab5428b296110ca1d011912b))
+
 ## [0.11.1](https://github.com/supabase/mcp/compare/mcp-utils-v0.11.0...mcp-utils-v0.11.1) (2026-11-26)
 
 
