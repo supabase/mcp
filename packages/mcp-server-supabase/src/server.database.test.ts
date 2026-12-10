@@ -72,6 +72,82 @@ describe('tools', () => {
     );
   });
 
+  test('execute_sql does not double JSON-encode backslashes in PL/pgSQL function bodies', async () => {
+    const { client } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create or replace function public.check_backslash(val text)
+      returns boolean
+      language plpgsql
+      as $function$
+      begin
+        if left(val, 1) != E'\\\\' then
+          return false;
+        end if;
+        return true;
+      end;
+      $function$;
+    `);
+
+    const beforeHash = await project.db.query<{ hash: string }>(
+      "select md5(pg_get_functiondef('public.check_backslash(text)'::regprocedure)) as hash"
+    );
+
+    const output = await client.callTool({
+      name: 'execute_sql',
+      arguments: {
+        project_id: project.id,
+        query:
+          "select pg_get_functiondef('public.check_backslash(text)'::regprocedure) as def",
+      },
+    });
+
+    expect(output.isError).not.toBe(true);
+    const [textContent] = output.content;
+    expect(textContent?.type).toBe('text');
+    if (textContent?.type !== 'text') {
+      throw new Error('expected text content');
+    }
+
+    // Wire text should be the boundary-wrapped text directly, not JSON-wrapped
+    // a second time as {"result":"..."}.
+    expect(textContent.text.startsWith('{')).toBe(false);
+    expect(output.structuredContent).toEqual({ result: textContent.text });
+
+    const match = textContent.text.match(
+      /<untrusted-data-[0-9a-f-]+>\n([\s\S]+)\n<\/untrusted-data-[0-9a-f-]+>/
+    );
+    expect(match).not.toBeNull();
+
+    // E'\\' in SQL is encoded once in JSON as E'\\\\' (4 backslashes), not 8.
+    const rawJsonPayload = match![1]!;
+    expect(rawJsonPayload).toContain("E'\\\\\\\\'");
+    expect(rawJsonPayload).not.toContain("E'\\\\\\\\\\\\\\\\'");
+
+    const rows = JSON.parse(rawJsonPayload) as Array<{ def: string }>;
+    expect(rows).toHaveLength(1);
+
+    // Round-trip the returned CREATE OR REPLACE FUNCTION verbatim via execute_sql.
+    const roundTrip = await client.callTool({
+      name: 'execute_sql',
+      arguments: {
+        project_id: project.id,
+        query: rows[0]!.def,
+      },
+    });
+    expect(roundTrip.isError).not.toBe(true);
+
+    const afterHash = await project.db.query<{ hash: string }>(
+      "select md5(pg_get_functiondef('public.check_backslash(text)'::regprocedure)) as hash"
+    );
+    expect(afterHash.rows[0]?.hash).toBe(beforeHash.rows[0]?.hash);
+  });
+
   test('can run read queries in read-only mode', async () => {
     const { callTool } = await setup({ readOnly: true });
 
