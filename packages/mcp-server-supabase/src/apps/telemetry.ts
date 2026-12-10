@@ -10,9 +10,6 @@ export declare namespace McpAppsTelemetry {
   /** Canonical view names shared by backend logs and frontend events. */
   export type View = 'issues' | 'create_project' | 'create_branch';
 
-  /** Who asked the issues view to refresh: the user's button or the model. */
-  export type RefreshTrigger = 'user' | 'agent';
-
   /**
    * What the server sends a view under `MetaKey` when the embedder configured
    * telemetry. The key is a PostHog project key: public and write-only.

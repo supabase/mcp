@@ -203,41 +203,47 @@ describe('useMcpView', () => {
     expect(sdk.app.updateModelContext).toHaveBeenCalledWith(params);
   });
 
-  it('updates and clears viewInstanceId across host tool results', () => {
-    const { result, rerender } = view();
-    expect(result.current.viewInstanceId).toBeUndefined();
+  it('updates and clears viewInstanceId across host tool results', async () => {
+    const { result, rerender } = view({ serverTools: {} });
+    /** The view instance ID a tool call from the view sends. */
+    const viewInstanceId = async () => {
+      await result.current.callTool?.('app_paginate_issues', {});
+      const [request] = vi.mocked(sdk.app.callServerTool).mock.lastCall!;
+      return request._meta?.['supabase.com/viewInstanceId'];
+    };
+    expect(await viewInstanceId()).toBeUndefined();
 
     deliver({
       content: [{ type: 'text', text: '{"ok":true}' }],
       _meta: { 'supabase.com/viewInstanceId': 'inst-123' },
     });
-    expect(result.current.viewInstanceId).toBe('inst-123');
+    expect(await viewInstanceId()).toBe('inst-123');
 
     rerender();
-    expect(result.current.viewInstanceId).toBe('inst-123');
+    expect(await viewInstanceId()).toBe('inst-123');
 
     deliver({
       content: [{ type: 'text', text: '{"ok":true}' }],
       _meta: { 'supabase.com/viewInstanceId': 'inst-456' },
     });
-    expect(result.current.viewInstanceId).toBe('inst-456');
+    expect(await viewInstanceId()).toBe('inst-456');
 
     deliver({
       content: [{ type: 'text', text: '{"ok":true}' }],
     });
-    expect(result.current.viewInstanceId).toBeUndefined();
+    expect(await viewInstanceId()).toBeUndefined();
 
     deliver({
       content: [{ type: 'text', text: '{"ok":true}' }],
       _meta: { 'supabase.com/viewInstanceId': 'inst-789' },
     });
-    expect(result.current.viewInstanceId).toBe('inst-789');
+    expect(await viewInstanceId()).toBe('inst-789');
 
     deliver({
       content: [{ type: 'text', text: '{"ok":true}' }],
       _meta: { 'supabase.com/viewInstanceId': 42 },
     });
-    expect(result.current.viewInstanceId).toBeUndefined();
+    expect(await viewInstanceId()).toBeUndefined();
   });
 
   it('names the view on every callTool request, and adds viewInstanceId when present', async () => {

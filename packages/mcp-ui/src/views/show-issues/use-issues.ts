@@ -8,7 +8,6 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ToolCallError } from '../../shared/call-tool';
-import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import {
   EmptyMessageError,
   MessageTooLongError,
@@ -43,6 +42,7 @@ import {
   type Selection,
   selectionContext,
 } from './selection';
+import { type IssuesEvents, type RefreshTrigger } from './telemetry';
 import {
   initialViewState,
   type ViewEffect,
@@ -154,7 +154,7 @@ export type IssuesView = ActiveIssuesView | RetiredIssuesView;
  * The type and project every page fetch asks for come from the opening data's
  * `paging` (see `scope` below), never from the tool input.
  */
-export function useIssues(view: McpView<unknown>): IssuesView {
+export function useIssues(view: McpView<unknown, IssuesEvents>): IssuesView {
   const {
     toolCall,
     input,
@@ -369,7 +369,7 @@ export function useIssues(view: McpView<unknown>): IssuesView {
    * and not at all when a first-page load already in flight makes the
    * machine refuse the refresh, or when it is refused once the view retires.
    */
-  const startOver = (trigger: McpAppsTelemetry.RefreshTrigger) => {
+  const startOver = (trigger: RefreshTrigger) => {
     setPage(0);
     if (!send({ type: 'list', event: { type: 'refresh' } })) return;
     // The view instance as of the refresh, not a newer one by the time it settles.
