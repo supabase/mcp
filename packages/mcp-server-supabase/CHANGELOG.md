@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.22.0](https://github.com/supabase/mcp/compare/mcp-server-supabase-v0.21.0...mcp-server-supabase-v0.22.0) (2026-12-10)
+
+
+### Features
+
+* **apps:** keep MCP Apps views drain-safe during rollback ([#653](https://github.com/supabase/mcp/issues/653)) ([76ff610](https://github.com/supabase/mcp/commit/76ff6107fbc9369783001ef78568746069ddefff))
+* **http:** add bind address, allowed hosts, HTTP token and startup features to --http ([#680](https://github.com/supabase/mcp/issues/680)) ([6a35d3f](https://github.com/supabase/mcp/commit/6a35d3fb8f52df30c4a8b0eb7d254324dbd89485))
+* **mcp-apps:** add backend telemetry contract and view_instance_id ([#654](https://github.com/supabase/mcp/issues/654)) ([40870e8](https://github.com/supabase/mcp/commit/40870e8201ebfe6925559b1ded224e82f101f0b9))
+* **mcp-apps:** add category counts, app_get_issue and app-only tool telemetry for the issues view ([#703](https://github.com/supabase/mcp/issues/703)) ([fbb8664](https://github.com/supabase/mcp/commit/fbb866474a8a513b2379399d50b0d3379cbefef6))
+* **mcp-apps:** add the show-issues view ([#636](https://github.com/supabase/mcp/issues/636)) ([a603b3a](https://github.com/supabase/mcp/commit/a603b3a867fe7ef8ab5428b296110ca1d011912b))
+* **mcp-apps:** emit MCP Apps telemetry events from the views ([#662](https://github.com/supabase/mcp/issues/662)) ([627ee49](https://github.com/supabase/mcp/commit/627ee4968208b9ee8c4f3b23292b09e2c463d036))
+* **mcp-server-supabase:** add the SQL confirmation classifier interface ([#582](https://github.com/supabase/mcp/issues/582)) ([483ddff](https://github.com/supabase/mcp/commit/483ddff4f0f5c147327f8d3092126db761c73ef6))
+* return next steps from create_project ([#649](https://github.com/supabase/mcp/issues/649)) ([d50069c](https://github.com/supabase/mcp/commit/d50069c0f7d64ec76ef0cbd0f398d23328596391))
+
+
+### Bug Fixes
+
+* **mcp-server-supabase:** accept us-west-2 in create_project region ([#639](https://github.com/supabase/mcp/issues/639)) ([86bba25](https://github.com/supabase/mcp/commit/86bba25869260d7139027e26ba60834f823ef852))
+* **mcp-server-supabase:** confirm destructive SQL before a quoted identifier ([#663](https://github.com/supabase/mcp/issues/663)) ([57f15c8](https://github.com/supabase/mcp/commit/57f15c830046fc985f3c28aaf648d897bcd3bb52))
+* **mcp-server-supabase:** leave select into unlimited in run_notebook ([#692](https://github.com/supabase/mcp/issues/692)) ([7ebfb70](https://github.com/supabase/mcp/commit/7ebfb707c6a7ccd21e0a935b028e616769b195e3))
+* **mcp-server-supabase:** scope rls advisory to inspected schemas ([#641](https://github.com/supabase/mcp/issues/641)) ([325a660](https://github.com/supabase/mcp/commit/325a6604faa9398271695b1f977ecddd7161d81f))
+* **mcp:** stop splitting SQL statements on semicolons inside block comments ([#635](https://github.com/supabase/mcp/issues/635)) ([c67ad2e](https://github.com/supabase/mcp/commit/c67ad2e158e975627be2971cbead9708eb2c5629))
+* **pg-meta:** mark columns with a single-column unique index as unique ([#667](https://github.com/supabase/mcp/issues/667)) ([75453e3](https://github.com/supabase/mcp/commit/75453e343093631da83c5e1a00dca11800beed46))
+* **pg-meta:** stop list_tables rescanning every column for each table ([#634](https://github.com/supabase/mcp/issues/634)) ([ae07d1c](https://github.com/supabase/mcp/commit/ae07d1c9fb898a66b2d689c0e5d0d4982d134c6f))
+
 ## [0.21.0](https://github.com/supabase/mcp/compare/mcp-server-supabase-v0.20.0...mcp-server-supabase-v0.21.0) (2026-11-26)
 
 
