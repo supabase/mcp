@@ -41,6 +41,7 @@ import {
   observeOperation,
 } from './confirmation.js';
 import { isDestructiveSql } from './destructive-sql.js';
+import { applyRowLimit } from './notebook-cells.js';
 import {
   runQueryInputSchema,
   showQueryInputSchema,
@@ -281,7 +282,9 @@ async function runQueryForView(
 ): Promise<QueryRunResult> {
   const startedAt = Date.now();
   const rows = await database.executeSql<Record<string, unknown>>(projectId, {
-    query: sql,
+    // One row past the cap, so a longer result is known to be cut. A query
+    // with its own LIMIT is left as it is: the slice below still caps it.
+    query: applyRowLimit(sql, SHOW_QUERY_ROW_LIMIT + 1),
     read_only: true,
     max_result_bytes: SHOW_QUERY_MAX_RESULT_BYTES,
   });

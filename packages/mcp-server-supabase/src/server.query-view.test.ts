@@ -104,6 +104,25 @@ describe('show_query', () => {
     expect(data.truncated).toBe(true);
   });
 
+  test('asks the database for one row past the cap, unless the query has its own LIMIT', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    const executeSql = vi
+      .spyOn(platform.database!, 'executeSql')
+      .mockResolvedValue(ROWS);
+
+    await show(client, { project_id: project.id, sql: 'select * from users' });
+    await show(client, {
+      project_id: project.id,
+      sql: 'select * from users limit 5000',
+    });
+
+    expect(executeSql.mock.calls.map(([, options]) => options.query)).toEqual([
+      `select * from users limit ${SHOW_QUERY_ROW_LIMIT + 1};`,
+      'select * from users limit 5000',
+    ]);
+  });
+
   test('keeps the rows that fit in the size budget and marks the result truncated', async () => {
     const { project } = await createProjectFixture();
     const { client, platform } = await setup();
