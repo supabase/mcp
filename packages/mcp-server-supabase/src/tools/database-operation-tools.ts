@@ -14,7 +14,11 @@ import {
 } from '../advisories/index.js';
 import { ToolCallerError } from '@supabase/mcp-utils';
 import type { ObservationFact } from '../observation.js';
-import { listExtensionsSql, listTablesSql } from '../pg-meta/index.js';
+import {
+  listDataApiTablesSql,
+  listExtensionsSql,
+  listTablesSql,
+} from '../pg-meta/index.js';
 import {
   postgresExtensionSchema,
   postgresTableSchema,
@@ -462,13 +466,31 @@ export function getDatabaseTools({
             };
           }
         );
+        // Only tables the Data API roles can reach are exposed by missing RLS.
+        const rlsDisabledIds = parsedTables
+          .filter((table) => !table.rls_enabled)
+          .map((table) => table.id);
+        const reachableIds = new Set(
+          rlsDisabledIds.length > 0
+            ? (
+                await database.executeSql<{ id: number }>(project_id, {
+                  query: listDataApiTablesSql(rlsDisabledIds),
+                  read_only: true,
+                })
+              ).map((row) => row.id)
+            : []
+        );
         const advisory = selectAdvisory([
           buildRlsDisabledAdvisory(
-            parsedTables.map(({ schema, name, rls_enabled }) => ({
-              schema,
-              name,
-              rls_enabled,
-            })),
+            parsedTables
+              .filter(
+                (table) => table.rls_enabled || reachableIds.has(table.id)
+              )
+              .map(({ schema, name, rls_enabled }) => ({
+                schema,
+                name,
+                rls_enabled,
+              })),
             schemas
           ),
         ]);
