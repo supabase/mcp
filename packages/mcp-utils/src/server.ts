@@ -587,8 +587,9 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
                     name,
                     { description, annotations, parameters, _meta },
                   ]) => {
-                    const inputSchema = z.toJSONSchema(parameters, {
+                    const inputSchema = z.toJSONSchema(parameters.strict(), {
                       target: 'draft-7',
+                      io: 'input',
                     });
 
                     return {
