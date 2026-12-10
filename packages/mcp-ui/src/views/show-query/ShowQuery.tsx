@@ -46,7 +46,7 @@ type Shown =
  * which only reads. The user changes the query by asking the assistant.
  */
 export function ShowQuery() {
-  const { toolCall, callTool, inputText } = useMcpView<QueryData>(
+  const { toolCall, callToolForResult, inputText } = useMcpView<QueryData>(
     'supabase-show-query',
     {
       view: 'query' satisfies McpAppsTelemetry.View,
@@ -71,13 +71,13 @@ export function ShowQuery() {
   const shown = shownRun(toolCall, data, rerun);
 
   async function handleRun() {
-    if (!callTool || !sql || isRunning) return;
+    if (!callToolForResult || !sql || isRunning) return;
     setRerun({
       status: 'running',
       previous: shown.status === 'done' ? shown.result : undefined,
     });
     try {
-      const result = await runQuery(callTool, { sql, projectId });
+      const result = await runQuery(callToolForResult, { sql, projectId });
       setRerun({ status: 'done', result });
     } catch (error) {
       setRerun({
@@ -115,7 +115,7 @@ export function ShowQuery() {
                 {isQueryShown ? <EyeOffIcon /> : <EyeIcon />}
               </button>
             )}
-            {callTool && sql && (
+            {callToolForResult && sql && (
               <button
                 type="button"
                 data-size="sm"

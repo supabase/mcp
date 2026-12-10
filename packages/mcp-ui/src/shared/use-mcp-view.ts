@@ -12,7 +12,12 @@ import {
 } from '@supabase/mcp-server-supabase/apps-meta-keys';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { callTool as callServerTool, type CallTool } from './call-tool';
+import {
+  callTool as callServerTool,
+  type CallTool,
+  type CallToolForResult,
+  callToolForResult as callServerToolForResult,
+} from './call-tool';
 import { type SendMessage, sendMessage } from './send-message';
 import { capture, linkDestination, type Track } from './telemetry';
 import {
@@ -90,6 +95,11 @@ export type McpView<T> = {
    * connected, and when the host can't proxy tool calls.
    */
   callTool: CallTool | undefined;
+  /**
+   * `callTool`, but returns the whole result, for a view whose data is in
+   * `_meta`. Defined whenever `callTool` is.
+   */
+  callToolForResult: CallToolForResult | undefined;
   /** A string argument of the tool call, if sent and a string. */
   inputText: (key: string) => string | undefined;
   /**
@@ -250,6 +260,10 @@ export function useMcpView<T>(
   useHostStyles(app, hostContext);
 
   const hostCapabilities = app?.getHostCapabilities() ?? {};
+  const callMeta = ({ viewInstanceId }: { viewInstanceId?: string }) => ({
+    [VIEW_NAME_META_KEY]: options.view,
+    ...(viewInstanceId && { [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId }),
+  });
   return {
     toolCall: error ? { status: 'error', message: error.message } : toolCall,
     app,
@@ -262,15 +276,18 @@ export function useMcpView<T>(
     snapshotTrack,
     callTool:
       app && hostCapabilities.serverTools
-        ? (name, args) => {
-            const { viewInstanceId } = telemetry.current;
-            return callServerTool(app, name, args, {
-              [VIEW_NAME_META_KEY]: options.view,
-              ...(viewInstanceId && {
-                [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
-              }),
-            });
-          }
+        ? (name, args) =>
+            callServerTool(app, name, args, callMeta(telemetry.current))
+        : undefined,
+    callToolForResult:
+      app && hostCapabilities.serverTools
+        ? (name, args) =>
+            callServerToolForResult(
+              app,
+              name,
+              args,
+              callMeta(telemetry.current)
+            )
         : undefined,
     inputText: (key) => {
       const value = input?.[key];

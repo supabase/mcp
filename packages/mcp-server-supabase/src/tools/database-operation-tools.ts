@@ -259,13 +259,6 @@ const executeSqlOutputSchema = z.object({
 // The result is a sentence for the model, with the view's data in `_meta`.
 const showQueryOutputSchema = z.object({});
 
-const runQueryOutputSchema = z.object({
-  rows: z.array(z.record(z.string(), z.unknown())),
-  truncated: z.boolean(),
-  ran_at: z.number(),
-  duration_ms: z.number(),
-});
-
 /** Most bytes of JSON rows `show_query` sends to its view. */
 const SHOW_QUERY_MAX_RESULT_BYTES = 5_000_000;
 
@@ -306,6 +299,12 @@ async function runQueryForView(
     ran_at: startedAt,
     duration_ms: durationMs,
   };
+}
+
+/** What the model is told about a run: a count, never the rows. */
+function queryOpenedSentence(run: QueryRunResult) {
+  const count = `${run.rows.length} ${run.rows.length === 1 ? 'row' : 'rows'}`;
+  return `Opened the query view for the user. It shows ${count}${run.truncated ? ` (truncated to the first ${run.rows.length})` : ''}. To read the data yourself, use execute_sql.`;
 }
 
 // Appended to both raw-SQL tool descriptions (execute_sql, apply_migration),
@@ -400,9 +399,9 @@ export const databaseToolDefs = {
   // The view calls this by `RunQueryToolName` (see apps/show-query.ts).
   app_run_query: {
     description:
-      'Runs a SQL query read-only and returns its rows for the query view. Only the view calls this tool.',
+      'Runs a SQL query read-only for the query view, which gets the rows. Only the view calls this tool.',
     parameters: runQueryInputSchema,
-    outputSchema: runQueryOutputSchema,
+    outputSchema: showQueryOutputSchema,
     annotations: {
       title: 'Run query',
       readOnlyHint: true,
@@ -795,15 +794,9 @@ export function getDatabaseTools({
           ...(title && { title }),
           ...run,
         };
-        const count = `${run.rows.length} ${run.rows.length === 1 ? 'row' : 'rows'}`;
         return {
           // The model gets a summary; the rows go to the view alone.
-          content: [
-            {
-              type: 'text',
-              text: `Opened the query view for the user. It shows ${count}${run.truncated ? ` (truncated to the first ${run.rows.length})` : ''}. To read the data yourself, use execute_sql.`,
-            },
-          ],
+          content: [{ type: 'text', text: queryOpenedSentence(run) }],
           _meta: { [VIEW_DATA_META_KEY]: viewData },
         };
       },
@@ -812,8 +805,15 @@ export function getDatabaseTools({
     app_run_query: injectableTool({
       ...databaseToolDefs.app_run_query,
       inject: { project_id },
-      execute: ({ project_id, sql }) =>
-        runQueryForView(database, project_id, sql),
+      execute: async ({ project_id, sql }): Promise<CallToolResult> => {
+        const run = await runQueryForView(database, project_id, sql);
+        return {
+          // Like `show_query`, the rows go to the view alone: the model, if a
+          // host lets it call this tool, gets no table data.
+          content: [{ type: 'text', text: queryOpenedSentence(run) }],
+          _meta: { [VIEW_DATA_META_KEY]: run },
+        };
+      },
     }),
   };
 

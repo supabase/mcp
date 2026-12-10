@@ -9,12 +9,13 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ToolCallState } from '../../shared/use-mcp-view';
+import { VIEW_DATA_META_KEY } from '@supabase/mcp-server-supabase/apps-meta-keys';
 import { ShowQuery } from './ShowQuery';
 
 const { host } = vi.hoisted(() => ({
   host: {
     toolCall: { status: 'loading' } as ToolCallState<unknown>,
-    callTool: undefined as
+    callToolForResult: undefined as
       | ((name: string, args: Record<string, unknown>) => Promise<unknown>)
       | undefined,
     input: {} as Record<string, string>,
@@ -24,14 +25,14 @@ const { host } = vi.hoisted(() => ({
 vi.mock('../../shared/use-mcp-view', () => ({
   useMcpView: () => ({
     toolCall: host.toolCall,
-    callTool: host.callTool,
+    callToolForResult: host.callToolForResult,
     inputText: (key: string) => host.input[key],
   }),
 }));
 
 afterEach(() => {
   cleanup();
-  host.callTool = undefined;
+  host.callToolForResult = undefined;
   host.input = {};
 });
 
@@ -43,10 +44,10 @@ function ready(data: Record<string, unknown>) {
 }
 
 const run = (rows: Record<string, unknown>[]) => ({
-  rows,
-  truncated: false,
-  ran_at: 0,
-  duration_ms: 5,
+  content: [{ type: 'text', text: 'Opened the query view for the user.' }],
+  _meta: {
+    [VIEW_DATA_META_KEY]: { rows, truncated: false, ran_at: 0, duration_ms: 5 },
+  },
 });
 
 describe('ShowQuery', () => {
@@ -163,7 +164,9 @@ describe('ShowQuery', () => {
     it('runs the same query again and shows the new rows', async () => {
       ready({ rows: [{ id: 1 }], sql: 'select id from users' });
       host.input = { project_id: 'abcdefghijklmnopqrst' };
-      host.callTool = vi.fn().mockResolvedValue(run([{ id: 1 }, { id: 2 }]));
+      host.callToolForResult = vi
+        .fn()
+        .mockResolvedValue(run([{ id: 1 }, { id: 2 }]));
       render(<ShowQuery />);
 
       fireEvent.click(screen.getByRole('button', { name: 'Run' }));
@@ -171,7 +174,7 @@ describe('ShowQuery', () => {
       await waitFor(() =>
         expect(screen.getByText('2 rows · 5 ms')).toBeDefined()
       );
-      expect(host.callTool).toHaveBeenCalledWith('app_run_query', {
+      expect(host.callToolForResult).toHaveBeenCalledWith('app_run_query', {
         sql: 'select id from users',
         project_id: 'abcdefghijklmnopqrst',
       });
@@ -179,13 +182,13 @@ describe('ShowQuery', () => {
 
     it('sends no project_id when the tool call had none (a scoped server)', async () => {
       ready({ rows: [], sql: 'select 1' });
-      host.callTool = vi.fn().mockResolvedValue(run([]));
+      host.callToolForResult = vi.fn().mockResolvedValue(run([]));
       render(<ShowQuery />);
 
       fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
-      await waitFor(() => expect(host.callTool).toHaveBeenCalled());
-      expect(host.callTool).toHaveBeenCalledWith('app_run_query', {
+      await waitFor(() => expect(host.callToolForResult).toHaveBeenCalled());
+      expect(host.callToolForResult).toHaveBeenCalledWith('app_run_query', {
         sql: 'select 1',
       });
     });
@@ -193,7 +196,9 @@ describe('ShowQuery', () => {
     it('keeps the old rows and locks Run while the query is in flight', async () => {
       ready({ rows: [{ id: 1 }] });
       let finish: (value: unknown) => void = () => {};
-      host.callTool = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+      host.callToolForResult = vi.fn(
+        () => new Promise((resolve) => (finish = resolve))
+      );
       render(<ShowQuery />);
 
       fireEvent.click(screen.getByRole('button', { name: 'Run' }));
@@ -202,7 +207,7 @@ describe('ShowQuery', () => {
       expect((button as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByRole('table')).toBeDefined();
       fireEvent.click(button);
-      expect(host.callTool).toHaveBeenCalledTimes(1);
+      expect(host.callToolForResult).toHaveBeenCalledTimes(1);
 
       await act(async () => finish(run([{ id: 9 }])));
       expect((button as HTMLButtonElement).disabled).toBe(false);
@@ -210,7 +215,9 @@ describe('ShowQuery', () => {
 
     it('shows why a run failed instead of the old rows', async () => {
       ready({ rows: [{ id: 1 }] });
-      host.callTool = vi.fn().mockRejectedValue(new Error('permission denied'));
+      host.callToolForResult = vi
+        .fn()
+        .mockRejectedValue(new Error('permission denied'));
       render(<ShowQuery />);
 
       fireEvent.click(screen.getByRole('button', { name: 'Run' }));
@@ -224,7 +231,7 @@ describe('ShowQuery', () => {
     it('lets the user try again after the first run failed', async () => {
       host.toolCall = { status: 'error', message: 'timeout' };
       host.input = { sql: 'select 1' };
-      host.callTool = vi.fn().mockResolvedValue(run([{ one: 1 }]));
+      host.callToolForResult = vi.fn().mockResolvedValue(run([{ one: 1 }]));
       render(<ShowQuery />);
 
       fireEvent.click(screen.getByRole('button', { name: 'Run' }));

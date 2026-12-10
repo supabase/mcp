@@ -181,7 +181,7 @@ describe('show_query', () => {
     }
   });
 
-  test('app_run_query is listed for the view only, and returns the rows as JSON', async () => {
+  test('app_run_query is listed for the view only, and sends the rows to the view, not the model', async () => {
     const { project } = await createProjectFixture();
     const { client, platform } = await setup();
     const executeSql = vi
@@ -198,12 +198,12 @@ describe('show_query', () => {
       arguments: { project_id: project.id, sql: 'delete from users' },
     });
     if (isInputRequiredResult(result)) throw new Error('expected a result');
-    const [content] = result.content;
-    if (content?.type !== 'text') throw new Error('expected text content');
-    expect(JSON.parse(content.text)).toMatchObject({
+    expect(result._meta?.[VIEW_DATA_META_KEY]).toMatchObject({
       rows: ROWS,
       truncated: false,
     });
+    // The model reads `content`, so no row may be in it.
+    expect(JSON.stringify(result.content)).not.toContain('a@example.com');
     expect(executeSql.mock.calls[0]?.[1]).toMatchObject({ read_only: true });
   });
 });

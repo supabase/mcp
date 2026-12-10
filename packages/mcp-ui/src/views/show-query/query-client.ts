@@ -2,7 +2,8 @@ import type {
   RunQueryInput,
   RunQueryToolName,
 } from '@supabase/mcp-server-supabase/show-query';
-import type { CallTool } from '../../shared/call-tool';
+import type { CallToolForResult } from '../../shared/call-tool';
+import { readViewData } from '../../shared/tool-result';
 import { type ParsedRunResult, parseRunResult } from './query-schema';
 
 /** The app-only server tool that runs the query again for this view. */
@@ -13,7 +14,7 @@ export const RUN_QUERY_TOOL: RunQueryToolName = 'app_run_query';
  * when the call fails or the result isn't a run (see `parseRunResult`).
  */
 export async function runQuery(
-  callTool: CallTool,
+  callToolForResult: CallToolForResult,
   {
     sql,
     projectId,
@@ -29,5 +30,7 @@ export async function runQuery(
   // Set key by key, so a renamed parameter fails the type check.
   const args: RunQueryInput = { sql };
   if (projectId) args.project_id = projectId;
-  return parseRunResult(await callTool<unknown>(RUN_QUERY_TOOL, args));
+  return parseRunResult(
+    readViewData(await callToolForResult(RUN_QUERY_TOOL, args))
+  );
 }
