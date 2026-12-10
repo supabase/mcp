@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { normalizeAppsTelemetry } from './index.js';
+import { normalizeAppsTelemetry } from './telemetry-config.js';
 
 describe('normalizeAppsTelemetry', () => {
   test('keeps an https host as its origin', () => {

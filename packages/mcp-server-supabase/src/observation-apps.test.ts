@@ -12,6 +12,7 @@ import {
   DASHBOARD_URL_META_KEY,
   VIEW_DATA_META_KEY,
   VIEW_INSTANCE_ID_META_KEY,
+  VIEW_NAME_META_KEY,
 } from './apps/index.js';
 import type { ShowIssuesViewData } from './apps/show-issues.js';
 import type {
@@ -244,6 +245,10 @@ describe('MCP Apps backend telemetry observation', () => {
 
     const showCalls = toolCalls(attempts);
     expect(showCalls).toHaveLength(2);
+    expect(showCalls.map((a) => a.context)).toEqual([
+      { method: 'tools/call', tool: 'show_issues' },
+      { method: 'tools/call', tool: 'show_issues' },
+    ]);
     expect(showCalls[0]?.facts).toContainEqual({
       kind: 'mcp_apps_tool_call',
       view: 'issues',
@@ -264,7 +269,7 @@ describe('MCP Apps backend telemetry observation', () => {
     });
   });
 
-  test('distinguishes ui_refresh from cursor pagination on app_paginate_issues', async () => {
+  test('records ui on every app_paginate_issues call that names its view, with or without a cursor', async () => {
     const manyLints = Array.from({ length: 21 }, (_, i) => ({
       name: `sec_${i}`,
       title: `Issue ${i}`,
@@ -293,7 +298,10 @@ describe('MCP Apps backend telemetry observation', () => {
     const refreshed = await callModernTool(client, {
       name: 'app_paginate_issues',
       arguments: { project_id: project.id, type: 'all' },
-      _meta: { [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId },
+      _meta: {
+        [VIEW_NAME_META_KEY]: 'issues',
+        [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+      },
     });
     if (isInputRequiredResult(refreshed)) throw new Error('expected result');
     expect(refreshed._meta?.[DASHBOARD_URL_META_KEY]).toBeDefined();
@@ -306,19 +314,31 @@ describe('MCP Apps backend telemetry observation', () => {
         type: 'all',
         cursor: viewData.page.next_cursor!,
       },
-      _meta: { [VIEW_INSTANCE_ID_META_KEY]: 'not-a-uuid' },
+      _meta: {
+        [VIEW_NAME_META_KEY]: 'issues',
+        [VIEW_INSTANCE_ID_META_KEY]: 'not-a-uuid',
+      },
     });
-    await callModernTool(client, {
+    // An empty cursor is a bad cursor, not a first page.
+    const emptyCursor = await callModernTool(client, {
       name: 'app_paginate_issues',
       arguments: {
         project_id: project.id,
         type: 'all',
         cursor: '',
       },
+      _meta: { [VIEW_NAME_META_KEY]: 'issues' },
     });
+    if (isInputRequiredResult(emptyCursor)) throw new Error('expected result');
+    expect(emptyCursor.isError).toBe(true);
 
     const paginateCalls = toolCalls(attempts).slice(1);
     expect(paginateCalls).toHaveLength(3);
+    expect(paginateCalls.map((a) => a.context)).toEqual([
+      { method: 'tools/call', tool: 'app_paginate_issues' },
+      { method: 'tools/call', tool: 'app_paginate_issues' },
+      { method: 'tools/call', tool: 'app_paginate_issues' },
+    ]);
 
     expect(paginateCalls[0]?.facts).toEqual([
       {
@@ -326,7 +346,7 @@ describe('MCP Apps backend telemetry observation', () => {
         view: 'issues',
         view_instance_id: viewInstanceId,
         apps_enabled: true,
-        trigger: 'ui_refresh',
+        trigger: 'ui',
       },
       {
         kind: 'mcp_apps_issues',
@@ -346,16 +366,245 @@ describe('MCP Apps backend telemetry observation', () => {
         kind: 'mcp_apps_tool_call',
         view: 'issues',
         apps_enabled: true,
+        trigger: 'ui',
       },
     ]);
 
+    // The rejected call records the tool call but no issues summary.
     expect(paginateCalls[2]?.facts).toEqual([
       {
         kind: 'mcp_apps_tool_call',
         view: 'issues',
         apps_enabled: true,
+        trigger: 'ui',
       },
     ]);
+  });
+
+  test('records the app tool call on app_get_issue, with the view instance ID', async () => {
+    const { client, attempts, project } = await setupObserved();
+
+    const opened = await callModernTool(client, {
+      name: 'show_issues',
+      arguments: { project_id: project.id },
+    });
+    if (isInputRequiredResult(opened)) throw new Error('expected result');
+    const viewInstanceId = opened._meta?.[VIEW_INSTANCE_ID_META_KEY] as string;
+
+    const read = await callModernTool(client, {
+      name: 'app_get_issue',
+      arguments: {
+        project_id: project.id,
+        id: 'rls_disabled_in_public',
+        category: 'security',
+      },
+      _meta: {
+        [VIEW_NAME_META_KEY]: 'issues',
+        [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+      },
+    });
+    if (isInputRequiredResult(read)) throw new Error('expected result');
+    expect(read.isError).toBeFalsy();
+    // Without a usable view instance ID, the call is still recorded.
+    await callModernTool(client, {
+      name: 'app_get_issue',
+      arguments: {
+        project_id: project.id,
+        id: 'rls_disabled_in_public',
+        category: 'security',
+      },
+      _meta: {
+        [VIEW_NAME_META_KEY]: 'issues',
+        [VIEW_INSTANCE_ID_META_KEY]: 'not-a-uuid',
+      },
+    });
+
+    const [first, second] = toolCalls(attempts).slice(1);
+    expect(first?.context).toEqual({
+      method: 'tools/call',
+      tool: 'app_get_issue',
+    });
+    expect(second?.context).toEqual({
+      method: 'tools/call',
+      tool: 'app_get_issue',
+    });
+    expect(first?.facts).toEqual([
+      {
+        kind: 'mcp_apps_tool_call',
+        view: 'issues',
+        view_instance_id: viewInstanceId,
+        apps_enabled: true,
+        trigger: 'ui',
+      },
+    ]);
+    expect(second?.facts).toEqual([
+      {
+        kind: 'mcp_apps_tool_call',
+        view: 'issues',
+        apps_enabled: true,
+        trigger: 'ui',
+      },
+    ]);
+    // Payload-free: no object, schema or table name, and no description.
+    expect(JSON.stringify([first?.facts, second?.facts])).not.toMatch(
+      /SECRET|public|rls_disabled/
+    );
+  });
+
+  test('records ui with no view for an app-only tool called without a view name', async () => {
+    const { client, attempts, project } = await setupObserved();
+
+    const viewInstanceId = crypto.randomUUID();
+    const result = await callModernTool(client, {
+      name: 'app_get_issue',
+      arguments: {
+        project_id: project.id,
+        id: 'rls_disabled_in_public',
+        category: 'security',
+      },
+      _meta: { [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected result');
+    expect(result.isError).toBeFalsy();
+
+    const [call] = toolCalls(attempts);
+    expect(call?.facts.filter((f) => f.kind === 'mcp_apps_tool_call')).toEqual([
+      {
+        kind: 'mcp_apps_tool_call',
+        view_instance_id: viewInstanceId,
+        apps_enabled: true,
+        trigger: 'ui',
+      },
+    ]);
+  });
+
+  test('treats an unknown or malformed view name as absent and still runs the tool', async () => {
+    const { client, attempts, project } = await setupObserved();
+
+    for (const view of ['nope', 42, null, ['issues'], { name: 'issues' }]) {
+      const result = await callModernTool(client, {
+        name: 'app_get_issue',
+        arguments: {
+          project_id: project.id,
+          id: 'rls_disabled_in_public',
+          category: 'security',
+        },
+        _meta: { [VIEW_NAME_META_KEY]: view },
+      });
+      if (isInputRequiredResult(result)) throw new Error('expected result');
+      expect(result.isError, JSON.stringify(view)).toBeFalsy();
+    }
+
+    const calls = toolCalls(attempts);
+    expect(calls).toHaveLength(5);
+    for (const call of calls) {
+      expect(call.facts.filter((f) => f.kind === 'mcp_apps_tool_call')).toEqual(
+        [{ kind: 'mcp_apps_tool_call', apps_enabled: true, trigger: 'ui' }]
+      );
+    }
+  });
+
+  test('records ui for a tool with no UI metadata when the request names a view', async () => {
+    const { client, attempts } = await setupObserved();
+
+    const result = await callModernTool(client, {
+      name: 'list_projects',
+      arguments: {},
+      _meta: { [VIEW_NAME_META_KEY]: 'create_project' },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected result');
+    expect(result.isError).toBeFalsy();
+
+    const [call] = toolCalls(attempts);
+    expect(call?.context).toEqual({
+      method: 'tools/call',
+      tool: 'other',
+    });
+    expect(call?.facts).toEqual([
+      {
+        kind: 'mcp_apps_tool_call',
+        view: 'create_project',
+        apps_enabled: true,
+        trigger: 'ui',
+      },
+    ]);
+  });
+
+  test('records one ui fact and mints no view instance ID for a view-opening tool that names a view', async () => {
+    const { client, attempts, project } = await setupObserved();
+    const viewInstanceId = crypto.randomUUID();
+
+    const result = await callModernTool(client, {
+      name: 'show_issues',
+      arguments: { project_id: project.id },
+      _meta: {
+        [VIEW_NAME_META_KEY]: 'issues',
+        [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+      },
+    });
+    if (isInputRequiredResult(result)) throw new Error('expected result');
+    expect(result.isError).toBeFalsy();
+    expect(result._meta?.[VIEW_INSTANCE_ID_META_KEY]).toBeUndefined();
+
+    const [call] = toolCalls(attempts);
+    const appFacts = call?.facts.filter((f) => f.kind === 'mcp_apps_tool_call');
+    expect(appFacts).toEqual([
+      {
+        kind: 'mcp_apps_tool_call',
+        view: 'issues',
+        view_instance_id: viewInstanceId,
+        apps_enabled: true,
+        trigger: 'ui',
+      },
+    ]);
+  });
+
+  test('records apps_enabled=false on app-only tools called during rollback drain', async () => {
+    const { client, attempts, project } = await setupObserved({
+      experimentalApps: false,
+    });
+    // A view opened before the rollback still sends its ID.
+    const viewInstanceId = crypto.randomUUID();
+
+    for (const request of [
+      {
+        name: 'app_paginate_issues',
+        arguments: { project_id: project.id, type: 'all' },
+      },
+      {
+        name: 'app_get_issue',
+        arguments: {
+          project_id: project.id,
+          id: 'rls_disabled_in_public',
+          category: 'security',
+        },
+      },
+    ]) {
+      const result = await callModernTool(client, {
+        ...request,
+        _meta: {
+          [VIEW_NAME_META_KEY]: 'issues',
+          [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+        },
+      });
+      if (isInputRequiredResult(result)) throw new Error('expected result');
+      expect(result.isError, request.name).toBeFalsy();
+    }
+
+    const calls = toolCalls(attempts);
+    expect(calls.map((a) => a.context)).toEqual([
+      { method: 'tools/call', tool: 'app_paginate_issues' },
+      { method: 'tools/call', tool: 'app_get_issue' },
+    ]);
+    for (const call of calls) {
+      expect(call.facts[0]).toEqual({
+        kind: 'mcp_apps_tool_call',
+        view: 'issues',
+        view_instance_id: viewInstanceId,
+        apps_enabled: false,
+        trigger: 'ui',
+      });
+    }
   });
 
   test('skips view_instance_id on input_required and mints it on completed create_branch', async () => {
@@ -377,6 +626,10 @@ describe('MCP Apps backend telemetry observation', () => {
     });
     expect(isInputRequiredResult(elicitation)).toBe(true);
     const firstCreateAttempt = toolCalls(attempts)[0];
+    expect(firstCreateAttempt?.context).toEqual({
+      method: 'tools/call',
+      tool: 'create_project',
+    });
     expect(firstCreateAttempt?.facts).toContainEqual({
       kind: 'mcp_apps_tool_call',
       view: 'create_project',
@@ -420,6 +673,38 @@ describe('MCP Apps backend telemetry observation', () => {
       apps_enabled: true,
       trigger: 'agent',
     });
+  });
+
+  test('names the tools of MCP Apps views in the context and leaves other tools as other', async () => {
+    const { client, attempts, project } = await setupObserved();
+
+    for (const request of [
+      { name: 'show_issues', arguments: { project_id: project.id } },
+      {
+        name: 'app_paginate_issues',
+        arguments: { project_id: project.id, type: 'all' },
+      },
+      {
+        name: 'app_get_issue',
+        arguments: {
+          project_id: project.id,
+          id: 'rls_disabled_in_public',
+          category: 'security',
+        },
+      },
+      { name: 'get_issues', arguments: { project_id: project.id } },
+      { name: 'list_projects', arguments: {} },
+    ]) {
+      await callModernTool(client, request);
+    }
+
+    expect(toolCalls(attempts).map((a) => a.context)).toEqual([
+      { method: 'tools/call', tool: 'show_issues' },
+      { method: 'tools/call', tool: 'app_paginate_issues' },
+      { method: 'tools/call', tool: 'app_get_issue' },
+      { method: 'tools/call', tool: 'other' },
+      { method: 'tools/call', tool: 'other' },
+    ]);
   });
 
   test('records advisor summary on get_issues and get_advisors', async () => {

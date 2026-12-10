@@ -5,6 +5,11 @@ import type {
   McpUiHostContext,
 } from '@modelcontextprotocol/ext-apps';
 import { useApp } from '@modelcontextprotocol/ext-apps/react';
+import {
+  DASHBOARD_URL_META_KEY,
+  VIEW_INSTANCE_ID_META_KEY,
+  VIEW_NAME_META_KEY,
+} from '@supabase/mcp-server-supabase/apps-meta-keys';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { callTool as callServerTool, type CallTool } from './call-tool';
@@ -15,14 +20,9 @@ import {
   readTelemetryConfig,
   readToolError,
   readViewInstanceId,
-  VIEW_INSTANCE_ID_META_KEY,
 } from './tool-result';
 import { useHostStyles } from './use-host-styles';
-import {
-  registerViewTool,
-  type ViewTool,
-  type ViewToolHandle,
-} from './view-tools';
+import { type McpViewTool, useViewTools } from './use-view-tools';
 
 export type ToolCallState<T> =
   | { status: 'loading' }
@@ -39,15 +39,6 @@ export type ToolCallState<T> =
 export type UpdateModelContext = (
   params: Parameters<App['updateModelContext']>[0]
 ) => Promise<void>;
-
-/** A view tool (see `view-tools.ts`) as the view has it in one render. */
-export type McpViewTool = ViewTool & {
-  /**
-   * Hides the tool from the host for good: once a render says so, it is never
-   * enabled again.
-   */
-  disabled?: boolean;
-};
 
 export type McpViewOptions<T> = {
   /** The view's name in product telemetry, shared with the server's logs. */
@@ -184,32 +175,21 @@ export function useMcpView<T>(
     [trackWith]
   );
 
-  // `tools` as of the latest render: calls run its handlers, and a tool it
-  // disables stays disabled.
-  const latestTools = useRef(options.tools);
-  // All of them, so disabling reaches each: `<StrictMode>` creates the app
-  // twice in development.
-  const registrations = useRef<{ name: string; handle: ViewToolHandle }[]>([]);
-  const disabledTools = useRef(new Set<string>());
-  useEffect(() => {
-    latestTools.current = options.tools;
-    for (const tool of options.tools?.() ?? []) {
-      if (!tool.disabled || disabledTools.current.has(tool.name)) continue;
-      disabledTools.current.add(tool.name);
-      for (const { name, handle } of registrations.current) {
-        if (name === tool.name) handle.disable();
-      }
-    }
-  });
+  // Before `useApp`, so its effect registers the tools with what this
+  // render disabled.
+  const registerTools = useViewTools({ tools: options.tools });
 
   const { app, error } = useApp({
     appInfo: { name, version: '0.0.0' },
     capabilities: { availableDisplayModes: ['inline'] },
+    // Runs before the app connects: every listener and tool set here is in
+    // place for the handshake, so no notification after it is missed.
     onAppCreated: (app) => {
-      app.ontoolinput = ({ arguments: args }) => setInput(args);
-      app.ontoolresult = (result) => {
-        // DASHBOARD_URL_META_KEY in mcp-server-supabase `src/apps/index.ts`.
-        const metaUrl = result._meta?.['supabase.com/dashboardUrl'];
+      app.addEventListener('toolinput', ({ arguments: args }) =>
+        setInput(args)
+      );
+      app.addEventListener('toolresult', (result) => {
+        const metaUrl = result._meta?.[DASHBOARD_URL_META_KEY];
         if (typeof metaUrl === 'string') setDashboardUrl(metaUrl);
         const instanceId = readViewInstanceId(result);
         telemetry.current.viewInstanceId = instanceId;
@@ -230,33 +210,25 @@ export function useMcpView<T>(
         } catch (err) {
           setToolCall({ status: 'error', message: String(err) });
         }
-      };
+      });
       // Without this, a cancelled call (by the user or host) would leave the
       // view loading forever.
-      app.ontoolcancelled = ({ reason }) => {
+      app.addEventListener('toolcancelled', ({ reason }) => {
         setToolCall({ status: 'cancelled', reason });
-      };
-      app.onhostcontextchanged = (changed) =>
-        setHostContext((current) => ({ ...current, ...changed }));
-      for (const tool of latestTools.current?.() ?? []) {
-        const handle = registerViewTool(app, {
-          name: tool.name,
-          description: tool.description,
-          handler: () =>
-            (
-              latestTools.current?.().find(({ name }) => name === tool.name) ??
-              tool
-            ).handler(),
-        });
-        registrations.current.push({ name: tool.name, handle });
-        if (disabledTools.current.has(tool.name)) handle.disable();
-      }
+      });
+      // The SDK has merged the notification's fields into `getHostContext()`.
+      app.addEventListener('hostcontextchanged', () =>
+        setHostContext(app.getHostContext())
+      );
+      registerTools(app);
     },
   });
 
+  // The host context sent with the handshake.
   useEffect(() => {
     telemetry.current.app = app ?? undefined;
-    if (app) setHostContext((current) => app.getHostContext() ?? current);
+    const context = app?.getHostContext();
+    if (context) setHostContext(context);
   }, [app]);
 
   // Once per view instance: not again on a re-render or under <StrictMode>,
@@ -290,18 +262,15 @@ export function useMcpView<T>(
     snapshotTrack,
     callTool:
       app && hostCapabilities.serverTools
-        ? (name, args) =>
-            callServerTool(
-              app,
-              name,
-              args,
-              telemetry.current.viewInstanceId
-                ? {
-                    [VIEW_INSTANCE_ID_META_KEY]:
-                      telemetry.current.viewInstanceId,
-                  }
-                : undefined
-            )
+        ? (name, args) => {
+            const { viewInstanceId } = telemetry.current;
+            return callServerTool(app, name, args, {
+              [VIEW_NAME_META_KEY]: options.view,
+              ...(viewInstanceId && {
+                [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+              }),
+            });
+          }
         : undefined,
     inputText: (key) => {
       const value = input?.[key];

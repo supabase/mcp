@@ -13,11 +13,7 @@ import {
   selectAdvisory,
 } from '../advisories/index.js';
 import { ToolCallerError } from '@supabase/mcp-utils';
-import {
-  parseViewInstanceId,
-  VIEW_DATA_META_KEY,
-  VIEW_INSTANCE_ID_META_KEY,
-} from '../apps/index.js';
+import { VIEW_DATA_META_KEY } from '../apps/index.js';
 import {
   type QueryRunResult,
   SHOW_QUERY_ROW_LIMIT,
@@ -564,7 +560,8 @@ export function getDatabaseTools({
               schema,
               name,
               rls_enabled,
-            }))
+            })),
+            schemas
           ),
         ]);
 
@@ -808,26 +805,12 @@ export function getDatabaseTools({
         };
       },
     }),
+    // `withAppView` records the view's call, since the tool is app-only.
     app_run_query: injectableTool({
       ...databaseToolDefs.app_run_query,
       inject: { project_id },
-      execute: async (
-        { project_id, sql },
-        ctx: ServerContext,
-        observation?: ToolObservation<ObservationFact>
-      ) => {
-        const viewInstanceId = parseViewInstanceId(
-          ctx.mcpReq._meta?.[VIEW_INSTANCE_ID_META_KEY]
-        );
-        observation?.record({
-          kind: 'mcp_apps_tool_call',
-          view: 'query',
-          ...(viewInstanceId && { view_instance_id: viewInstanceId }),
-          apps_enabled: true,
-          trigger: 'ui_refresh',
-        });
-        return runQueryForView(database, project_id, sql);
-      },
+      execute: ({ project_id, sql }) =>
+        runQueryForView(database, project_id, sql),
     }),
   };
 

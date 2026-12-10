@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { Features } from 'lightningcss';
 import { defineConfig } from 'vite';
@@ -14,8 +15,25 @@ const views = existsSync('src/views') ? readdirSync('src/views') : [];
 // Environment names can't contain `-`.
 const envName = (view: string) => view.replaceAll('-', '_');
 
+/**
+ * Server source the views import at runtime, bundled into each view (see the
+ * `paths` in `tsconfig.json`). `vitest.config.ts` uses these too.
+ */
+export const serverSourceAliases = {
+  '@supabase/mcp-server-supabase/apps-meta-keys': fileURLToPath(
+    new URL('../mcp-server-supabase/src/apps/meta-keys.ts', import.meta.url)
+  ),
+  '@supabase/mcp-server-supabase/apps-telemetry-config': fileURLToPath(
+    new URL(
+      '../mcp-server-supabase/src/apps/telemetry-config.ts',
+      import.meta.url
+    )
+  ),
+};
+
 export default defineConfig({
   plugins: [react(), viteSingleFile()],
+  resolve: { alias: serverSourceAliases },
   css: {
     // The minifier (lightningcss) would otherwise rewrite `light-dark()` into a
     // `prefers-color-scheme` polyfill, which ignores the theme the host sets

@@ -23,6 +23,7 @@ import {
   clientSupportsApps,
   normalizeAppsTelemetry,
 } from './apps/index.js';
+import type { McpAppsTelemetry } from './apps/telemetry.js';
 import { withAppView } from './apps/with-app-view.js';
 import { createContentApiClient } from './content-api/index.js';
 import type { SupabasePlatform } from './platform/types.js';
@@ -51,7 +52,9 @@ import { getStorageTools } from './tools/storage-tools.js';
 import { viewOnlyToolSet, writeToolSet } from './tools/tool-schemas.js';
 import {
   CURRENT_ELICITATION_TOOLS,
+  CURRENT_VIEW_TOOLS,
   type ElicitationToolName,
+  type ViewToolName,
   type FeatureGroup,
 } from './types.js';
 import { DEFAULT_DASHBOARD_URL, parseFeatureGroups } from './util.js';
@@ -119,12 +122,7 @@ export type SupabaseMcpServerOptions = {
    * unless `experimentalApps` is also true. The server never reads environment
    * variables for this; the embedder passes it in.
    */
-  appsTelemetry?: {
-    /** PostHog ingest origin, e.g. `https://us.i.posthog.com`. */
-    posthogHost: string;
-    /** PostHog project API key (public, write-only). */
-    posthogKey: string;
-  };
+  appsTelemetry?: McpAppsTelemetry.Config;
 
   /**
    * Features to enable.
@@ -353,10 +351,7 @@ function buildSupabaseMcpServer(
     },
     onToolCall,
     observer,
-    classifyTool: (name) =>
-      (CURRENT_ELICITATION_TOOLS as readonly string[]).includes(name)
-        ? (name as ElicitationToolName)
-        : 'other',
+    classifyTool: (name) => (isNamedObservedTool(name) ? name : 'other'),
     requestState: verificationCodec && {
       // The codec checks the MAC before expiry, so 'expired' means an
       // authentic token. Every other failure still becomes the SDK's -32602.
@@ -612,20 +607,14 @@ function buildSupabaseMcpServer(
           continue;
         }
 
-        let next = tool;
-        if (isViewOnly && !showApps) {
-          // Keep view-only tools callable during rollback drain for open views and cached tool lists.
-          next = { ...next, hidden: true };
-        }
-        next = withAppView(next, {
+        // Keep view-only tools callable during rollback drain for open views and cached tool lists.
+        const hidden = isViewOnly && !showApps;
+        tools[name] = withAppView(hidden ? { ...tool, hidden: true } : tool, {
           appsEnabled: showApps,
           supportsApps,
           dashboardUrl,
           telemetry: appsTelemetry,
         });
-        if (next !== tool) {
-          tools[name] = next;
-        }
       }
 
       return tools;
@@ -633,6 +622,18 @@ function buildSupabaseMcpServer(
   });
 
   return server;
+}
+
+/** The tools observation names; every other tool is `'other'`. */
+const NAMED_OBSERVED_TOOLS: ReadonlySet<string> = new Set([
+  ...CURRENT_ELICITATION_TOOLS,
+  ...CURRENT_VIEW_TOOLS,
+]);
+
+function isNamedObservedTool(
+  name: string
+): name is ElicitationToolName | ViewToolName {
+  return NAMED_OBSERVED_TOOLS.has(name);
 }
 
 function isNonEmpty<T>(items: readonly T[]): items is readonly [T, ...T[]] {
