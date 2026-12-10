@@ -14,11 +14,13 @@ export type ContentApiClient = {
 
 export async function createContentApiClient(
   url: string,
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
+  options?: { timeoutMs?: number }
 ): Promise<ContentApiClient> {
   const graphqlClient = new GraphQLClient({
     url,
     headers,
+    timeoutMs: options?.timeoutMs,
   });
 
   return {

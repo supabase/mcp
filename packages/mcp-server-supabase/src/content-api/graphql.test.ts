@@ -204,4 +204,39 @@ describe('graphql client', () => {
       expect(isToolCallerError(error)).toBe(callerError);
     }
   );
+
+  it('aborts hanging requests once timeoutMs elapses', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) {
+            return;
+          }
+          if (signal.aborted) {
+            reject(signal.reason);
+            return;
+          }
+          signal.addEventListener(
+            'abort',
+            () => {
+              reject(signal.reason);
+            },
+            { once: true }
+          );
+        })
+    );
+
+    const graphqlClient = new GraphQLClient({
+      url: 'https://content.example.com/graphql',
+      timeoutMs: 20,
+    });
+
+    const error = await graphqlClient
+      .query({ query: '{ schema }' })
+      .catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(isToolCallerError(error)).toBe(false);
+  });
 });
