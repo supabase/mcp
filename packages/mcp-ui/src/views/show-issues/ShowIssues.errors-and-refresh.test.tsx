@@ -390,6 +390,20 @@ describe('ShowIssues', () => {
       expect(host.log).toEqual(['registered refresh_issues_view', 'connected']);
     });
 
+    it('reloads nothing while the view opens, and the opening result still lands', async () => {
+      const view = renderView();
+
+      await expect(callViewTool()).resolves.toEqual({
+        content: [{ type: 'text', text: 'The issues view did not reload.' }],
+        isError: true,
+      });
+      expect(callTool).not.toHaveBeenCalled();
+
+      manyIssues();
+      view.rerender();
+      expect(view.range()).toBe('1–5 of 23');
+    });
+
     it("says it can't reload on a host without tool calls", async () => {
       host.callTool = undefined;
       manyIssues();

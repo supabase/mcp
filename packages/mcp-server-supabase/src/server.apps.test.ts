@@ -531,6 +531,87 @@ describe('OpenAI plugin extensions', () => {
     expect(await linkedViewUris(client)).toEqual([...VIEW_URIS].sort());
   });
 
+  test.each([
+    {
+      name: 'flag off: the issues view is inline only',
+      openaiPluginExtensions: false,
+      preference: {},
+      availableDisplayModes: ['inline'],
+      declared: 'inline',
+    },
+    {
+      name: 'flag on: the issues view prefers fullscreen and keeps inline',
+      openaiPluginExtensions: true,
+      preference: { preferredDisplayMode: 'fullscreen' },
+      availableDisplayModes: ['fullscreen', 'inline'],
+      declared: 'fullscreen inline',
+    },
+  ])(
+    '$name',
+    async ({
+      openaiPluginExtensions,
+      preference,
+      availableDisplayModes,
+      declared,
+    }) => {
+      const { client } = await harness.setupModern({
+        experimentalApps: true,
+        openaiPluginExtensions,
+        clientCapabilities: APPS_CLIENT_CAPABILITIES,
+      });
+
+      const expectedMeta = {
+        ui: {
+          csp: { connectDomains: [], resourceDomains: [] },
+          prefersBorder: false,
+          permissions: { clipboardWrite: {} },
+          ...preference,
+        },
+        'openai/ui': { availableDisplayModes },
+      };
+
+      const { resources } = await client.listResources();
+      const listed = resources.find((r) => r.uri === SHOW_ISSUES_UI_URI);
+      expect(listed?._meta).toEqual(expectedMeta);
+
+      const { contents } = await client.readResource({
+        uri: SHOW_ISSUES_UI_URI,
+      });
+      const [content] = contents;
+      expect(content?._meta).toEqual(expectedMeta);
+      const html = content && 'text' in content ? content.text : '';
+      const markers = [
+        ...html.matchAll(
+          /<meta name="supabase-display-modes" content="([^"]*)"/g
+        ),
+      ].map(([, modes]) => modes);
+      expect(markers).toEqual([declared]);
+    }
+  );
+
+  test('flag on leaves the other views inline only', async () => {
+    const { client } = await harness.setupModern({
+      experimentalApps: true,
+      openaiPluginExtensions: true,
+      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+    });
+
+    for (const uri of [CREATE_PROJECT_UI_URI, CREATE_BRANCH_UI_URI]) {
+      const { contents } = await client.readResource({ uri });
+      const [content] = contents;
+      expect(content?._meta?.['openai/ui'], uri).toEqual({
+        availableDisplayModes: ['inline'],
+      });
+      expect(content?._meta?.ui, uri).not.toHaveProperty(
+        'preferredDisplayMode'
+      );
+      const html = content && 'text' in content ? content.text : '';
+      expect(html, uri).not.toContain(
+        'name="supabase-display-modes" content="fullscreen'
+      );
+    }
+  });
+
   test('flag on grants nothing without the MCP Apps capability', async () => {
     const incapable = await harness.setupModern({
       experimentalApps: true,
