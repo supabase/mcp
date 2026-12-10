@@ -153,6 +153,7 @@ function recordUiCall(
 /** Every view name; the object type keeps this list in step with `McpAppView`. */
 const MCP_APP_VIEWS = {
   issues: true,
+  query: true,
   create_project: true,
   create_branch: true,
 } satisfies Record<McpAppView, true>;

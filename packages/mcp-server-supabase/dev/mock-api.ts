@@ -82,6 +82,8 @@ type Scenario = {
   branchStatuses: BranchStatus[];
   /** Advisor lints behind the issues tools. */
   issues: 'few' | 'many' | 'none';
+  /** What `POST /v1/projects/{ref}/database/query` returns: one row, 60 rows, none, 1,200 rows (more than `show_query` sends), or a failure. */
+  query: 'one' | 'many' | 'none' | 'too-many' | 'failed';
   /** Advisor reads that fail: each `[category, status, message, after]` entry fails that category's reads with `status` and `message` once its first `after` reads (default 0) have succeeded. */
   advisorErrors?: AdvisorErrors;
 };
@@ -106,6 +108,7 @@ const BASE_SCENARIO: Omit<Scenario, 'description'> = {
   projectStatuses: HAPPY_PROJECT,
   branchStatuses: HAPPY_BRANCH,
   issues: 'few',
+  query: 'one',
 };
 
 const scenarioOverrides: Record<string, ScenarioOverrides> = {
@@ -203,6 +206,25 @@ const scenarioOverrides: Record<string, ScenarioOverrides> = {
       '23 issues; the first read works, then security advisors fail with a 403, so loading the next page or refreshing fails',
     issues: 'many',
     advisorErrors: [['security', 403, 'Access denied (mock)', 1]],
+  },
+  'show-query:many': {
+    description:
+      '60 rows of mixed types (numbers, text, booleans, timestamps, json and nulls), so the table scrolls',
+    query: 'many',
+  },
+  'show-query:none': {
+    description: 'The query returns no rows',
+    query: 'none',
+  },
+  'show-query:truncated': {
+    description:
+      '1,200 rows, more than show_query sends, so the view says the rest were dropped',
+    query: 'too-many',
+  },
+  'show-query:failed': {
+    description:
+      'The query fails with a 400, so the tool call returns an error',
+    query: 'failed',
   },
 };
 
@@ -539,10 +561,42 @@ route('GET', '/v1/projects/{ref}/api-keys/legacy', () => ({
   body: { enabled: true } satisfies Schemas['LegacyApiKeysResponse_Output'],
 }));
 
+/** Rows for `show-query:*`: a made-up `customers` table. */
+function customerRows(count: number) {
+  const plans = ['free', 'pro', 'team', 'enterprise'];
+  return Array.from({ length: count }, (_, i) => ({
+    id: i + 1,
+    name: `Customer ${i + 1}`,
+    email: i % 7 === 3 ? null : `customer${i + 1}@example.com`,
+    plan: plans[i % plans.length],
+    active: i % 5 !== 0,
+    signed_up_at: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(),
+    metadata: { source: i % 2 ? 'web' : 'api', seats: (i % 9) + 1 },
+    notes:
+      i % 4 === 0
+        ? 'A long note that runs past the width of its column, to show the ellipsis.'
+        : null,
+  }));
+}
+
 route('POST', '/v1/projects/{ref}/database/query', ({ params }) => {
   if (!projects.has(params.ref!))
     return notFound(`Project not found: ${params.ref}`);
-  return { status: 201, body: [{ '?column?': 1 }] };
+  switch (active().query) {
+    case 'many':
+      return { status: 201, body: customerRows(60) };
+    case 'none':
+      return { status: 201, body: [] };
+    case 'too-many':
+      return { status: 201, body: customerRows(1200) };
+    case 'failed':
+      return {
+        status: 400,
+        body: { message: 'relation "customers" does not exist' },
+      };
+    default:
+      return { status: 201, body: [{ '?column?': 1 }] };
+  }
 });
 
 route('GET', '/v1/projects/{ref}/secrets', () => ({ body: [] }));

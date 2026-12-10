@@ -12,12 +12,14 @@ import { resource, type Resource } from '@supabase/mcp-utils';
 import createBranchHtml from '@supabase/mcp-ui/create-branch.html';
 import createProjectHtml from '@supabase/mcp-ui/create-project.html';
 import showIssuesHtml from '@supabase/mcp-ui/show-issues.html';
+import showQueryHtml from '@supabase/mcp-ui/show-query.html';
 import type { McpAppsTelemetry } from '../apps/telemetry.js';
 import type { FeatureGroup } from '../types.js';
 
 export const CREATE_PROJECT_UI_URI = 'ui://supabase/create-project';
 export const CREATE_BRANCH_UI_URI = 'ui://supabase/create-branch';
 export const SHOW_ISSUES_UI_URI = 'ui://supabase/show-issues';
+export const SHOW_QUERY_UI_URI = 'ui://supabase/show-query';
 
 // Sent to every MCP Apps client, whether or not `openaiPluginExtensions` is
 // set. It only restates that the views render inline, which the view's own
@@ -118,6 +120,17 @@ export function getAppResources({
         'Issues view',
         "A project's security, performance and health issues for the show_issues tool.",
         showIssuesHtml,
+        meta,
+        hidden
+      ),
+    ],
+    [
+      'database',
+      appResource(
+        SHOW_QUERY_UI_URI,
+        'Query view',
+        "A SQL query's results for the show_query tool.",
+        showQueryHtml,
         meta,
         hidden
       ),

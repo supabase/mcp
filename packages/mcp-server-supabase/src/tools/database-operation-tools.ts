@@ -13,6 +13,12 @@ import {
   selectAdvisory,
 } from '../advisories/index.js';
 import { ToolCallerError } from '@supabase/mcp-utils';
+import { VIEW_DATA_META_KEY } from '../apps/index.js';
+import {
+  type QueryRunResult,
+  SHOW_QUERY_ROW_LIMIT,
+  type ShowQueryViewData,
+} from '../apps/show-query.js';
 import type { ObservationFact } from '../observation.js';
 import { listExtensionsSql, listTablesSql } from '../pg-meta/index.js';
 import {
@@ -21,6 +27,7 @@ import {
 } from '../pg-meta/types.js';
 import type { DatabaseOperations } from '../platform/types.js';
 import { migrationSchema } from '../platform/types.js';
+import { SHOW_QUERY_UI_URI } from '../resources/app-resources.js';
 import { hashObject } from '../util.js';
 import {
   actionOnlyElicitationSchema,
@@ -34,6 +41,11 @@ import {
   observeOperation,
 } from './confirmation.js';
 import { isDestructiveSql } from './destructive-sql.js';
+import { applyRowLimit } from './notebook-cells.js';
+import {
+  runQueryInputSchema,
+  showQueryInputSchema,
+} from './show-query-inputs.js';
 import {
   injectableTool,
   type ToolDefs,
@@ -244,6 +256,57 @@ const executeSqlOutputSchema = z.object({
   result: z.string(),
 });
 
+// The result is a sentence for the model, with the view's data in `_meta`.
+const showQueryOutputSchema = z.object({});
+
+/** Most bytes of JSON rows `show_query` sends to its view. */
+const SHOW_QUERY_MAX_RESULT_BYTES = 5_000_000;
+
+/**
+ * Runs SQL for a query view, read-only whatever the server's mode: the view
+ * only displays data. Keeps at most `SHOW_QUERY_ROW_LIMIT` rows and
+ * `SHOW_QUERY_MAX_RESULT_BYTES` of JSON, dropping the rest and marking the
+ * result truncated.
+ */
+async function runQueryForView(
+  database: DatabaseOperations,
+  projectId: string,
+  sql: string
+): Promise<QueryRunResult> {
+  const startedAt = Date.now();
+  const rows = await database.executeSql<Record<string, unknown>>(projectId, {
+    // One row past the cap, so a longer result is known to be cut. A query
+    // with its own LIMIT is left as it is: the slice below still caps it.
+    query: applyRowLimit(sql, SHOW_QUERY_ROW_LIMIT + 1),
+    read_only: true,
+    max_result_bytes: SHOW_QUERY_MAX_RESULT_BYTES,
+  });
+  const durationMs = Date.now() - startedAt;
+  if (!Array.isArray(rows)) {
+    throw new Error('The query did not return rows.');
+  }
+  const encoder = new TextEncoder();
+  const shown: Record<string, unknown>[] = [];
+  let bytes = 2; // the array's brackets
+  for (const row of rows.slice(0, SHOW_QUERY_ROW_LIMIT)) {
+    bytes += encoder.encode(JSON.stringify(row)).byteLength + 1; // + comma
+    if (bytes > SHOW_QUERY_MAX_RESULT_BYTES) break;
+    shown.push(row);
+  }
+  return {
+    rows: shown,
+    truncated: rows.length > shown.length,
+    ran_at: startedAt,
+    duration_ms: durationMs,
+  };
+}
+
+/** What the model is told about a run: a count, never the rows. */
+function queryOpenedSentence(run: QueryRunResult) {
+  const count = `${run.rows.length} ${run.rows.length === 1 ? 'row' : 'rows'}`;
+  return `Opened the query view for the user. It shows ${count}${run.truncated ? ` (truncated to the first ${run.rows.length})` : ''}. To read the data yourself, use execute_sql.`;
+}
+
 // Appended to both raw-SQL tool descriptions (execute_sql, apply_migration),
 // which forward arbitrary SQL. Shared to prevent drift. Discourages using SQL to
 // read server-side files or run OS commands on the database host. Deployment-
@@ -317,6 +380,37 @@ export const databaseToolDefs = {
       idempotentHint: false,
       openWorldHint: true,
     },
+  },
+  show_query: {
+    description:
+      'Shows the user the results of a SQL query in a table. Use it when the user wants to see results, such as "show me the newest users"; to read data yourself, use `execute_sql`. Runs read-only and returns only a row count: the rows go to the user, not to you. Never use it for writes. Include an ORDER BY and a LIMIT.',
+    parameters: showQueryInputSchema,
+    outputSchema: showQueryOutputSchema,
+    annotations: {
+      title: 'Show query',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    viewOnly: true,
+    _meta: { ui: { resourceUri: SHOW_QUERY_UI_URI } },
+  },
+  // The view calls this by `RunQueryToolName` (see apps/show-query.ts).
+  app_run_query: {
+    description:
+      'Runs a SQL query read-only for the query view, which gets the rows. Only the view calls this tool.',
+    parameters: runQueryInputSchema,
+    outputSchema: showQueryOutputSchema,
+    annotations: {
+      title: 'Run query',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    viewOnly: true,
+    _meta: { ui: { visibility: ['app'] } },
   },
 } as const satisfies ToolDefs;
 
@@ -687,6 +781,37 @@ export function getDatabaseTools({
 
         return {
           result: wrapWithUntrustedDataBoundary(result),
+        };
+      },
+    }),
+    show_query: injectableTool({
+      ...databaseToolDefs.show_query,
+      inject: { project_id },
+      execute: async ({ project_id, sql, title }): Promise<CallToolResult> => {
+        const run = await runQueryForView(database, project_id, sql);
+        const viewData: ShowQueryViewData = {
+          sql,
+          ...(title && { title }),
+          ...run,
+        };
+        return {
+          // The model gets a summary; the rows go to the view alone.
+          content: [{ type: 'text', text: queryOpenedSentence(run) }],
+          _meta: { [VIEW_DATA_META_KEY]: viewData },
+        };
+      },
+    }),
+    // `withAppView` records the view's call, since the tool is app-only.
+    app_run_query: injectableTool({
+      ...databaseToolDefs.app_run_query,
+      inject: { project_id },
+      execute: async ({ project_id, sql }): Promise<CallToolResult> => {
+        const run = await runQueryForView(database, project_id, sql);
+        return {
+          // Like `show_query`, the rows go to the view alone: the model, if a
+          // host lets it call this tool, gets no table data.
+          content: [{ type: 'text', text: queryOpenedSentence(run) }],
+          _meta: { [VIEW_DATA_META_KEY]: run },
         };
       },
     }),
