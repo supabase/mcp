@@ -120,18 +120,22 @@ describe('useSupersession', () => {
       await new Promise((resolve) => setTimeout(resolve));
     });
 
-  const mount = (at: number | undefined, key: ViewKey = ISSUES) =>
-    renderHook(() => useSupersession(key, at));
+  /** A view stamped `at`; `superseded` is how many times it was told. */
+  function mount(at: number | undefined, key: ViewKey = ISSUES) {
+    const onSuperseded = vi.fn();
+    const hook = renderHook(() => useSupersession({ key, at, onSuperseded }));
+    return { ...hook, superseded: () => onSuperseded.mock.calls.length };
+  }
 
   it('retires an older view when a newer one opens', async () => {
     const older = mount(1);
     await settle();
-    expect(older.result.current).toBe(false);
+    expect(older.superseded()).toBe(0);
 
     const newer = mount(2);
     await settle();
-    expect(older.result.current).toBe(true);
-    expect(newer.result.current).toBe(false);
+    expect(older.superseded()).toBe(1);
+    expect(newer.superseded()).toBe(0);
   });
 
   it('retires an older view that mounts late, once the newer one answers', async () => {
@@ -140,8 +144,8 @@ describe('useSupersession', () => {
     const older = mount(1);
     await settle();
 
-    expect(older.result.current).toBe(true);
-    expect(newer.result.current).toBe(false);
+    expect(older.superseded()).toBe(1);
+    expect(newer.superseded()).toBe(0);
   });
 
   it('ignores views of another project or another kind, on their own channels', async () => {
@@ -150,7 +154,7 @@ describe('useSupersession', () => {
     mount(3, { view: 'show-logs', project: 'abc' });
     await settle();
 
-    expect(older.result.current).toBe(false);
+    expect(older.superseded()).toBe(0);
     const names = [...FakeBroadcastChannel.open].map(({ name }) => name);
     expect(new Set(names).size).toBe(3);
   });
@@ -160,10 +164,7 @@ describe('useSupersession', () => {
     const second = mount(1);
     await settle();
 
-    expect([first.result.current, second.result.current].sort()).toEqual([
-      false,
-      true,
-    ]);
+    expect([first.superseded(), second.superseded()].sort()).toEqual([0, 1]);
   });
 
   it('takes no part without a stamp', async () => {
@@ -173,14 +174,14 @@ describe('useSupersession', () => {
 
     mount(2);
     await settle();
-    expect(unstamped.result.current).toBe(false);
+    expect(unstamped.superseded()).toBe(0);
   });
 
   it('takes no part where the browser has no BroadcastChannel', async () => {
     vi.stubGlobal('BroadcastChannel', undefined);
     const view = mount(1);
     await settle();
-    expect(view.result.current).toBe(false);
+    expect(view.superseded()).toBe(0);
   });
 
   it('takes no part where the channel cannot be opened', async () => {
@@ -194,7 +195,7 @@ describe('useSupersession', () => {
     );
     const view = mount(1);
     await settle();
-    expect(view.result.current).toBe(false);
+    expect(view.superseded()).toBe(0);
     view.unmount();
   });
 
@@ -209,12 +210,12 @@ describe('useSupersession', () => {
     );
     const view = mount(1);
     await settle();
-    expect(view.result.current).toBe(false);
+    expect(view.superseded()).toBe(0);
 
     vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
     mount(2);
     await settle();
-    expect(view.result.current).toBe(true);
+    expect(view.superseded()).toBe(1);
   });
 
   it('carries on when its answer fails to post', async () => {
@@ -229,7 +230,7 @@ describe('useSupersession', () => {
     mount(1);
     await settle();
     expect(post).toHaveBeenCalledOnce();
-    expect(newer.result.current).toBe(false);
+    expect(newer.superseded()).toBe(0);
   });
 
   it('carries on when closing the channel fails', async () => {
@@ -263,7 +264,7 @@ describe('useSupersession', () => {
     await settle();
     mount(2, key);
     await settle();
-    expect(older.result.current).toBe(true);
+    expect(older.superseded()).toBe(1);
 
     const channels = [...FakeBroadcastChannel.open];
     expect(channels).toHaveLength(2);
@@ -282,7 +283,7 @@ describe('useSupersession', () => {
       await settle();
       mount(2, inConversation('conv-1'));
       await settle();
-      expect(older.result.current).toBe(true);
+      expect(older.superseded()).toBe(1);
       const names = [...FakeBroadcastChannel.open].map(({ name }) => name);
       expect(names).toHaveLength(2);
       expect(names[0]).toBe(names[1]);
@@ -294,7 +295,7 @@ describe('useSupersession', () => {
       mount(2, inConversation('conv-2'));
       mount(3, inConversation());
       await settle();
-      expect(older.result.current).toBe(false);
+      expect(older.superseded()).toBe(0);
       const names = [...FakeBroadcastChannel.open].map(({ name }) => name);
       expect(new Set(names).size).toBe(3);
     });
@@ -340,7 +341,7 @@ describe('useSupersession', () => {
     vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
     mount(2);
     await settle();
-    expect(older.result.current).toBe(false);
+    expect(older.superseded()).toBe(0);
   });
 
   it('stays retired', async () => {
@@ -349,6 +350,6 @@ describe('useSupersession', () => {
     await settle();
     newer.unmount();
     older.rerender();
-    expect(older.result.current).toBe(true);
+    expect(older.superseded()).toBe(1);
   });
 });

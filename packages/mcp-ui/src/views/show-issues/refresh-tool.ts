@@ -3,7 +3,7 @@
  * project. No `app_` prefix: that marks a server tool only the view calls,
  * and this is the opposite, a view tool the model calls.
  */
-import type { McpViewTool } from '../../shared/use-mcp-view';
+import type { McpViewTool } from '../../shared/use-view-tools';
 import type { IssueCategory, IssueCheck } from './issues-schema';
 import type { IssuesView } from './use-issues';
 
