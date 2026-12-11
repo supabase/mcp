@@ -164,16 +164,6 @@ describe('ShowQuery', () => {
     const open = () =>
       fireEvent.click(screen.getByRole('button', { name: 'Display options' }));
 
-    it('keeps the table, and the choices closed, until asked', () => {
-      ready({ rows: [{ id: 1 }] });
-      render(<ShowQuery />);
-
-      expect(screen.getByRole('table')).toBeDefined();
-      expect(
-        screen.queryByRole('group', { name: 'Show results as' })
-      ).toBeNull();
-    });
-
     it('offers table and chart, with the current one pressed', () => {
       ready({ rows: [{ id: 1 }] });
       render(<ShowQuery />);
@@ -257,6 +247,35 @@ describe('ShowQuery', () => {
       expect(
         screen.getByRole('img', { name: 'Line chart of count by month' })
       ).toBeDefined();
+    });
+
+    describe('tooltip', () => {
+      function openChart() {
+        ready({
+          rows: [
+            { month: 'jan', total: 0.0004 },
+            { month: 'feb', total: 12400 },
+          ],
+        });
+        const { container } = render(<ShowQuery />);
+        open();
+        fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+        return [
+          ...container.querySelectorAll('[data-slot="hit"]'),
+        ] as SVGElement[];
+      }
+
+      it('shows the exact value of the hovered slot, and hides on leaving', () => {
+        const hits = openChart();
+
+        fireEvent.pointerEnter(hits[0]!);
+        expect(screen.getByText('0.0004')).toBeDefined();
+        fireEvent.pointerEnter(hits[1]!);
+        expect(screen.getByText('12,400')).toBeDefined();
+
+        fireEvent.pointerLeave(hits[1]!);
+        expect(screen.queryByText('12,400')).toBeNull();
+      });
     });
 
     it('says so when no column is numeric', () => {

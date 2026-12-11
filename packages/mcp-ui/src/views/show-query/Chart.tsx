@@ -213,7 +213,9 @@ function Tooltip({
   if (!point) return null;
   const label = truncateLabel(point.label, 24);
   const value =
-    point.value === null ? 'No value' : point.value.toLocaleString('en');
+    point.value === null
+      ? 'No value'
+      : point.value.toLocaleString('en', { maximumFractionDigits: 20 });
   const width = CHAR_WIDTH * Math.max(label.length, value.length) + 16;
   const boxX = Math.min(
     Math.max(x - width / 2, bounds.left),
