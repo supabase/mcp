@@ -54,9 +54,48 @@
     }
 
     /* Icon-only and square, as tall as Run. */
-    :where([data-slot="actions"] [data-slot="toggle-query"]) {
+    :where(
+        [data-slot="actions"]
+          :is([data-slot="toggle-query"], [data-slot="toggle-options"])
+      ) {
       justify-content: center;
       padding: var(--sb-control-compact-padding-block);
+    }
+
+    /* The options button and its panel, which the panel is placed against. */
+    :where([data-slot="display-options"]) {
+      position: relative;
+      display: inline-flex;
+    }
+
+    /* How the rows are shown: a small panel over the card, centred under the
+       options button. The card is transparent, so the panel takes the opaque
+       page background to cover the table. */
+    :where([data-slot="display-options"] [data-slot="options"]) {
+      position: absolute;
+      z-index: 1;
+      inset-block-start: 100%;
+      inset-inline-start: 50%;
+      translate: -50% 0;
+      display: flex;
+      gap: var(--sb-space-1);
+      margin-block-start: var(--sb-space-1);
+      padding: var(--sb-space-1);
+      border: var(--border-width-regular) solid var(--sb-color-border);
+      border-radius: var(--border-radius-lg);
+      background: var(--sb-color-background);
+    }
+
+    /* The chosen option takes the muted fill; the others stay quiet. */
+    :where([data-slot="options"] [data-slot="option"]) {
+      padding-inline: var(--sb-space-3);
+      border-color: transparent;
+      color: var(--sb-color-muted-foreground);
+
+      &:where([aria-pressed="true"]) {
+        background: var(--sb-color-muted);
+        color: var(--sb-color-foreground);
+      }
     }
 
     :where([data-slot="header"] [data-slot="title"]) {
