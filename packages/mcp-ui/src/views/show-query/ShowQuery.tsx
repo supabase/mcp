@@ -12,6 +12,7 @@ import {
 import { Message } from '../../shared/Message';
 import { readViewData } from '../../shared/tool-result';
 import { useMcpView } from '../../shared/use-mcp-view';
+import { type Display, DisplayOptions } from './DisplayOptions';
 import { formatDuration } from './format-cell';
 import { runQuery } from './query-client';
 import { type ParsedRunResult, parseViewData } from './query-schema';
@@ -56,6 +57,7 @@ export function ShowQuery() {
   const sqlId = useId();
   const titleId = useId();
   const [isQueryShown, setIsQueryShown] = useState(false);
+  const [display, setDisplay] = useState<Display>('table');
   const [rerun, setRerun] = useState<Rerun>();
 
   const data = toolCall.status === 'ready' ? toolCall.data : undefined;
@@ -69,6 +71,7 @@ export function ShowQuery() {
   const isRunning = rerun?.status === 'running';
 
   const shown = shownRun(toolCall, data, rerun);
+  const hasRows = shown.status === 'done' && shown.result.rows.length > 0;
 
   async function handleRun() {
     if (!callToolForResult || !sql || isRunning) return;
@@ -100,6 +103,9 @@ export function ShowQuery() {
             {title}
           </h2>
           <div data-slot="actions">
+            {hasRows && (
+              <DisplayOptions value={display} onChange={setDisplay} />
+            )}
             {sql && (
               <button
                 type="button"
@@ -144,7 +150,7 @@ export function ShowQuery() {
             </pre>
           </div>
         )}
-        <Body shown={shown} label={title} />
+        <Body shown={shown} label={title} display={display} />
       </div>
     </section>
   );
@@ -176,7 +182,15 @@ function shownRun(
   return { status: 'loading' };
 }
 
-function Body({ shown, label }: { shown: Shown; label: string }): ReactNode {
+function Body({
+  shown,
+  label,
+  display,
+}: {
+  shown: Shown;
+  label: string;
+  display: Display;
+}): ReactNode {
   if (shown.status === 'loading') return <Loading />;
   if (shown.status === 'error') {
     return <Status tone="error">{shown.message}</Status>;
@@ -185,13 +199,17 @@ function Body({ shown, label }: { shown: Shown; label: string }): ReactNode {
   const { rows, truncated, duration_ms } = shown.result;
   return (
     <>
-      {rows.length === 0 ? (
+      {rows.length === 0 && (
         <Status>
           {truncated
             ? 'The first row is too large to show. Select fewer columns.'
             : 'No rows returned.'}
         </Status>
-      ) : (
+      )}
+      {rows.length > 0 && display === 'chart' && (
+        <Status>Charts are coming soon.</Status>
+      )}
+      {rows.length > 0 && display === 'table' && (
         <ResultsTable rows={rows} label={label} />
       )}
       <footer data-slot="footer">

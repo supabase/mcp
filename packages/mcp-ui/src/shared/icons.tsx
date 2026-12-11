@@ -149,3 +149,30 @@ export function EyeOffIcon(props: IconProps) {
     </Icon>
   );
 }
+
+export function SlidersIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2 4.5h6M11.5 4.5H14M2 11.5h2.5M8 11.5h6" />
+      <circle cx="9.75" cy="4.5" r="1.75" />
+      <circle cx="6.25" cy="11.5" r="1.75" />
+    </Icon>
+  );
+}
+
+export function TableIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <path d="M2 6.5h12M2 10h12M6.5 6.5v7" />
+    </Icon>
+  );
+}
+
+export function BarChartIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M3 13.5V8M8 13.5v-10M13 13.5V6" />
+    </Icon>
+  );
+}

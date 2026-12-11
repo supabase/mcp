@@ -160,6 +160,86 @@ describe('ShowQuery', () => {
     });
   });
 
+  describe('display options', () => {
+    const open = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Display options' }));
+
+    it('keeps the table, and the choices closed, until asked', () => {
+      ready({ rows: [{ id: 1 }] });
+      render(<ShowQuery />);
+
+      expect(screen.getByRole('table')).toBeDefined();
+      expect(
+        screen.queryByRole('group', { name: 'Show results as' })
+      ).toBeNull();
+    });
+
+    it('offers table and chart, with the current one pressed', () => {
+      ready({ rows: [{ id: 1 }] });
+      render(<ShowQuery />);
+
+      open();
+
+      const group = screen.getByRole('group', { name: 'Show results as' });
+      expect(
+        within(group)
+          .getByRole('button', { name: 'Table' })
+          .getAttribute('aria-pressed')
+      ).toBe('true');
+      expect(
+        within(group)
+          .getByRole('button', { name: 'Chart' })
+          .getAttribute('aria-pressed')
+      ).toBe('false');
+    });
+
+    it('switches to the chart and closes the choices', () => {
+      ready({ rows: [{ id: 1 }] });
+      render(<ShowQuery />);
+
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(
+        screen.queryByRole('group', { name: 'Show results as' })
+      ).toBeNull();
+
+      open();
+      expect(
+        screen
+          .getByRole('button', { name: 'Chart' })
+          .getAttribute('aria-pressed')
+      ).toBe('true');
+    });
+
+    it('closes on Escape and on a press outside', () => {
+      ready({ rows: [{ id: 1 }] });
+      render(<ShowQuery />);
+
+      open();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(
+        screen.queryByRole('group', { name: 'Show results as' })
+      ).toBeNull();
+
+      open();
+      fireEvent.pointerDown(document.body);
+      expect(
+        screen.queryByRole('group', { name: 'Show results as' })
+      ).toBeNull();
+    });
+
+    it('is not offered when there are no rows to show', () => {
+      ready({ rows: [] });
+      render(<ShowQuery />);
+
+      expect(
+        screen.queryByRole('button', { name: 'Display options' })
+      ).toBeNull();
+    });
+  });
+
   describe('Run', () => {
     it('runs the same query again and shows the new rows', async () => {
       ready({ rows: [{ id: 1 }], sql: 'select id from users' });
