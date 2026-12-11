@@ -255,7 +255,7 @@ describe('ShowQuery', () => {
       });
 
       expect(
-        screen.getByText('Line chart of count by month is coming soon.')
+        screen.getByRole('img', { name: 'Line chart of count by month' })
       ).toBeDefined();
     });
 
