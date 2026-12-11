@@ -113,16 +113,34 @@
       }
     }
 
-    :where([data-slot="options"] [data-slot="select"]) {
+    /* The border and the gap after the browser's own chevron sit on a wrapper:
+       padding on the select itself doesn't move its chevron. */
+    :where([data-slot="options"] [data-slot="select-field"]) {
+      display: block;
+      min-inline-size: 0;
+      padding-inline-end: var(--sb-space-2);
+      border: var(--border-width-regular) solid var(--sb-color-input);
+      border-radius: var(--border-radius-md);
+
+      &:where(:focus-within) {
+        outline: 2px solid var(--sb-color-ring);
+        outline-offset: 1px;
+      }
+    }
+
+    :where([data-slot="select-field"] [data-slot="select"]) {
       inline-size: 100%;
       min-inline-size: 0;
       padding: var(--sb-control-compact-padding-block)
         var(--sb-control-compact-padding-inline);
-      border: var(--border-width-regular) solid var(--sb-color-input);
-      border-radius: var(--border-radius-md);
+      border: 0;
       background: transparent;
       color: var(--sb-color-foreground);
       font: inherit;
+
+      &:where(:focus-visible) {
+        outline: none;
+      }
     }
 
     /* The chosen option takes the muted fill; the others stay quiet. */
