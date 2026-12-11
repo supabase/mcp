@@ -56,15 +56,20 @@ describe('niceScale', () => {
   });
 
   it('spans negatives and zero', () => {
-    const { min, max, ticks } = niceScale([-30, 70]);
+    const { min, max, ticks } = niceScale([-30, 70])!;
     expect(min).toBeLessThanOrEqual(-30);
     expect(max).toBeGreaterThanOrEqual(70);
     expect(ticks).toContain(0);
   });
 
+  it('gives up, rather than hang, when the values overflow the axis', () => {
+    expect(niceScale([1.7e308])).toBeUndefined();
+    expect(niceScale([-1.7e308, 1.7e308])).toBeUndefined();
+  });
+
   it('keeps float steps clean and handles all zeros', () => {
-    expect(niceScale([0.1, 0.3]).ticks).toEqual([0, 0.1, 0.2, 0.3]);
-    expect(niceScale([0, 0]).max).toBeGreaterThan(0);
+    expect(niceScale([0.1, 0.3])?.ticks).toEqual([0, 0.1, 0.2, 0.3]);
+    expect(niceScale([0, 0])?.max).toBeGreaterThan(0);
   });
 });
 
