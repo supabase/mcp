@@ -193,8 +193,8 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
 
     case 'refresh':
       // Nothing to reload until the opening result is in, which says what
-      // to ask for: a fetch now would have no scope, and the list would then
-      // refuse the result.
+      // to ask for: a fetch now would have no page query scope, and the
+      // list would then refuse the result.
       if (listing.status === 'opening') return null;
       // Already loading the first page: don't fetch it twice.
       if (listing.status === 'loading') return null;

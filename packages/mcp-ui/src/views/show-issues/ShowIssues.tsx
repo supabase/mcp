@@ -8,7 +8,8 @@ import type { DisplayMode } from '../../shared/use-display-mode';
 import { useMcpView } from '../../shared/use-mcp-view';
 import { HANDED_MESSAGE } from './handoff';
 import { IssuesList } from './IssuesList';
-import { type IssueCategory, type IssueCheck } from './issues-schema';
+import type { IssueCheck } from './issues-schema';
+import { checkNotice, plural } from './labels';
 import type { PartialList } from './list-model';
 import { Pager } from './Pager';
 import { refreshTool } from './refresh-tool';
@@ -21,21 +22,6 @@ const TITLE_ID = 'show-issues-title';
 /** Shown by a view that a newer one of the same project has retired. */
 export const RETIRED_NOTICE =
   'A newer issues view is open elsewhere in this chat.';
-
-const CATEGORY_NAMES: Record<IssueCategory, string> = {
-  security: 'Security',
-  performance: 'Performance',
-  health: 'Health',
-};
-
-/** "Health checks could not be read: …", for a category the server couldn't read. */
-export function checkNotice(check: IssueCheck) {
-  const text = `${CATEGORY_NAMES[check.type]} checks could not be read`;
-  return check.reason ? `${text}: ${check.reason}` : `${text}.`;
-}
-
-const plural = (count: number, noun: string) =>
-  `${count} ${count === 1 ? noun : `${noun}s`}`;
 
 /**
  * View for the `show_issues` tool: a project's issues, five to a page, to

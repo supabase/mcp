@@ -5,8 +5,13 @@
  * category and severity.
  */
 import { z } from 'zod';
-import { displayModeSchema, type OwnEvents } from '../../shared/telemetry';
+import {
+  displayModeSchema,
+  type OwnEvents,
+  type Track,
+} from '../../shared/telemetry';
 import { categorySchema, count, severitySchema } from './issues-schema';
+import type { ViewEffect } from './view-state';
 
 /**
  * The Supabase advisor lint names, the only ones events send. An issue's ID
@@ -128,3 +133,28 @@ export const issuesEvents = {
 } satisfies OwnEvents;
 
 export type IssuesEvents = typeof issuesEvents;
+
+/** The view machine's effects that are product events. */
+export type TrackedEffect = Extract<ViewEffect, { type: 'trackIssueToggle' }>;
+
+/**
+ * Sends the product event `effect` stands for. The issue goes out as its
+ * lint name (through the allowlist), category and severity; never its
+ * affected objects.
+ */
+export function trackEffect(track: Track<IssuesEvents>, effect: TrackedEffect) {
+  switch (effect.type) {
+    case 'trackIssueToggle': {
+      const { issue } = effect;
+      track('mcp_app_issue_selected', {
+        lint_name: issue.id,
+        category: issue.category,
+        severity: issue.severity,
+        affected_count: issue.affected_count,
+        selected_count: effect.selectedCount,
+        selected: effect.selected,
+      });
+      break;
+    }
+  }
+}
