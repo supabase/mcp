@@ -170,41 +170,45 @@ function DisplayOptionsPanel({
           <label htmlFor={xId} data-slot="field-label">
             X axis
           </label>
-          <select
-            id={xId}
-            data-slot="select"
-            value={chart.x ?? ''}
-            onChange={(event) =>
-              onChartChange({ ...chart, x: event.target.value })
-            }
-          >
-            {columns.map((column) => (
-              <option key={column} value={column}>
-                {column}
-              </option>
-            ))}
-          </select>
+          <span data-slot="select-field">
+            <select
+              id={xId}
+              data-slot="select"
+              value={chart.x ?? ''}
+              onChange={(event) =>
+                onChartChange({ ...chart, x: event.target.value })
+              }
+            >
+              {columns.map((column) => (
+                <option key={column} value={column}>
+                  {column}
+                </option>
+              ))}
+            </select>
+          </span>
           <label htmlFor={yId} data-slot="field-label">
             Y axis
           </label>
-          <select
-            id={yId}
-            data-slot="select"
-            value={chart.y ?? ''}
-            disabled={numericColumns.length === 0}
-            onChange={(event) =>
-              onChartChange({ ...chart, y: event.target.value })
-            }
-          >
-            {numericColumns.length === 0 && (
-              <option value="">No numeric columns</option>
-            )}
-            {numericColumns.map((column) => (
-              <option key={column} value={column}>
-                {column}
-              </option>
-            ))}
-          </select>
+          <span data-slot="select-field">
+            <select
+              id={yId}
+              data-slot="select"
+              value={chart.y ?? ''}
+              disabled={numericColumns.length === 0}
+              onChange={(event) =>
+                onChartChange({ ...chart, y: event.target.value })
+              }
+            >
+              {numericColumns.length === 0 && (
+                <option value="">No numeric columns</option>
+              )}
+              {numericColumns.map((column) => (
+                <option key={column} value={column}>
+                  {column}
+                </option>
+              ))}
+            </select>
+          </span>
         </>
       )}
     </div>
