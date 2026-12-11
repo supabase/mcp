@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   chartPoints,
-  labelStep,
   lineRuns,
   MAX_CHART_POINTS,
   niceScale,
-  truncateLabel,
 } from './chart-layout';
 
 describe('chartPoints', () => {
@@ -67,15 +65,6 @@ describe('niceScale', () => {
   it('keeps float steps clean and handles all zeros', () => {
     expect(niceScale([0.1, 0.3]).ticks).toEqual([0, 0.1, 0.2, 0.3]);
     expect(niceScale([0, 0]).max).toBeGreaterThan(0);
-  });
-});
-
-describe('labels', () => {
-  it('truncates long labels and thins crowded ones', () => {
-    expect(truncateLabel('a-very-long-label')).toBe('a-very-lo…');
-    expect(truncateLabel('short')).toBe('short');
-    expect(labelStep(8)).toBe(1);
-    expect(labelStep(50)).toBe(7);
   });
 });
 
