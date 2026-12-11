@@ -176,3 +176,11 @@ export function BarChartIcon(props: IconProps) {
     </Icon>
   );
 }
+
+export function LineChartIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2 13.5h12M2.5 10.5l3.5-4 3 2.5 4.5-5" />
+    </Icon>
+  );
+}

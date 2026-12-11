@@ -15,18 +15,29 @@
        (16px), and spaced as the icon is from the title, so the query lines up
        with the title. Room for two digits. */
     --sb-view-show-query-line-number-width: 16px;
+    /* The display options panel's width. */
+    --sb-view-show-query-options-width: 15rem;
+    /* As tall as the header and the open display options panel (a chart's, the
+       tallest), so the floating panel is never cut off by the view's frame,
+       whatever the result's height. Change it with the panel. */
+    --sb-view-show-query-min-height: 15.5rem;
     /* The widest a cell grows before it is cut off with an ellipsis. */
     --sb-view-show-query-cell-max-width: 24rem;
 
     /* No bottom padding: whatever ends the card carries its own, so the
        footer's text sits as far from the table's rule as from the edge. */
     padding-block-start: var(--sb-space-3);
+    min-block-size: var(--sb-view-show-query-min-height);
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     border: var(--border-width-regular) solid var(--sb-color-border);
     border-radius: var(--border-radius-lg);
     background: var(--sb-color-card);
 
+    /* Fills the card, so the footer sits at the bottom of a short result. */
     :where([data-slot="content"]) {
+      flex: 1;
       display: flex;
       flex-direction: column;
       gap: var(--sb-space-2);
@@ -34,6 +45,7 @@
 
     /* The icon, the title and the actions at the end, on one line. */
     :where([data-slot="header"]) {
+      position: relative;
       display: flex;
       align-items: center;
       gap: var(--sb-space-2);
@@ -62,32 +74,60 @@
       padding: var(--sb-control-compact-padding-block);
     }
 
-    /* The options button and its panel, which the panel is placed against. */
-    :where([data-slot="display-options"]) {
-      position: relative;
-      display: inline-flex;
-    }
-
-    /* How the rows are shown: a small panel over the card, centred under the
-       options button. The card is transparent, so the panel takes the opaque
-       page background to cover the table. */
-    :where([data-slot="display-options"] [data-slot="options"]) {
+    /* How the rows are shown: a panel over the card under the header, at its
+       end. The card is transparent, so the panel takes the opaque page
+       background to cover what is under it. Labels and controls in two
+       columns, with the table or chart choice across both. */
+    :where([data-slot="header"] [data-slot="options"]) {
       position: absolute;
       z-index: 1;
       inset-block-start: 100%;
-      inset-inline-start: 50%;
-      translate: -50% 0;
-      display: flex;
-      gap: var(--sb-space-1);
+      inset-inline-end: var(--sb-view-show-query-padding-inline);
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: var(--sb-space-2) var(--sb-space-3);
+      inline-size: var(--sb-view-show-query-options-width);
       margin-block-start: var(--sb-space-1);
-      padding: var(--sb-space-1);
+      padding: var(--sb-space-2);
       border: var(--border-width-regular) solid var(--sb-color-border);
       border-radius: var(--border-radius-lg);
       background: var(--sb-color-background);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+    }
+
+    :where([data-slot="options"] [data-slot="field-label"]) {
+      color: var(--sb-color-muted-foreground);
+    }
+
+    /* Equal buttons side by side. */
+    :where([data-slot="options"] [data-slot="choices"]) {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: var(--sb-space-1);
+
+      &:where([data-span="full"]) {
+        grid-column: 1 / -1;
+      }
+    }
+
+    :where([data-slot="options"] [data-slot="select"]) {
+      inline-size: 100%;
+      min-inline-size: 0;
+      padding: var(--sb-control-compact-padding-block)
+        var(--sb-control-compact-padding-inline);
+      border: var(--border-width-regular) solid var(--sb-color-input);
+      border-radius: var(--border-radius-md);
+      background: transparent;
+      color: var(--sb-color-foreground);
+      font: inherit;
     }
 
     /* The chosen option takes the muted fill; the others stay quiet. */
     :where([data-slot="options"] [data-slot="option"]) {
+      justify-content: center;
       padding-inline: var(--sb-space-3);
       border-color: transparent;
       color: var(--sb-color-muted-foreground);
@@ -111,7 +151,10 @@
     }
 
     :where([data-slot="status"]) {
-      padding-block-end: var(--sb-space-3);
+      flex: 1;
+      padding-block: var(--sb-space-3);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
       padding-inline: var(--sb-view-show-query-padding-inline);
     }
 
@@ -120,7 +163,8 @@
     :where([data-slot="scroll"]) {
       max-block-size: var(--sb-view-show-query-table-max-height);
       overflow: auto;
-      border-block: var(--border-width-regular) solid var(--sb-color-border);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
 
       &:where(:focus-visible) {
         outline-offset: -2px;
@@ -131,7 +175,10 @@
       display: flex;
       flex-wrap: wrap;
       gap: var(--sb-space-1) var(--sb-space-3);
-      padding-block-end: var(--sb-space-2);
+      margin-block-start: auto;
+      padding-block: var(--sb-space-2);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
       padding-inline: var(--sb-view-show-query-padding-inline);
       color: var(--sb-color-muted-foreground);
       font-size: var(--font-text-xs-size);
@@ -140,7 +187,7 @@
 
     /* A rule under the header, full width, then the query. */
     :where([data-slot="sql"]) {
-      padding-block-start: var(--sb-space-2);
+      padding-block: var(--sb-space-2);
       padding-inline: var(--sb-view-show-query-padding-inline);
       border-block-start: var(--border-width-regular) solid
         var(--sb-color-border);
