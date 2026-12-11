@@ -1,5 +1,6 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import {
+  type ChartPoint,
   chartPoints,
   formatTick,
   labelStep,
@@ -16,6 +17,8 @@ const MARGIN = { top: 8, right: 8, bottom: 26 };
 /** The most points that still get a dot on a line. */
 const MAX_DOTS = 30;
 const MAX_BAR_WIDTH = 48;
+const TOOLTIP_HEIGHT = 36;
+const TOOLTIP_GAP = 8;
 /** Roughly the width of one character of a tick label, in view units. */
 const CHAR_WIDTH = 6.5;
 
@@ -32,6 +35,7 @@ export function Chart({
   y: string;
 }) {
   const titleId = useId();
+  const [hovered, setHovered] = useState<number>();
   const { points, total } = chartPoints(rows, x, y);
   const values = points.flatMap((point) =>
     point.value === null ? [] : [point.value]
@@ -105,14 +109,13 @@ export function Chart({
                 // biome-ignore lint/suspicious/noArrayIndexKey: points are positional and never reorder
                 key={index}
                 data-slot="bar"
+                data-active={hovered === index ? '' : undefined}
                 x={centerX(index) - width / 2}
                 y={Math.min(posY(point.value), zeroY)}
                 width={width}
                 height={Math.abs(zeroY - posY(point.value))}
                 rx={2}
-              >
-                <title>{`${point.label}: ${point.value}`}</title>
-              </rect>
+              ></rect>
             );
           })}
 
@@ -138,9 +141,7 @@ export function Chart({
                     cx={centerX(index)}
                     cy={posY(value)}
                     r={3}
-                  >
-                    <title>{`${points[index]?.label}: ${value}`}</title>
-                  </circle>
+                  ></circle>
                 ) : null
               )}
             </g>
@@ -161,8 +162,93 @@ export function Chart({
               </text>
             )
         )}
+        {hovered !== undefined && (
+          <Tooltip
+            point={points[hovered]}
+            x={centerX(hovered)}
+            top={MARGIN.top}
+            anchorY={posY(points[hovered]?.value ?? 0)}
+            zeroY={zeroY}
+            bounds={{ left, right: WIDTH - MARGIN.right }}
+            showDot={type === 'line'}
+          />
+        )}
+        {points.map((point, index) => (
+          <rect
+            // biome-ignore lint/suspicious/noArrayIndexKey: points are positional and never reorder
+            key={index}
+            data-slot="hit"
+            x={left + index * band}
+            y={MARGIN.top}
+            width={band}
+            height={plotHeight}
+            onPointerEnter={() => setHovered(index)}
+            onPointerLeave={() => setHovered(undefined)}
+          />
+        ))}
       </svg>
       {notes.length > 0 && <p data-slot="chart-note">{notes.join(' ')}</p>}
     </div>
+  );
+}
+
+/** The hovered slot's guide, and a box with its label and value above it. */
+function Tooltip({
+  point,
+  x,
+  top,
+  anchorY,
+  zeroY,
+  bounds,
+  showDot,
+}: {
+  point: ChartPoint | undefined;
+  x: number;
+  top: number;
+  anchorY: number;
+  zeroY: number;
+  bounds: { left: number; right: number };
+  showDot: boolean;
+}) {
+  if (!point) return null;
+  const label = truncateLabel(point.label, 24);
+  const value =
+    point.value === null ? 'No value' : point.value.toLocaleString('en');
+  const width = CHAR_WIDTH * Math.max(label.length, value.length) + 16;
+  const boxX = Math.min(
+    Math.max(x - width / 2, bounds.left),
+    bounds.right - width
+  );
+  const aboveY = Math.min(anchorY, zeroY) - TOOLTIP_HEIGHT - TOOLTIP_GAP;
+  // Above the point; below the top of the chart there is no room, so overlap it.
+  const boxY = Math.max(aboveY, top);
+
+  return (
+    <g data-slot="tooltip" pointer-events="none">
+      <line
+        data-slot="guide"
+        x1={x}
+        x2={x}
+        y1={top}
+        y2={HEIGHT - MARGIN.bottom}
+      />
+      {showDot && point.value !== null && (
+        <circle data-slot="dot" data-active="" cx={x} cy={anchorY} r={4} />
+      )}
+      <rect
+        data-slot="tooltip-box"
+        x={boxX}
+        y={boxY}
+        width={width}
+        height={TOOLTIP_HEIGHT}
+        rx={4}
+      />
+      <text data-slot="tooltip-label" x={boxX + 8} y={boxY + 14}>
+        {label}
+      </text>
+      <text data-slot="tooltip-value" x={boxX + 8} y={boxY + 28}>
+        {value}
+      </text>
+    </g>
   );
 }

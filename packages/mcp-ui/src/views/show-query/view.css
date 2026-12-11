@@ -235,6 +235,36 @@
         fill: var(--sb-color-primary);
       }
 
+      :where([data-slot="hit"]) {
+        fill: transparent;
+      }
+
+      :where([data-slot="guide"]) {
+        stroke: var(--sb-color-muted-foreground);
+        stroke-dasharray: 3 3;
+        stroke-width: 1;
+      }
+
+      :where([data-slot="bar"][data-active]) {
+        opacity: 0.8;
+      }
+
+      :where([data-slot="tooltip-box"]) {
+        fill: var(--sb-color-background);
+        stroke: var(--sb-color-border);
+      }
+
+      :where([data-slot="tooltip-label"]) {
+        fill: var(--sb-color-muted-foreground);
+        font-size: 11px;
+      }
+
+      :where([data-slot="tooltip-value"]) {
+        fill: var(--sb-color-foreground);
+        font-size: 11px;
+        font-weight: var(--font-weight-medium);
+      }
+
       :where([data-slot="chart-note"]) {
         margin: var(--sb-space-1) 0 0;
         color: var(--sb-color-muted-foreground);
