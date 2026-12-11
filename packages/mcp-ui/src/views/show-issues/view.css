@@ -4,12 +4,16 @@
    * footer with the pager and the selection. Every row is one line of title
    * and one of meta, so the view's height is known without measuring, and it
    * never scrolls inside (hosts clip inline views rather than scroll them).
+   * That is fit layout; fill layout, where the host fixes or caps the
+   * height, is at the end of this rule.
    */
   :where(.show-issues) {
     /* One row's height, borders included. */
     --sb-view-show-issues-row-height: 56px;
     /* Rows per page; the list sets it from the host's height limit. */
     --sb-view-show-issues-page-size: 5;
+    /* Fill's height under a host's cap; the view sets it from the cap. */
+    --sb-view-show-issues-capped-height: auto;
     /* The inline padding every part shares, so the header, notices, rows,
        status rows and footer line up on both edges. */
     --sb-view-show-issues-padding-inline: var(--sb-space-3);
@@ -156,6 +160,83 @@
         padding-block-start: var(--sb-space-1);
       }
     }
+
+    /* Fill layout, where the host fixes the height: the view fills the
+       viewport and pads it by the host's safe area, so the selection bar,
+       pinned at the bottom, clears a composer drawn over it. No frame, so
+       the content reaches the edges. Under the header, `main` takes the
+       rest of the height, and its list pane is the only thing that
+       scrolls. */
+    &:where([data-layout="fill"]) {
+      position: fixed;
+      inset: 0;
+      padding: calc(var(--sb-inset-top) + var(--sb-space-3))
+        var(--sb-inset-right) calc(var(--sb-inset-bottom) + var(--sb-space-3))
+        var(--sb-inset-left);
+      border: 0;
+      border-radius: 0;
+      background: none;
+
+      :where([data-slot="content"]) {
+        block-size: 100%;
+      }
+
+      :where([data-slot="header"]) {
+        flex: none;
+      }
+
+      :where([data-slot="main"]) {
+        display: grid;
+        flex: 1;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        min-block-size: 0;
+      }
+
+      /* Under a line that stays put, so rows scrolled up end there rather
+         than at the pane's open edge. The list's own top line would double
+         it, and notices start a step below it. */
+      :where([data-slot="main"] [data-slot="list-pane"]) {
+        grid-area: 1 / 1;
+        display: flex;
+        flex-direction: column;
+        gap: var(--sb-space-2);
+        min-block-size: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        border-block-start: var(--border-width-regular) solid
+          var(--sb-color-border);
+      }
+
+      :where([data-slot="list-pane"] > .issues-list:first-child) {
+        border-block-start: 0;
+      }
+
+      :where([data-slot="list-pane"] > [data-slot="notices"]:first-child) {
+        margin-block-start: var(--sb-space-2);
+      }
+
+      /* Under a line, so the rows scrolling under it end there. */
+      :where([data-slot="footer"]) {
+        flex: none;
+        padding-block-start: var(--sb-space-2);
+        border-block-start: var(--border-width-regular) solid
+          var(--sb-color-border);
+      }
+    }
+
+    /* Fill layout where the host caps the height in fullscreen, and sizes
+       the frame to the height the view reports: the view is the cap's
+       height, in flow, so the document is as tall as the report. */
+    &:where([data-layout="fill"][data-capped="true"]) {
+      position: static;
+      block-size: var(--sb-view-show-issues-capped-height);
+    }
+  }
+
+  /* The body's padding would add to the capped view's height. */
+  :where(body:has(.show-issues[data-capped="true"])) {
+    padding: 0;
   }
 
   /*
@@ -212,6 +293,45 @@
 
       &:where([data-width="short"]) {
         inline-size: 35%;
+      }
+    }
+  }
+
+  /*
+   * The end of the list in fill layout: "Load more" in the middle, or why
+   * loading more failed, from the start edge, with Retry at the end.
+   */
+  :where(.load-more) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sb-space-1) var(--sb-space-3);
+    padding: var(--sb-space-1) var(--sb-view-show-issues-padding-inline)
+      var(--sb-space-2);
+
+    &:where([data-state="failed"]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    :where(.message) {
+      align-content: center;
+      min-block-size: calc(
+        var(--font-text-xs-size) *
+        var(--font-text-xs-line-height) +
+        2 *
+        (var(--sb-control-compact-padding-block) + var(--border-width-regular))
+      );
+      padding-block: 0;
+    }
+
+    :where([data-slot="action"]) {
+      flex: none;
+
+      /* Loading: pressing it does nothing until the page is in. */
+      &:where([aria-disabled="true"]) {
+        cursor: progress;
       }
     }
   }

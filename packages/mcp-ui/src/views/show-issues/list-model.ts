@@ -1,9 +1,17 @@
 /**
  * What the components draw for the list: one model from the listing and the
- * visible page, so no component reads the machine's states. Pure.
+ * visible page (fit layout, `presentList`) or from all its loaded rows (fill
+ * layout, `presentAppending`), so no component reads the machine's states.
+ * Pure.
  */
 import type { IssueCheck, IssueSummary } from './issues-schema';
-import { type Listing, pageWindow, type Ready, tailEnded } from './issues-list';
+import {
+  type Listing,
+  pageWindow,
+  type Ready,
+  type Tail,
+  tailEnded,
+} from './issues-list';
 
 /** "1–5 of 23", or "1–5" when the total isn't known. */
 export function rangeLabel(start: number, count: number, total?: number) {
@@ -29,6 +37,14 @@ export type ListContent =
 /** More issues exist than were delivered, and this host can't load them. */
 export type PartialList = { shown: number; total?: number };
 
+/** The end of an appending list (fill layout), while more can be loaded. */
+export type LoadMore =
+  /** More exist: the "Load more" button. */
+  | { status: 'idle' }
+  | { status: 'loading' }
+  /** Loading more failed; with `canRetry`, the same page can be asked again. */
+  | { status: 'failed'; message: string; canRetry: boolean };
+
 export type ListModel = {
   content: ListContent;
   /** Reloading from the first page. */
@@ -53,10 +69,13 @@ export type ListModel = {
    */
   reserve?: number;
   pager?: { hasPrevious: boolean; hasNext: boolean };
+  /**
+   * Only in an appending list (`presentAppending`), while more issues can be
+   * loaded after the rows: "Load more", loading, or why it failed.
+   */
+  loadMore?: LoadMore;
   /** The page shown, 0-based (see `PageWindow`). */
   page: number;
-  /** Showing this page needs rows that aren't loaded: send `more`. */
-  needsMore: boolean;
   /** What a screen reader hears as the list changes: loading, then the page. */
   announce?: string;
   /** What a screen reader must hear at once: why there is no list or page. */
@@ -71,6 +90,7 @@ export type ListModel = {
 };
 
 const LOADING_ANNOUNCEMENT = 'Loading issues';
+const LOADING_MORE_ANNOUNCEMENT = 'Loading more issues';
 
 const noNotices: ListModel['notices'] = { unreadChecks: [], dropped: 0 };
 
@@ -82,7 +102,6 @@ export function presentList(
 ): ListModel {
   const unpaged = {
     page: 0,
-    needsMore: false,
     notices: noNotices,
     loadingAll: false,
   };
@@ -120,6 +139,21 @@ export function presentList(
   }
 }
 
+/** The notices over a ready listing, whichever way its rows are shown. */
+function noticesOf(listing: Ready): ListModel['notices'] {
+  const { items, tail, total } = listing;
+  return {
+    unreadChecks: listing.checks.filter(
+      (check) => check.status === 'unavailable'
+    ),
+    dropped: listing.dropped,
+    partial:
+      tail.status === 'unreachable'
+        ? { shown: items.length, total }
+        : undefined,
+  };
+}
+
 function presentReady(
   listing: Ready,
   page: number,
@@ -128,9 +162,8 @@ function presentReady(
   const { items, tail, total } = listing;
   const visible = pageWindow(listing, page, pageSize);
   const { rows } = visible;
-  const unreadChecks = listing.checks.filter(
-    (check) => check.status === 'unavailable'
-  );
+  const notices = noticesOf(listing);
+  const { unreadChecks } = notices;
   const range =
     rows.status === 'ready' && rows.items.length > 0
       ? rangeLabel(visible.start, rows.items.length, total)
@@ -147,15 +180,7 @@ function presentReady(
       ? { hasPrevious: visible.hasPrevious, hasNext: visible.hasNext }
       : undefined,
     page: visible.page,
-    needsMore: visible.needsMore,
-    notices: {
-      unreadChecks,
-      dropped: listing.dropped,
-      partial:
-        tail.status === 'unreachable'
-          ? { shown: items.length, total }
-          : undefined,
-    },
+    notices,
   };
 
   switch (rows.status) {
@@ -189,4 +214,72 @@ function presentReady(
     default:
       return rows satisfies never;
   }
+}
+
+/** The end of an appending list, for its tail; nothing once no more can load. */
+function loadMoreOf(tail: Tail): LoadMore | undefined {
+  switch (tail.status) {
+    case 'more':
+      return { status: 'idle' };
+    case 'loading':
+      return { status: 'loading' };
+    case 'failed':
+      return {
+        status: 'failed',
+        message: tail.message,
+        canRetry: tail.cursor !== undefined,
+      };
+    case 'end':
+    case 'unreachable':
+      return undefined;
+    default:
+      return tail satisfies never;
+  }
+}
+
+/**
+ * The list as drawn in fill layout: every loaded row, in one list that grows
+ * as "Load more" appends the next server page, with no pager. Until the first
+ * page is in, the same as `presentList`, with `skeletonRows` placeholder rows.
+ */
+export function presentAppending(
+  listing: Listing,
+  skeletonRows: number
+): ListModel {
+  if (listing.status !== 'ready') {
+    return presentList(listing, 0, skeletonRows);
+  }
+  const { items, tail, total } = listing;
+  const notices = noticesOf(listing);
+  const loadMore = loadMoreOf(tail);
+  const range =
+    items.length > 0 ? rangeLabel(0, items.length, total) : undefined;
+  const base = {
+    loadingAll: false,
+    refreshing: false,
+    canRefresh: true,
+    range,
+    loadMore,
+    page: 0,
+    notices,
+    alert: loadMore?.status === 'failed' ? loadMore.message : undefined,
+  };
+  if (items.length === 0 && !loadMore) {
+    return {
+      ...base,
+      content: {
+        status: 'empty',
+        incompleteChecks: notices.unreadChecks.length > 0,
+      },
+      announce: 'No issues found',
+    };
+  }
+  return {
+    ...base,
+    content: { status: 'ready', items },
+    announce:
+      loadMore?.status === 'loading'
+        ? LOADING_MORE_ANNOUNCEMENT
+        : range && `Issues ${range}`,
+  };
 }

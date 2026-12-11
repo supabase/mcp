@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Handoff } from './handoff';
-import type { IssueSummary } from './issues-schema';
+import type { IssueSummary, ParsedIssuesPage } from './issues-schema';
 import { emptySelection, issueKey } from './selection';
 import {
+  type Frame,
   initialViewState,
   type ViewEvent,
   type ViewState,
@@ -36,6 +37,23 @@ const active = (state: ViewState) => {
 
 const toggle: ViewEvent = { type: 'toggled', issue };
 
+const FIT: Frame = { layout: 'fit', pageSize: 5 };
+const FILL: Frame = { layout: 'fill', pageSize: 5 };
+const filling: ViewState = { ...initialViewState, frame: FILL };
+
+/** The opening result: `page`. */
+const deliver = (page: ParsedIssuesPage): ViewEvent => ({
+  type: 'list',
+  event: { type: 'delivered', page, dropped: 0, canFetch: true },
+});
+
+/** Issues 1 to `count`. */
+const numbered = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    ...issue,
+    id: `check_${index + 1}`,
+  }));
+
 /** One issue selected, with the handoff in `handoff`. */
 const selectedWith = (handoff: Handoff): ViewState => ({
   ...active(run(initialViewState, toggle).state),
@@ -47,15 +65,7 @@ describe('view state', () => {
   it('runs the list machine and passes its effects on', () => {
     const { state, effects } = run(
       initialViewState,
-      {
-        type: 'list',
-        event: {
-          type: 'delivered',
-          page: { issues: [issue], checks: [], next_cursor: null },
-          dropped: 0,
-          canFetch: true,
-        },
-      },
+      deliver({ issues: [issue], checks: [], next_cursor: null }),
       { type: 'list', event: { type: 'refresh' } }
     );
     expect(active(state).list.listing).toEqual({ status: 'loading' });
@@ -65,6 +75,23 @@ describe('view state', () => {
         request: { id: 1, cursor: null },
       },
     ]);
+  });
+
+  it('refuses a refresh while the view opens, so the opening result still lands', () => {
+    expect(
+      viewTransition(initialViewState, {
+        type: 'list',
+        event: { type: 'refresh' },
+      })
+    ).toBeNull();
+    const { state } = run(
+      initialViewState,
+      deliver({ issues: [issue], checks: [], next_cursor: null })
+    );
+    expect(active(state).list.listing).toMatchObject({
+      status: 'ready',
+      items: [issue],
+    });
   });
 
   it('refuses what the list machine refuses', () => {
@@ -170,6 +197,147 @@ describe('view state', () => {
       expect(viewTransition(idle, { type: 'sent' })).toBeNull();
       expect(
         viewTransition(idle, { type: 'sendFailed', message: 'x' })
+      ).toBeNull();
+    });
+  });
+
+  describe('frame', () => {
+    it('refuses a frame that changes nothing', () => {
+      expect(
+        viewTransition(initialViewState, { type: 'reframed', frame: FIT })
+      ).toBeNull();
+    });
+  });
+
+  describe('fit paging', () => {
+    /** Seven issues delivered, and more on the server after `c1`. */
+    const seven = deliver({
+      issues: numbered(7),
+      checks: [],
+      next_cursor: 'c1',
+    });
+    const fetchMore = {
+      type: 'fetchPage',
+      request: { id: 1, cursor: 'c1' },
+    };
+
+    it('asks for the next server page when Next passes the loaded rows', () => {
+      const delivered = run(initialViewState, seven);
+      expect(delivered.effects).toEqual([]);
+
+      const { state, effects } = run(delivered.state, {
+        type: 'showPage',
+        page: 1,
+      });
+      expect(active(state).page).toBe(1);
+      expect(effects).toEqual([fetchMore]);
+      expect(active(state).list.listing).toMatchObject({
+        tail: { status: 'loading', cursor: 'c1' },
+      });
+    });
+
+    it('asks at once when the opening page fills no view page', () => {
+      const { effects } = run(
+        initialViewState,
+        deliver({ issues: numbered(3), checks: [], next_cursor: 'c1' })
+      );
+      expect(effects).toEqual([fetchMore]);
+    });
+
+    it('asks when a larger page size reaches past the loaded rows', () => {
+      const small = { ...initialViewState, frame: { ...FIT, pageSize: 3 } };
+      const second = run(small, seven, { type: 'showPage', page: 1 });
+      expect(second.effects).toEqual([]);
+
+      const { effects } = run(second.state, { type: 'reframed', frame: FIT });
+      expect(effects).toEqual([fetchMore]);
+    });
+
+    it('asks back in fit for the page it kept', () => {
+      const second = run(initialViewState, seven, {
+        type: 'showPage',
+        page: 1,
+      }).state;
+      const failed = run(second, {
+        type: 'list',
+        event: {
+          type: 'pageFailed',
+          id: 1,
+          message: 'Boom',
+        },
+      }).state;
+      const filled = run(failed, { type: 'reframed', frame: FILL });
+      const retried = run(filled.state, {
+        type: 'list',
+        event: { type: 'retry' },
+      });
+      const shortPage = run(retried.state, {
+        type: 'list',
+        event: {
+          type: 'pageLoaded',
+          id: 2,
+          page: { issues: [], checks: [], next_cursor: 'c2' },
+          dropped: 0,
+        },
+      });
+      // Fill asks only through "Load more".
+      expect(shortPage.effects).toEqual([]);
+
+      const { effects } = run(shortPage.state, {
+        type: 'reframed',
+        frame: FIT,
+      });
+      expect(effects).toEqual([
+        {
+          type: 'fetchPage',
+          request: { id: 3, cursor: 'c2' },
+        },
+      ]);
+    });
+
+    it('never asks in fill', () => {
+      const { effects } = run(
+        filling,
+        deliver({ issues: numbered(3), checks: [], next_cursor: 'c1' }),
+        { type: 'showPage', page: 4 }
+      );
+      expect(effects).toEqual([]);
+    });
+
+    it('does not ask again by itself after the next page failed', () => {
+      const failed = run(
+        initialViewState,
+        seven,
+        { type: 'showPage', page: 1 },
+        {
+          type: 'list',
+          event: {
+            type: 'pageFailed',
+            id: 1,
+            message: 'Boom',
+          },
+        }
+      ).state;
+      const { effects } = run(
+        failed,
+        { type: 'showPage', page: 0 },
+        { type: 'showPage', page: 1 }
+      );
+      expect(effects).toEqual([]);
+    });
+
+    it('starts again at the first page on a refresh', () => {
+      const again = run(filling, seven, { type: 'showPage', page: 1 }).state;
+      const refreshed = run(again, {
+        type: 'list',
+        event: { type: 'refresh' },
+      }).state;
+      expect(active(refreshed).page).toBe(0);
+    });
+
+    it('stays at the first page on Previous from it', () => {
+      expect(
+        viewTransition(initialViewState, { type: 'showPage', page: -1 })
       ).toBeNull();
     });
   });

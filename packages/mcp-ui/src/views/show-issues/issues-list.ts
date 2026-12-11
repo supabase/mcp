@@ -2,7 +2,10 @@
  * What the issues view has loaded, is loading, or failed to load. Pure: the
  * wiring runs the `fetchPage` effects and sends back `pageLoaded` or
  * `pageFailed` with the request's id. Which view page is on screen is view
- * state, outside this machine; `pageWindow` maps one onto the loaded items.
+ * state, outside this machine; `pageWindow` maps one onto the loaded items
+ * in fit layout, and fill layout shows them all (`presentAppending` in
+ * `list-model.ts`). Both layouts draw the same listing, so switching between
+ * them keeps every loaded row.
  */
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
 import type { InvalidCursorCode } from '@supabase/mcp-server-supabase/show-issues';
@@ -30,8 +33,12 @@ export type Tail =
   /** More exist, none requested. */
   | { status: 'more'; cursor: string }
   | { status: 'loading'; cursor: string }
-  /** Loading more failed. Refresh starts over from the first page. */
-  | { status: 'failed'; message: string }
+  /**
+   * Loading more failed. Refresh starts over from the first page; `retry`
+   * asks for the same page again with `cursor`, which is absent when the
+   * server rejected it.
+   */
+  | { status: 'failed'; message: string; cursor?: string }
   /** More exist, but this host can't fetch them: the list stays partial. */
   | { status: 'unreachable' };
 
@@ -78,6 +85,8 @@ export type Event =
   | { type: 'openFailed'; reason: string }
   /** Load the next server page. */
   | { type: 'more' }
+  /** Load the next server page again, after it failed with a cursor to retry. */
+  | { type: 'retry' }
   | { type: 'refresh' }
   /** The answer to the request with this `id`. */
   | { type: 'pageLoaded'; id: number; page: ParsedIssuesPage; dropped: number }
@@ -191,6 +200,23 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
         listing.tail.cursor
       );
 
+    case 'retry':
+      if (
+        listing.status !== 'ready' ||
+        listing.tail.status !== 'failed' ||
+        !listing.tail.cursor
+      ) {
+        return null;
+      }
+      return fetching(
+        state,
+        {
+          ...listing,
+          tail: { status: 'loading', cursor: listing.tail.cursor },
+        },
+        listing.tail.cursor
+      );
+
     case 'refresh':
       // Nothing to reload until the opening result is in, which says what
       // to ask for: a fetch now would have no page query scope, and the
@@ -244,17 +270,17 @@ export const issuesListTransition: Transition<State, Event, Effect> = (
         return null;
       }
       // A rejected cursor means the list changed shape (or a server of
-      // another version): say so, rather than the server's message.
-      const message =
+      // another version): say so, rather than the server's message, and
+      // keep no cursor to retry with.
+      const tail: Tail =
         event.code === INVALID_CURSOR_CODE
-          ? LIST_CHANGED_MESSAGE
-          : event.message;
-      return {
-        state: {
-          ...state,
-          listing: { ...listing, tail: { status: 'failed', message } },
-        },
-      };
+          ? { status: 'failed', message: LIST_CHANGED_MESSAGE }
+          : {
+              status: 'failed',
+              message: event.message,
+              cursor: listing.tail.cursor,
+            };
+      return { state: { ...state, listing: { ...listing, tail } } };
     }
   }
 };

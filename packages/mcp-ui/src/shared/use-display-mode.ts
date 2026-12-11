@@ -44,24 +44,46 @@ export function declaredDisplayModes(
 }
 
 /**
- * How the view lays out: `fill` when the host fixes the container's height
- * (the view fills it and scrolls inside), `fit` otherwise (the view sets its
- * own height, as inline).
+ * How the view lays out: `fill` when the host fixes the container's height,
+ * or caps it in fullscreen (the view fills it and scrolls inside), `fit`
+ * otherwise (the view sets its own height, as inline).
  */
 export type Layout = 'fit' | 'fill';
 
 /**
  * The layout for a host context: `fill` once the host reports a fixed
- * `containerDimensions.height`, `fit` otherwise, including fullscreen before
- * the host has measured the container.
+ * `containerDimensions.height`, or a `maxHeight` in fullscreen (see
+ * `cappedHeightOf`); `fit` otherwise, including fullscreen before the host
+ * has measured the container, and inline under a cap.
  */
 export function layoutOf(hostContext: McpUiHostContext | undefined): Layout {
   const dimensions = hostContext?.containerDimensions;
-  return dimensions &&
+  const fixed =
+    dimensions &&
     'height' in dimensions &&
-    typeof dimensions.height === 'number'
-    ? 'fill'
-    : 'fit';
+    typeof dimensions.height === 'number';
+  return fixed || cappedHeightOf(hostContext) !== undefined ? 'fill' : 'fit';
+}
+
+/**
+ * The height a fill layout takes when the host caps the container's height
+ * in fullscreen rather than fixing it (ChatGPT): the cap. Such a host sizes
+ * the container to what the view reports, so the view reports it. Undefined
+ * otherwise.
+ */
+function cappedHeightOf(
+  hostContext: McpUiHostContext | undefined
+): number | undefined {
+  const dimensions = hostContext?.containerDimensions;
+  if (
+    hostContext?.displayMode !== 'fullscreen' ||
+    !dimensions ||
+    'height' in dimensions
+  )
+    return undefined;
+  return typeof dimensions.maxHeight === 'number'
+    ? dimensions.maxHeight
+    : undefined;
 }
 
 export type DisplayMode = {
@@ -79,8 +101,13 @@ export type DisplayMode = {
    * rejects.
    */
   expand: () => Promise<void>;
-  /** `fill` when the container has a fixed height, `fit` otherwise. */
+  /** `fill` when the container has a fixed or capped height (see `layoutOf`). */
   layout: Layout;
+  /**
+   * In fill layout under a cap rather than a fixed height, the cap: the view
+   * takes it as its height and reports it to the host. Undefined otherwise.
+   */
+  cappedHeight: number | undefined;
 };
 
 export type ViewDisplayModeOptions = {
@@ -185,5 +212,6 @@ export function useViewDisplayMode({
     canExpand,
     expand,
     layout: layoutOf(hostContext),
+    cappedHeight: cappedHeightOf(hostContext),
   };
 }

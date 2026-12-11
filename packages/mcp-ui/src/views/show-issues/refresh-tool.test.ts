@@ -12,6 +12,7 @@ import {
 import type { IssuesView, ServerAccess } from './use-issues';
 
 const noop = () => {};
+const noLoad = async () => false;
 
 /** An active issues view with this access to the server. */
 const active = (server: ServerAccess): IssuesView => ({
@@ -20,6 +21,8 @@ const active = (server: ServerAccess): IssuesView => ({
   list: presentList({ status: 'opening' }, 0, 5),
   previous: noop,
   next: noop,
+  loadMore: noLoad,
+  retryMore: noLoad,
   server,
 });
 
