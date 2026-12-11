@@ -83,7 +83,7 @@ type Scenario = {
   /** Advisor lints behind the issues tools. */
   issues: 'few' | 'many' | 'none';
   /** What `POST /v1/projects/{ref}/database/query` returns: one row, 60 rows, none, 1,200 rows (more than `show_query` sends), or a failure. */
-  query: 'one' | 'many' | 'none' | 'too-many' | 'failed';
+  query: 'one' | 'many' | 'none' | 'too-many' | 'failed' | 'sales';
   /** Advisor reads that fail: each `[category, status, message, after]` entry fails that category's reads with `status` and `message` once its first `after` reads (default 0) have succeeded. */
   advisorErrors?: AdvisorErrors;
 };
@@ -220,6 +220,11 @@ const scenarioOverrides: Record<string, ScenarioOverrides> = {
     description:
       '1,200 rows, more than show_query sends, so the view says the rest were dropped',
     query: 'too-many',
+  },
+  'show-query:sales': {
+    description:
+      'Monthly sales for charting: text months, numeric and numeric-text columns, a negative value and a null',
+    query: 'sales',
   },
   'show-query:failed': {
     description:
@@ -579,12 +584,53 @@ function customerRows(count: number) {
   }));
 }
 
+/** Rows for `show-query:sales`: a year of monthly sales, to try the charts. */
+function salesRows() {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const revenue = [
+    12400,
+    15800,
+    14200,
+    19100,
+    22600,
+    21000,
+    25400,
+    24100,
+    28800,
+    -3200,
+    null,
+    36500,
+  ];
+  return months.map((month, i) => ({
+    month,
+    revenue: revenue[i],
+    orders: 120 + ((i * 37) % 90),
+    // Postgres sends numeric as text.
+    avg_order: ((revenue[i] ?? 0) / (120 + ((i * 37) % 90))).toFixed(2),
+  }));
+}
+
 route('POST', '/v1/projects/{ref}/database/query', ({ params }) => {
   if (!projects.has(params.ref!))
     return notFound(`Project not found: ${params.ref}`);
   switch (active().query) {
     case 'many':
       return { status: 201, body: customerRows(60) };
+    case 'sales':
+      return { status: 201, body: salesRows() };
     case 'none':
       return { status: 201, body: [] };
     case 'too-many':

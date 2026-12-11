@@ -189,6 +189,60 @@
       }
     }
 
+    /* The chart: SVG that scales to the view's width. Colors come from the
+       view tokens, so it follows the host's theme. */
+    :where([data-slot="chart"]) {
+      padding: var(--sb-space-3) var(--sb-view-show-query-padding-inline);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
+
+      :where(svg) {
+        display: block;
+        inline-size: 100%;
+        block-size: auto;
+      }
+
+      :where([data-slot="gridline"]) {
+        stroke: var(--sb-color-border);
+        stroke-width: 1;
+
+        &:where([data-zero]) {
+          stroke: var(--sb-color-muted-foreground);
+        }
+      }
+
+      :where([data-slot="tick"]) {
+        fill: var(--sb-color-muted-foreground);
+        font-size: 11px;
+      }
+
+      :where([data-slot="bar"]) {
+        fill: var(--sb-color-primary);
+
+        &:where(:hover) {
+          opacity: 0.8;
+        }
+      }
+
+      :where([data-slot="line"]) {
+        fill: none;
+        stroke: var(--sb-color-primary);
+        stroke-width: 2;
+        stroke-linejoin: round;
+      }
+
+      :where([data-slot="dot"]) {
+        fill: var(--sb-color-primary);
+      }
+
+      :where([data-slot="chart-note"]) {
+        margin: var(--sb-space-1) 0 0;
+        color: var(--sb-color-muted-foreground);
+        font-size: var(--font-text-xs-size);
+        line-height: var(--font-text-xs-line-height);
+      }
+    }
+
     :where([data-slot="footer"]) {
       display: flex;
       flex-wrap: wrap;

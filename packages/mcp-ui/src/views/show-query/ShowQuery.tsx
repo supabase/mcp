@@ -12,6 +12,7 @@ import {
 import { Message } from '../../shared/Message';
 import { readViewData } from '../../shared/tool-result';
 import { useMcpView } from '../../shared/use-mcp-view';
+import { Chart } from './Chart';
 import { resolveAxes } from './chart-columns';
 import {
   type ChartSettings,
@@ -224,12 +225,11 @@ function Body({
             : 'No rows returned.'}
         </Status>
       )}
-      {rows.length > 0 && display === 'chart' && (
-        <Status>
-          {chart.y
-            ? `${chart.type === 'bar' ? 'Bar' : 'Line'} chart of ${chart.y} by ${chart.x} is coming soon.`
-            : 'No numeric column to chart.'}
-        </Status>
+      {rows.length > 0 && display === 'chart' && !(chart.x && chart.y) && (
+        <Status>No numeric column to chart.</Status>
+      )}
+      {rows.length > 0 && display === 'chart' && chart.x && chart.y && (
+        <Chart rows={rows} type={chart.type} x={chart.x} y={chart.y} />
       )}
       {rows.length > 0 && display === 'table' && (
         <ResultsTable rows={rows} label={label} />
