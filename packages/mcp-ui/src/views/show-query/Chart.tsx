@@ -50,6 +50,13 @@ export function Chart({
   }
 
   const scale = niceScale(values);
+  if (!scale) {
+    return (
+      <div data-slot="status">
+        <p>The values in {y} are too large to chart.</p>
+      </div>
+    );
+  }
   const tickLabels = scale.ticks.map(formatTick);
   const left = 12 + CHAR_WIDTH * Math.max(...tickLabels.map((l) => l.length));
   const plotWidth = WIDTH - left - MARGIN.right;

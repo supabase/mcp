@@ -36,10 +36,11 @@ export function chartPoints(
 
 /**
  * An axis that always includes zero, with round ticks: bars start at zero,
- * and a line's slope is not exaggerated.
+ * and a line's slope is not exaggerated. Undefined when the values are so
+ * large that the axis overflows a number, as there is nothing to draw it on.
  */
 export function niceScale(values: readonly number[], targetTicks = 4) {
-  let low = Math.min(0, ...values);
+  const low = Math.min(0, ...values);
   let high = Math.max(0, ...values);
   if (low === high) high = low + 1;
 
@@ -52,11 +53,14 @@ export function niceScale(values: readonly number[], targetTicks = 4) {
 
   const min = Math.floor(low / step) * step;
   const max = Math.ceil(high / step) * step;
-  const ticks: number[] = [];
-  for (let tick = min; tick <= max + step / 2; tick += step) {
+  if (!Number.isFinite(max - min) || !(step > 0)) return undefined;
+
+  // Counted, not looped until the end: a bound that never arrives would hang.
+  const count = Math.round((max - min) / step);
+  const ticks = Array.from({ length: count + 1 }, (_, index) =>
     // Drop the float noise of repeated addition (0.1 + 0.2).
-    ticks.push(Number(tick.toPrecision(12)));
-  }
+    Number((min + index * step).toPrecision(12))
+  );
   return { min, max, ticks };
 }
 
