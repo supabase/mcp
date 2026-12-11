@@ -160,6 +160,170 @@ describe('ShowQuery', () => {
     });
   });
 
+  describe('display options', () => {
+    const open = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Display options' }));
+
+    it('offers table and chart, with the current one pressed', () => {
+      ready({ rows: [{ id: 1 }] });
+      render(<ShowQuery />);
+
+      open();
+
+      const group = screen.getByRole('group', { name: 'Show results as' });
+      expect(
+        within(group)
+          .getByRole('button', { name: 'Table' })
+          .getAttribute('aria-pressed')
+      ).toBe('true');
+      expect(
+        within(group)
+          .getByRole('button', { name: 'Chart' })
+          .getAttribute('aria-pressed')
+      ).toBe('false');
+    });
+
+    it('switches to the chart and stays open for its settings', () => {
+      ready({ rows: [{ month: 'jan', total: 5 }] });
+      render(<ShowQuery />);
+
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(
+        screen.getByRole('group', { name: 'Show results as' })
+      ).toBeDefined();
+      expect(screen.getByLabelText('X axis')).toBeDefined();
+    });
+
+    it('offers chart controls only for a chart, with sensible defaults', () => {
+      ready({
+        rows: [
+          { month: 'jan', total: '120.5', count: 3 },
+          { month: 'feb', total: '98', count: 5 },
+        ],
+      });
+      render(<ShowQuery />);
+
+      open();
+      expect(screen.queryByLabelText('X axis')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      expect((screen.getByLabelText('X axis') as HTMLSelectElement).value).toBe(
+        'month'
+      );
+      expect((screen.getByLabelText('Y axis') as HTMLSelectElement).value).toBe(
+        'total'
+      );
+      const y = screen.getByLabelText('Y axis');
+      expect(
+        within(y)
+          .getAllByRole('option')
+          .map((option) => option.textContent)
+      ).toEqual(['total', 'count']);
+      expect(
+        screen.getByRole('button', { name: 'Bar' }).getAttribute('aria-pressed')
+      ).toBe('true');
+    });
+
+    it('changes the chart type and axes', () => {
+      ready({
+        rows: [
+          { month: 'jan', total: 1, count: 3 },
+          { month: 'feb', total: 2, count: 5 },
+        ],
+      });
+      render(<ShowQuery />);
+
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Line' }));
+      fireEvent.change(screen.getByLabelText('Y axis'), {
+        target: { value: 'count' },
+      });
+
+      expect(
+        screen.getByRole('img', { name: 'Line chart of count by month' })
+      ).toBeDefined();
+    });
+
+    describe('tooltip', () => {
+      function openChart() {
+        ready({
+          rows: [
+            { month: 'jan', total: 0.0004 },
+            { month: 'feb', total: 12400 },
+          ],
+        });
+        const { container } = render(<ShowQuery />);
+        open();
+        fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+        return [
+          ...container.querySelectorAll('[data-slot="hit"]'),
+        ] as SVGElement[];
+      }
+
+      it('shows the exact value of the hovered slot, and hides on leaving', () => {
+        const hits = openChart();
+
+        fireEvent.pointerEnter(hits[0]!);
+        expect(screen.getByText('0.0004')).toBeDefined();
+        fireEvent.pointerEnter(hits[1]!);
+        expect(screen.getByText('12,400')).toBeDefined();
+
+        fireEvent.pointerLeave(hits[1]!);
+        expect(screen.queryByText('12,400')).toBeNull();
+      });
+    });
+
+    it('says so when no column is numeric', () => {
+      ready({ rows: [{ name: 'a' }, { name: 'b' }] });
+      render(<ShowQuery />);
+
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      expect(screen.getByText('No numeric column to chart.')).toBeDefined();
+      expect(
+        (screen.getByLabelText('Y axis') as HTMLSelectElement).disabled
+      ).toBe(true);
+    });
+
+    it('closes on Escape, on a press outside and with the same button', () => {
+      ready({ rows: [{ id: 1 }] });
+      render(<ShowQuery />);
+      const toggle = screen.getByRole('button', { name: 'Display options' });
+
+      open();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(
+        screen.queryByRole('group', { name: 'Show results as' })
+      ).toBeNull();
+
+      open();
+      fireEvent.pointerDown(document.body);
+      expect(
+        screen.queryByRole('group', { name: 'Show results as' })
+      ).toBeNull();
+
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('is not offered when there are no rows to show', () => {
+      ready({ rows: [] });
+      render(<ShowQuery />);
+
+      expect(
+        screen.queryByRole('button', { name: 'Display options' })
+      ).toBeNull();
+    });
+  });
+
   describe('Run', () => {
     it('runs the same query again and shows the new rows', async () => {
       ready({ rows: [{ id: 1 }], sql: 'select id from users' });
