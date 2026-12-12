@@ -169,7 +169,9 @@ export function createSupabaseApiPlatform(
     async listOrganizations() {
       const response = await managementApiClient.GET('/v1/organizations');
 
-      assertSuccess(response, 'Failed to fetch organizations');
+      assertSuccess(response, 'Failed to fetch organizations', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -185,14 +187,16 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch organization');
+      assertSuccess(response, 'Failed to fetch organization', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
     async listProjects() {
       const response = await managementApiClient.GET('/v1/projects');
 
-      assertSuccess(response, 'Failed to fetch projects');
+      assertSuccess(response, 'Failed to fetch projects', { retrySafe: true });
 
       return response.data;
     },
@@ -204,7 +208,7 @@ export function createSupabaseApiPlatform(
           },
         },
       });
-      assertSuccess(response, 'Failed to fetch project');
+      assertSuccess(response, 'Failed to fetch project', { retrySafe: true });
       return response.data;
     },
     async createProject(options: CreateProjectOptions) {
@@ -285,7 +289,8 @@ export function createSupabaseApiPlatform(
       assertProjectScopedSuccess(
         response,
         'Failed to execute SQL query',
-        projectId
+        projectId,
+        { retrySafe: read_only }
       );
 
       return response.data as unknown as T[];
@@ -305,7 +310,8 @@ export function createSupabaseApiPlatform(
       assertProjectScopedSuccess(
         response,
         'Failed to fetch migrations',
-        projectId
+        projectId,
+        { retrySafe: true }
       );
 
       return response.data;
@@ -364,7 +370,7 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch logs');
+      assertSuccess(response, 'Failed to fetch logs', { retrySafe: true });
 
       return response.data;
     },
@@ -388,7 +394,7 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to query logs');
+      assertSuccess(response, 'Failed to query logs', { retrySafe: true });
 
       return response.data;
     },
@@ -404,7 +410,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch security advisors');
+      assertSuccess(response, 'Failed to fetch security advisors', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -420,7 +428,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch performance advisors');
+      assertSuccess(response, 'Failed to fetch performance advisors', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -444,7 +454,10 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccessV2(response, 'Failed to fetch health advisors');
+      // A POST, but it only runs lints and reports them, so it's safe to resend.
+      assertSuccessV2(response, 'Failed to fetch health advisors', {
+        retrySafe: true,
+      });
 
       const attributes = response.data.data.attributes;
 
@@ -479,7 +492,7 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch API keys');
+      assertSuccess(response, 'Failed to fetch API keys', { retrySafe: true });
 
       // Try to check if legacy JWT-based keys are enabled
       // If this fails, we'll continue without the disabled field
@@ -547,7 +560,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch TypeScript types');
+      assertSuccess(response, 'Failed to fetch TypeScript types', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -566,7 +581,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch Edge Functions');
+      assertSuccess(response, 'Failed to fetch Edge Functions', {
+        retrySafe: true,
+      });
 
       return response.data.map((edgeFunction) => {
         const deploymentId = getDeploymentId(
@@ -613,7 +630,9 @@ export function createSupabaseApiPlatform(
         throw functionResponse.error;
       }
 
-      assertSuccess(functionResponse, 'Failed to fetch Edge Function');
+      assertSuccess(functionResponse, 'Failed to fetch Edge Function', {
+        retrySafe: true,
+      });
 
       const edgeFunction = functionResponse.data;
 
@@ -653,7 +672,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(bodyResponse, 'Failed to fetch Edge Function files');
+      assertSuccess(bodyResponse, 'Failed to fetch Edge Function files', {
+        retrySafe: true,
+      });
 
       const contentType = bodyResponse.response.headers.get('content-type');
 
@@ -781,7 +802,7 @@ export function createSupabaseApiPlatform(
 
       // There are no branches if branching is disabled
       if (response.response.status === 422) return [];
-      assertSuccess(response, 'Failed to list branches');
+      assertSuccess(response, 'Failed to list branches', { retrySafe: true });
 
       return response.data;
     },
@@ -885,7 +906,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to list storage buckets');
+      assertSuccess(response, 'Failed to list storage buckets', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -902,7 +925,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to get storage config');
+      assertSuccess(response, 'Failed to get storage config', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -947,7 +972,7 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch secrets');
+      assertSuccess(response, 'Failed to fetch secrets', { retrySafe: true });
 
       const secret = response.data.find((s) => s.name === name);
       if (!secret || !secret.updated_at) {
@@ -991,7 +1016,9 @@ export function createSupabaseApiPlatform(
           }
         );
 
-        assertSuccessV2(response, "Failed to retrieve project's notebooks");
+        assertSuccessV2(response, "Failed to retrieve project's notebooks", {
+          retrySafe: true,
+        });
 
         notebooks.push(
           ...response.data.data.map(({ id, attributes }) => ({
@@ -1018,7 +1045,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccessV2(response, 'Failed to retrieve notebook');
+      assertSuccessV2(response, 'Failed to retrieve notebook', {
+        retrySafe: true,
+      });
 
       const { id, attributes } = response.data.data;
 

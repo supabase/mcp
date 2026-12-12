@@ -10,7 +10,10 @@ import type {
 } from 'openapi-typescript-helpers';
 import { z } from 'zod/v4';
 import { ToolCallerError } from '@supabase/mcp-utils';
-import { getRetryLaterError } from '../management-api/index.js';
+import {
+  getRetryLaterError,
+  type RetryLaterOptions,
+} from '../management-api/index.js';
 import type { paths } from './types.js';
 
 export function createManagementApiV2Client(
@@ -59,7 +62,8 @@ export function assertSuccessV2<
   Media extends MediaType,
 >(
   response: FetchResponse<T, Options, Media>,
-  fallbackMessage: string
+  fallbackMessage: string,
+  retryOptions?: RetryLaterOptions
 ): asserts response is SuccessResponseType<T, Options, Media> {
   if ('error' in response) {
     if (response.response.status === 401) {
@@ -75,7 +79,8 @@ export function assertSuccessV2<
 
     const retryLaterError = getRetryLaterError(
       response.response,
-      errorContent?.error.message
+      errorContent?.error.message,
+      retryOptions
     );
     if (retryLaterError) {
       throw retryLaterError;

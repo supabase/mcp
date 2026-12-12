@@ -1421,7 +1421,8 @@ describe('tools', () => {
   ])(
     'upstream $status says the API is unavailable, not a bad request',
     async ({ status, response, detail }) => {
-      const { callTool } = await setup();
+      // Read-only, so the query is safe to send again.
+      const { callTool } = await setup({ readOnly: true });
       const { project } = await createProjectFixture();
 
       harness.mockServer?.use(
@@ -1435,6 +1436,44 @@ describe('tools', () => {
         })
       ).rejects.toThrow(
         `Supabase API is temporarily unavailable (HTTP ${status}${detail}). This is not caused by your input. Retry once after a short wait, and tell the user if it keeps failing.`
+      );
+    }
+  );
+
+  // A 502, 503 or 504 doesn't say whether the API applied the request before
+  // the gateway gave up, so only requests that can't change data are retried
+  // as they are.
+  test.each([
+    { tool: 'execute_sql', readOnly: true, retrySafe: true },
+    { tool: 'list_tables', readOnly: false, retrySafe: true },
+    { tool: 'list_migrations', readOnly: false, retrySafe: true },
+    { tool: 'execute_sql', readOnly: false, retrySafe: false },
+    { tool: 'apply_migration', readOnly: false, retrySafe: false },
+  ] as const)(
+    'upstream 504 on $tool (read-only server: $readOnly) is safe to retry as is: $retrySafe',
+    async ({ tool, readOnly, retrySafe }) => {
+      const { method, endpoint, args } = projectScopedDbTools.find(
+        (entry) => entry.tool === tool
+      )!;
+      const { callTool } = await setup({ readOnly });
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http[method](`${API_URL}${endpoint}`, () =>
+          HttpResponse.json(
+            { message: 'upstream request timeout' },
+            { status: 504 }
+          )
+        )
+      );
+
+      const next = retrySafe
+        ? 'Retry once after a short wait'
+        : 'The request may still have taken effect, so check the current state before sending it again. If it did not, retry once after a short wait';
+      await expect(
+        callTool({ name: tool, arguments: args(project.id) })
+      ).rejects.toThrow(
+        `Supabase API is temporarily unavailable (HTTP 504: upstream request timeout). This is not caused by your input. ${next}, and tell the user if it keeps failing.`
       );
     }
   );
@@ -1459,7 +1498,7 @@ describe('tools', () => {
   ])(
     'upstream $status with headers $headers says to retry after $wait',
     async ({ status, headers, wait }) => {
-      const { callTool } = await setup();
+      const { callTool } = await setup({ readOnly: true });
       const { project } = await createProjectFixture();
 
       harness.mockServer?.use(
@@ -1483,7 +1522,7 @@ describe('tools', () => {
   );
 
   test('an HTTP-date Retry-After without a Date header uses the local clock', async () => {
-    const { callTool } = await setup();
+    const { callTool } = await setup({ readOnly: true });
     const { project } = await createProjectFixture();
     const retryAt = new Date(Date.now() + 60_000).toUTCString();
 
