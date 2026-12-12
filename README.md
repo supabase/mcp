@@ -176,7 +176,7 @@ const handler = createSupabaseMcpHandler({
 - `principal` defaults to a SHA-256 hash of the access token. The Management API counts limits by OAuth app, then by user, so pass that identity when you know it.
 - The circuit breaker opens after 5 failures (502, 503, 504, network errors or timeouts) within 30 seconds, stays open for 5 seconds, then lets one probe through. Tune it with `breaker: { failureThreshold, windowMs, openMs }`.
 - If the store fails, calls go through unchanged.
-- `onCall` receives one event per upstream call, with the endpoint template, method, outcome, status and duration. It never includes project refs or tokens.
+- `onCall` receives one event per upstream call, with the endpoint template, method, outcome, status and duration. It never includes project refs or tokens. It can be async: it isn't awaited, and errors it throws or rejects with are ignored.
 
 ## Observability
 

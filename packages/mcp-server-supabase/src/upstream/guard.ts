@@ -68,7 +68,10 @@ export type UpstreamGuardOptions = {
   signal?: AbortSignal;
   /** Deadline for each upstream call, in milliseconds. */
   timeoutMs?: number;
-  /** Receives one event per upstream call. Errors it throws are ignored. */
+  /**
+   * Receives one event per upstream call. It isn't awaited, and errors it
+   * throws or promises it rejects are ignored.
+   */
   onCall?: (event: UpstreamCallEvent) => void;
 };
 
@@ -182,8 +185,11 @@ export function createUpstreamGuard(options: UpstreamGuardOptions): Middleware {
   const calls = new Map<string, CallState>();
 
   function emit(event: UpstreamCallEvent) {
+    if (!onCall) return;
     try {
-      onCall?.(event);
+      // Not awaited, so telemetry never delays a call. An async hook's
+      // rejection is caught too, or Node would report it as unhandled.
+      Promise.resolve(onCall(event)).catch(() => {});
     } catch {
       // Telemetry must never change a call's result.
     }

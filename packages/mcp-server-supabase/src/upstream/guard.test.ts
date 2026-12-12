@@ -516,6 +516,29 @@ describe('failures inside the guard', () => {
     expect((await query()).response.status).toBe(200);
   });
 
+  test('ignores promises rejected by an async onCall', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const { query } = setup({
+        onCall: async () => {
+          throw new Error('telemetry down');
+        },
+      });
+      expect((await query()).response.status).toBe(200);
+      // Node reports unhandled rejections once the microtask queue drains.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  test('does not wait for an async onCall', async () => {
+    const { query } = setup({ onCall: () => new Promise<void>(() => {}) });
+    expect((await query()).response.status).toBe(200);
+  });
+
   test.each([
     [{ breaker: { failureThreshold: 0 } }, 'breaker.failureThreshold'],
     [{ breaker: { failureThreshold: 1.5 } }, 'breaker.failureThreshold'],
