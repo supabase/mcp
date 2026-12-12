@@ -1,12 +1,12 @@
 import type { Middleware } from 'openapi-fetch';
 import {
   getRetryAfterSeconds,
+  SHED_HEADER,
   unavailableStatuses,
 } from '../management-api/index.js';
 import type { UpstreamStateStore } from './store.js';
 
-/** Marks a response the guard answered itself, without calling the API. */
-export const SHED_HEADER = 'X-Supabase-MCP-Shed';
+export { SHED_HEADER };
 
 export type UpstreamCallOutcome =
   /** 1xx to 3xx. */

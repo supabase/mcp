@@ -40,6 +40,11 @@ const rateLimitedMessage = (detail: string, seconds: number) =>
 const unavailableMessage = (detail: string, wait = 'a short wait') =>
   `Supabase API is temporarily unavailable (HTTP 503: ${detail}). This is not caused by your input. Retry once after ${wait}, and tell the user if it keeps failing.`;
 
+// execute_sql on a read-write server may write, so a 503 that reached the API
+// says to check before resending.
+const unavailableWriteMessage = (detail: string) =>
+  `Supabase API is temporarily unavailable (HTTP 503: ${detail}). This is not caused by your input. The request may still have taken effect, so check the current state before sending it again. If it did not, retry once after a short wait, and tell the user if it keeps failing.`;
+
 const QUERY_PATH = '/v1/projects/:projectId/database/query';
 
 describe('upstream guard', () => {
@@ -102,7 +107,7 @@ describe('upstream guard', () => {
       const { callTool } = await setupInstance({ store });
       await expect(
         callTool({ name: 'execute_sql', arguments: sqlArgs(project.id) })
-      ).rejects.toThrow(unavailableMessage('Service unavailable'));
+      ).rejects.toThrow(unavailableWriteMessage('Service unavailable'));
     }
     expect(count).toBe(5);
 
@@ -110,7 +115,8 @@ describe('upstream guard', () => {
     await expect(
       sixth.callTool({ name: 'execute_sql', arguments: sqlArgs(project.id) })
     ).rejects.toThrow(
-      // The guard's Retry-After becomes the wait the agent is told.
+      // The guard's Retry-After becomes the wait the agent is told, and since
+      // the request was never sent, a plain retry is safe.
       unavailableMessage(
         'request not sent, recent calls to this endpoint failed',
         '5 seconds'
@@ -121,7 +127,7 @@ describe('upstream guard', () => {
     const another = await setupInstance({ store });
     await expect(
       another.callTool({ name: 'execute_sql', arguments: sqlArgs(other.id) })
-    ).rejects.toThrow(unavailableMessage('Service unavailable'));
+    ).rejects.toThrow(unavailableWriteMessage('Service unavailable'));
     expect(count).toBe(6);
   });
 

@@ -44,6 +44,13 @@ const errorSchema = z.object({
 // The API prefixes validation errors with the field name, e.g. `ref: ref must be exactly 20 characters long`.
 const malformedRefMessagePattern = /^ref: /;
 
+/**
+ * Marks a response the upstream guard answered itself, without calling the
+ * API. Defined here so the guard and the retry advice share it without an
+ * import cycle.
+ */
+export const SHED_HEADER = 'X-Supabase-MCP-Shed';
+
 // Gateway and availability failures: the request may succeed if sent again
 // later. A plain 500 is left alone, since it can carry a useful upstream message.
 export const unavailableStatuses: ReadonlySet<number> = new Set([
@@ -147,9 +154,12 @@ export function getRetryLaterError(
     const seconds = getRetryAfterHeaderSeconds(response.headers);
     const wait =
       seconds === undefined ? 'a short wait' : formatSeconds(seconds);
-    const retry = retrySafe
-      ? `Retry once after ${wait}`
-      : `The request may still have taken effect, so check the current state before sending it again. If it did not, retry once after ${wait}`;
+    // A shed response never reached the API, so the request can't have
+    // taken effect.
+    const retry =
+      retrySafe || response.headers.has(SHED_HEADER)
+        ? `Retry once after ${wait}`
+        : `The request may still have taken effect, so check the current state before sending it again. If it did not, retry once after ${wait}`;
     return Object.assign(
       new Error(
         `Supabase API is temporarily unavailable (HTTP ${status}${detail}). This is not caused by your input. ${retry}, and tell the user if it keeps failing.`
