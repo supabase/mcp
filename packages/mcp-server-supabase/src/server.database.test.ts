@@ -1319,6 +1319,249 @@ describe('tools', () => {
     );
   });
 
+  test.each(projectScopedDbTools)(
+    'rate limit on $tool tells the agent how long to wait',
+    async ({ tool, method, endpoint, args }) => {
+      const { callTool } = await setup();
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http[method](`${API_URL}${endpoint}`, () =>
+          HttpResponse.json(
+            { message: 'Too many requests' },
+            { status: 429, headers: { 'X-RateLimit-Reset': '37' } }
+          )
+        )
+      );
+
+      await expect(
+        callTool({ name: tool, arguments: args(project.id) })
+      ).rejects.toThrow(
+        'Supabase API rate limit reached (HTTP 429: Too many requests). Retry after 37 seconds, not immediately or in a loop.'
+      );
+    }
+  );
+
+  test.each<{ headers: Record<string, string>; wait: string }>([
+    { headers: { 'Retry-After': '5' }, wait: 'Retry after 5 seconds' },
+    { headers: { 'X-RateLimit-Reset': '0' }, wait: 'Retry after 1 second' },
+    {
+      headers: { 'X-RateLimit-Reset': '12', 'Retry-After': '99' },
+      wait: 'Retry after 12 seconds',
+    },
+    {
+      // Measured against the response's Date header, not the local clock.
+      headers: {
+        Date: 'Wed, 21 Oct 2026 07:27:30 GMT',
+        'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT',
+      },
+      wait: 'Retry after 30 seconds',
+    },
+    {
+      headers: {
+        Date: 'Wed, 21 Oct 2026 07:29:00 GMT',
+        'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT',
+      },
+      wait: 'Retry after 1 second',
+    },
+    { headers: { 'Retry-After': 'soon' }, wait: 'Wait before retrying' },
+    { headers: {}, wait: 'Wait before retrying' },
+  ])(
+    'rate limit with headers $headers says "$wait"',
+    async ({ headers, wait }) => {
+      const { callTool } = await setup();
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http.post(`${API_URL}/v1/projects/:projectId/database/query`, () =>
+          HttpResponse.json(
+            { message: 'Too many requests' },
+            { status: 429, headers }
+          )
+        )
+      );
+
+      await expect(
+        callTool({
+          name: 'execute_sql',
+          arguments: { project_id: project.id, query: 'select 1;' },
+        })
+      ).rejects.toThrow(
+        `Supabase API rate limit reached (HTTP 429: Too many requests). ${wait}, not immediately or in a loop.`
+      );
+    }
+  );
+
+  test.each([
+    {
+      status: 502,
+      // Gateways often answer with HTML, which has no message to keep.
+      response: () =>
+        new HttpResponse('<html>Bad Gateway</html>', {
+          status: 502,
+          headers: { 'Content-Type': 'text/html' },
+        }),
+      detail: '',
+    },
+    {
+      status: 503,
+      response: () =>
+        HttpResponse.json({ message: 'Service unavailable.' }, { status: 503 }),
+      detail: ': Service unavailable',
+    },
+    {
+      status: 504,
+      response: () =>
+        HttpResponse.json(
+          { message: 'upstream request timeout' },
+          { status: 504 }
+        ),
+      detail: ': upstream request timeout',
+    },
+  ])(
+    'upstream $status says the API is unavailable, not a bad request',
+    async ({ status, response, detail }) => {
+      // Read-only, so the query is safe to send again.
+      const { callTool } = await setup({ readOnly: true });
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http.post(`${API_URL}/v1/projects/:projectId/database/query`, response)
+      );
+
+      await expect(
+        callTool({
+          name: 'execute_sql',
+          arguments: { project_id: project.id, query: 'select 1;' },
+        })
+      ).rejects.toThrow(
+        `Supabase API is temporarily unavailable (HTTP ${status}${detail}). This is not caused by your input. Retry once after a short wait, and tell the user if it keeps failing.`
+      );
+    }
+  );
+
+  // A 502, 503 or 504 doesn't say whether the API applied the request before
+  // the gateway gave up, so only requests that can't change data are retried
+  // as they are.
+  test.each([
+    { tool: 'execute_sql', readOnly: true, retrySafe: true },
+    { tool: 'list_tables', readOnly: false, retrySafe: true },
+    { tool: 'list_migrations', readOnly: false, retrySafe: true },
+    { tool: 'execute_sql', readOnly: false, retrySafe: false },
+    { tool: 'apply_migration', readOnly: false, retrySafe: false },
+  ] as const)(
+    'upstream 504 on $tool (read-only server: $readOnly) is safe to retry as is: $retrySafe',
+    async ({ tool, readOnly, retrySafe }) => {
+      const { method, endpoint, args } = projectScopedDbTools.find(
+        (entry) => entry.tool === tool
+      )!;
+      const { callTool } = await setup({ readOnly });
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http[method](`${API_URL}${endpoint}`, () =>
+          HttpResponse.json(
+            { message: 'upstream request timeout' },
+            { status: 504 }
+          )
+        )
+      );
+
+      const next = retrySafe
+        ? 'Retry once after a short wait'
+        : 'The request may still have taken effect, so check the current state before sending it again. If it did not, retry once after a short wait';
+      await expect(
+        callTool({ name: tool, arguments: args(project.id) })
+      ).rejects.toThrow(
+        `Supabase API is temporarily unavailable (HTTP 504: upstream request timeout). This is not caused by your input. ${next}, and tell the user if it keeps failing.`
+      );
+    }
+  );
+
+  test.each<{ status: number; headers: Record<string, string>; wait: string }>([
+    { status: 503, headers: { 'Retry-After': '30' }, wait: '30 seconds' },
+    { status: 502, headers: { 'Retry-After': '1' }, wait: '1 second' },
+    {
+      status: 503,
+      headers: {
+        Date: 'Wed, 21 Oct 2026 07:26:00 GMT',
+        'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT',
+      },
+      wait: '120 seconds',
+    },
+    {
+      // The rate limit window says nothing about when an outage ends.
+      status: 503,
+      headers: { 'X-RateLimit-Reset': '45' },
+      wait: 'a short wait',
+    },
+  ])(
+    'upstream $status with headers $headers says to retry after $wait',
+    async ({ status, headers, wait }) => {
+      const { callTool } = await setup({ readOnly: true });
+      const { project } = await createProjectFixture();
+
+      harness.mockServer?.use(
+        http.post(`${API_URL}/v1/projects/:projectId/database/query`, () =>
+          HttpResponse.json(
+            { message: 'Service unavailable' },
+            { status, headers }
+          )
+        )
+      );
+
+      await expect(
+        callTool({
+          name: 'execute_sql',
+          arguments: { project_id: project.id, query: 'select 1;' },
+        })
+      ).rejects.toThrow(
+        `Supabase API is temporarily unavailable (HTTP ${status}: Service unavailable). This is not caused by your input. Retry once after ${wait}, and tell the user if it keeps failing.`
+      );
+    }
+  );
+
+  test('an HTTP-date Retry-After without a Date header uses the local clock', async () => {
+    const { callTool } = await setup({ readOnly: true });
+    const { project } = await createProjectFixture();
+    const retryAt = new Date(Date.now() + 60_000).toUTCString();
+
+    harness.mockServer?.use(
+      http.post(`${API_URL}/v1/projects/:projectId/database/query`, () =>
+        HttpResponse.json(
+          { message: 'Service unavailable' },
+          { status: 503, headers: { 'Retry-After': retryAt } }
+        )
+      )
+    );
+
+    // toUTCString drops milliseconds, so the wait rounds to 59 or 60 seconds.
+    await expect(
+      callTool({
+        name: 'execute_sql',
+        arguments: { project_id: project.id, query: 'select 1;' },
+      })
+    ).rejects.toThrow(/Retry once after (59|60) seconds,/);
+  });
+
+  test('upstream 500 keeps the API message', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture();
+
+    harness.mockServer?.use(
+      http.post(`${API_URL}/v1/projects/:projectId/database/query`, () =>
+        HttpResponse.json({ message: 'Internal failure' }, { status: 500 })
+      )
+    );
+
+    await expect(
+      callTool({
+        name: 'execute_sql',
+        arguments: { project_id: project.id, query: 'select 1;' },
+      })
+    ).rejects.toThrow('Internal failure');
+  });
+
   // Real Management API body for a ref that fails zProjectRef (AI-1425).
   const malformedRefMessage = 'ref: ref must be exactly 20 characters long';
   const malformedRefHint =

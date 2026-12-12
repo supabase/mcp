@@ -4,8 +4,10 @@ import type {
   ClientCapabilities,
   InputRequiredResult,
 } from '@modelcontextprotocol/client';
+import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
+  API_URL,
   createOrganization,
   createProject,
   mockProjects,
@@ -541,6 +543,54 @@ describe('tools', () => {
       'Cannot pause a project in read-only mode.'
     );
   });
+
+  test.each([
+    {
+      tool: 'get_project',
+      handler: http.get,
+      path: '/v1/projects/:projectId',
+      args: (id: string) => ({ id }),
+      next: 'Retry once after 5 seconds',
+    },
+    {
+      tool: 'pause_project',
+      handler: http.post,
+      path: '/v1/projects/:projectId/pause',
+      args: (project_id: string) => ({ project_id }),
+      next: 'The request may still have taken effect, so check the current state before sending it again. If it did not, retry once after 5 seconds',
+    },
+  ] as const)(
+    'upstream 503 on $tool retries a read but not a write',
+    async ({ tool, handler, path, args, next }) => {
+      const { callTool } = await setup();
+      const org = await createOrganization({
+        name: 'My Org',
+        plan: 'free',
+        allowed_release_channels: ['ga'],
+      });
+      const project = await createProject({
+        name: 'Project 1',
+        region: 'us-east-1',
+        organization_id: org.id,
+      });
+      project.status = 'ACTIVE_HEALTHY';
+
+      harness.mockServer?.use(
+        handler(`${API_URL}${path}`, () =>
+          HttpResponse.json(
+            { message: 'Service unavailable' },
+            { status: 503, headers: { 'Retry-After': '5' } }
+          )
+        )
+      );
+
+      await expect(
+        callTool({ name: tool, arguments: args(project.id) })
+      ).rejects.toThrow(
+        `Supabase API is temporarily unavailable (HTTP 503: Service unavailable). This is not caused by your input. ${next}, and tell the user if it keeps failing.`
+      );
+    }
+  );
 
   test('restore project', async () => {
     const { callTool } = await setup();

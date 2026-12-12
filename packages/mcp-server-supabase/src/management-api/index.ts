@@ -44,13 +44,129 @@ const errorSchema = z.object({
 // The API prefixes validation errors with the field name, e.g. `ref: ref must be exactly 20 characters long`.
 const malformedRefMessagePattern = /^ref: /;
 
+// Gateway and availability failures: the request may succeed if sent again
+// later. A plain 500 is left alone, since it can carry a useful upstream message.
+const unavailableStatuses = new Set([502, 503, 504]);
+
+// The HTTP-date form senders must use (RFC 9110 IMF-fixdate), such as
+// `Wed, 21 Oct 2026 07:28:00 GMT`.
+const httpDatePattern =
+  /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+function parseHttpDate(value: string | null | undefined): number | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || !httpDatePattern.test(trimmed)) {
+    return undefined;
+  }
+  const time = Date.parse(trimmed);
+  return Number.isFinite(time) ? time : undefined;
+}
+
+/**
+ * Seconds to wait from `Retry-After` (RFC 9110): a number of seconds or an
+ * HTTP date. A date is measured against the response's own `Date` header when
+ * it has one, so a wrong local clock doesn't change the wait.
+ */
+function getRetryAfterHeaderSeconds(headers: Headers): number | undefined {
+  const value = headers.get('Retry-After')?.trim();
+  if (value && /^\d+$/.test(value)) {
+    return Math.max(1, Number(value));
+  }
+  const retryAt = parseHttpDate(value);
+  if (retryAt === undefined) {
+    return undefined;
+  }
+  const now = parseHttpDate(headers.get('Date')) ?? Date.now();
+  return Math.max(1, Math.ceil((retryAt - now) / 1000));
+}
+
+/**
+ * Seconds to wait before retrying a rate-limited call, from
+ * `X-RateLimit-Reset` (what the Management API sends: seconds until the window
+ * resets) or, failing that, `Retry-After`.
+ */
+function getRetryAfterSeconds(headers: Headers): number | undefined {
+  const reset = headers.get('X-RateLimit-Reset')?.trim();
+  if (reset && /^\d+$/.test(reset)) {
+    return Math.max(1, Number(reset));
+  }
+  return getRetryAfterHeaderSeconds(headers);
+}
+
+function formatSeconds(seconds: number): string {
+  return `${seconds} second${seconds === 1 ? '' : 's'}`;
+}
+
+export type RetryLaterOptions = {
+  /**
+   * Sending the request again can't change data, as with a GET or SQL run
+   * read-only. Leave it unset for anything that may write: a 502, 503 or 504
+   * doesn't say whether the API applied the request before the gateway gave
+   * up, so the agent is told to check the current state before resending.
+   */
+  retrySafe?: boolean;
+};
+
+/**
+ * Returns an error telling the agent to wait before retrying when the
+ * Management API is rate limiting (429) or unavailable (502, 503, 504), and
+ * `undefined` for every other status. Agents read only the error text, so
+ * without this they tend to retry at once and stay over the limit. The
+ * upstream message, when the body has one, is kept for debugging.
+ * Rate limits: https://supabase.com/docs/reference/api/introduction#rate-limits
+ */
+export function getRetryLaterError(
+  response: Response,
+  apiMessage?: string,
+  { retrySafe = false }: RetryLaterOptions = {}
+): Error | undefined {
+  const { status } = response;
+  const detail = apiMessage ? `: ${apiMessage.replace(/\.$/, '')}` : '';
+
+  // A 429 is refused before the API acts on the request, so any request can
+  // be sent again once the limit resets.
+  if (status === 429) {
+    const seconds = getRetryAfterSeconds(response.headers);
+    const wait =
+      seconds === undefined
+        ? 'Wait before retrying'
+        : `Retry after ${formatSeconds(seconds)}`;
+    return Object.assign(
+      new Error(
+        `Supabase API rate limit reached (HTTP 429${detail}). ${wait}, not immediately or in a loop.`
+      ),
+      { status }
+    );
+  }
+
+  if (unavailableStatuses.has(status)) {
+    // Only `Retry-After` applies here: `X-RateLimit-Reset` describes the rate
+    // limit window, not when the outage ends.
+    const seconds = getRetryAfterHeaderSeconds(response.headers);
+    const wait =
+      seconds === undefined ? 'a short wait' : formatSeconds(seconds);
+    const retry = retrySafe
+      ? `Retry once after ${wait}`
+      : `The request may still have taken effect, so check the current state before sending it again. If it did not, retry once after ${wait}`;
+    return Object.assign(
+      new Error(
+        `Supabase API is temporarily unavailable (HTTP ${status}${detail}). This is not caused by your input. ${retry}, and tell the user if it keeps failing.`
+      ),
+      { status }
+    );
+  }
+
+  return undefined;
+}
+
 export function assertSuccess<
   T extends Record<string | number, any>,
   Options,
   Media extends MediaType,
 >(
   response: FetchResponse<T, Options, Media>,
-  fallbackMessage: string
+  fallbackMessage: string,
+  retryOptions?: RetryLaterOptions
 ): asserts response is SuccessResponseType<T, Options, Media> {
   if ('error' in response) {
     if (response.response.status === 401) {
@@ -63,6 +179,15 @@ export function assertSuccess<
     }
 
     const { data: errorContent } = errorSchema.safeParse(response.error);
+
+    const retryLaterError = getRetryLaterError(
+      response.response,
+      errorContent?.message,
+      retryOptions
+    );
+    if (retryLaterError) {
+      throw retryLaterError;
+    }
 
     if (errorContent) {
       if (
@@ -102,7 +227,8 @@ export function assertProjectScopedSuccess<
 >(
   response: FetchResponse<T, Options, Media>,
   fallbackMessage: string,
-  projectId: string
+  projectId: string,
+  retryOptions?: RetryLaterOptions
 ): asserts response is SuccessResponseType<T, Options, Media> {
   if ('error' in response && response.response.status === 403) {
     const { data: errorContent } = errorSchema.safeParse(response.error);
@@ -116,5 +242,5 @@ export function assertProjectScopedSuccess<
     );
   }
 
-  assertSuccess(response, fallbackMessage);
+  assertSuccess(response, fallbackMessage, retryOptions);
 }
