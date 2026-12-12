@@ -23,6 +23,12 @@ import {
 } from '../management-api-v2/index.js';
 import type { components as ManagementApiV2Components } from '../management-api-v2/types.js';
 import { generatePassword } from '../password.js';
+import type { Middleware } from 'openapi-fetch';
+import {
+  createUpstreamGuard,
+  hashPrincipal,
+  type UpstreamGuardOptions,
+} from '../upstream/guard.js';
 import { createFeedbackOperations } from './feedback.js';
 import { HIDDEN_HEALTH_ADVISOR_RESULT_NAMES } from '../issues.js';
 import {
@@ -76,6 +82,34 @@ const healthAdvisorNames = [
   'log_edge_function_error_rate_high',
 ] as const satisfies readonly HealthAdvisorName[];
 
+const hiddenHealthAdvisorResultNames: ReadonlySet<string> = new Set([
+  'project_not_active',
+  'advisor_check_unavailable',
+]);
+
+export type {
+  UpstreamBreakerOptions,
+  UpstreamCallEvent,
+  UpstreamCallOutcome,
+} from '../upstream/guard.js';
+export {
+  createMemoryUpstreamStore,
+  type MemoryUpstreamStoreOptions,
+  type UpstreamStateStore,
+} from '../upstream/store.js';
+
+export type SupabaseApiUpstreamOptions = Omit<
+  UpstreamGuardOptions,
+  'principal'
+> & {
+  /**
+   * Whose rate-limit budget calls use. The Management API tracks limits by
+   * OAuth app, then by user; pass that identity when the host knows it.
+   * Defaults to a SHA-256 hash of the access token.
+   */
+  principal?: string;
+};
+
 export type SupabaseApiPlatformOptions = {
   /**
    * The access token for the Supabase Management API.
@@ -86,6 +120,14 @@ export type SupabaseApiPlatformOptions = {
    * The API URL for the Supabase Management API.
    */
   apiUrl?: string;
+
+  /**
+   * Opt-in guard for Management API calls. Create one `store` per process and
+   * pass it to every platform, so what one request learns about rate limits
+   * and failing endpoints protects the next request. Omit it to leave calls
+   * unchanged.
+   */
+  upstream?: SupabaseApiUpstreamOptions;
 };
 
 /**
@@ -94,26 +136,42 @@ export type SupabaseApiPlatformOptions = {
 export function createSupabaseApiPlatform(
   options: SupabaseApiPlatformOptions
 ): SupabasePlatform {
-  const { accessToken, apiUrl } = options;
+  const { accessToken, apiUrl, upstream } = options;
 
   const managementApiUrl = apiUrl ?? 'https://api.supabase.com';
 
   let userId: string | undefined;
 
-  let managementApiClient = createManagementApiClient(
-    managementApiUrl,
-    accessToken
+  // One guard per platform; what it learns lives in the shared store.
+  const upstreamGuard =
+    upstream &&
+    createUpstreamGuard({
+      ...upstream,
+      principal: upstream.principal ?? hashPrincipal(accessToken),
+    });
+  function guarded<Client extends { use(...middleware: Middleware[]): void }>(
+    client: Client
+  ): Client {
+    if (upstreamGuard) {
+      client.use(upstreamGuard);
+    }
+    return client;
+  }
+
+  let managementApiClient = guarded(
+    createManagementApiClient(managementApiUrl, accessToken)
   );
-  let managementApiV2Client = createManagementApiV2Client(
-    managementApiUrl,
-    accessToken
+  let managementApiV2Client = guarded(
+    createManagementApiV2Client(managementApiUrl, accessToken)
   );
 
   const account: AccountOperations = {
     async listOrganizations() {
       const response = await managementApiClient.GET('/v1/organizations');
 
-      assertSuccess(response, 'Failed to fetch organizations');
+      assertSuccess(response, 'Failed to fetch organizations', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -129,14 +187,16 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch organization');
+      assertSuccess(response, 'Failed to fetch organization', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
     async listProjects() {
       const response = await managementApiClient.GET('/v1/projects');
 
-      assertSuccess(response, 'Failed to fetch projects');
+      assertSuccess(response, 'Failed to fetch projects', { retrySafe: true });
 
       return response.data;
     },
@@ -148,7 +208,7 @@ export function createSupabaseApiPlatform(
           },
         },
       });
-      assertSuccess(response, 'Failed to fetch project');
+      assertSuccess(response, 'Failed to fetch project', { retrySafe: true });
       return response.data;
     },
     async createProject(options: CreateProjectOptions) {
@@ -229,7 +289,8 @@ export function createSupabaseApiPlatform(
       assertProjectScopedSuccess(
         response,
         'Failed to execute SQL query',
-        projectId
+        projectId,
+        { retrySafe: read_only }
       );
 
       return response.data as unknown as T[];
@@ -249,7 +310,8 @@ export function createSupabaseApiPlatform(
       assertProjectScopedSuccess(
         response,
         'Failed to fetch migrations',
-        projectId
+        projectId,
+        { retrySafe: true }
       );
 
       return response.data;
@@ -308,7 +370,7 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch logs');
+      assertSuccess(response, 'Failed to fetch logs', { retrySafe: true });
 
       return response.data;
     },
@@ -332,7 +394,7 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to query logs');
+      assertSuccess(response, 'Failed to query logs', { retrySafe: true });
 
       return response.data;
     },
@@ -348,7 +410,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch security advisors');
+      assertSuccess(response, 'Failed to fetch security advisors', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -364,7 +428,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch performance advisors');
+      assertSuccess(response, 'Failed to fetch performance advisors', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -388,7 +454,10 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccessV2(response, 'Failed to fetch health advisors');
+      // A POST, but it only runs lints and reports them, so it's safe to resend.
+      assertSuccessV2(response, 'Failed to fetch health advisors', {
+        retrySafe: true,
+      });
 
       const attributes = response.data.data.attributes;
 
@@ -423,7 +492,7 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch API keys');
+      assertSuccess(response, 'Failed to fetch API keys', { retrySafe: true });
 
       // Try to check if legacy JWT-based keys are enabled
       // If this fails, we'll continue without the disabled field
@@ -491,7 +560,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch TypeScript types');
+      assertSuccess(response, 'Failed to fetch TypeScript types', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -510,7 +581,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch Edge Functions');
+      assertSuccess(response, 'Failed to fetch Edge Functions', {
+        retrySafe: true,
+      });
 
       return response.data.map((edgeFunction) => {
         const deploymentId = getDeploymentId(
@@ -557,7 +630,9 @@ export function createSupabaseApiPlatform(
         throw functionResponse.error;
       }
 
-      assertSuccess(functionResponse, 'Failed to fetch Edge Function');
+      assertSuccess(functionResponse, 'Failed to fetch Edge Function', {
+        retrySafe: true,
+      });
 
       const edgeFunction = functionResponse.data;
 
@@ -597,7 +672,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(bodyResponse, 'Failed to fetch Edge Function files');
+      assertSuccess(bodyResponse, 'Failed to fetch Edge Function files', {
+        retrySafe: true,
+      });
 
       const contentType = bodyResponse.response.headers.get('content-type');
 
@@ -725,7 +802,7 @@ export function createSupabaseApiPlatform(
 
       // There are no branches if branching is disabled
       if (response.response.status === 422) return [];
-      assertSuccess(response, 'Failed to list branches');
+      assertSuccess(response, 'Failed to list branches', { retrySafe: true });
 
       return response.data;
     },
@@ -829,7 +906,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to list storage buckets');
+      assertSuccess(response, 'Failed to list storage buckets', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -846,7 +925,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to get storage config');
+      assertSuccess(response, 'Failed to get storage config', {
+        retrySafe: true,
+      });
 
       return response.data;
     },
@@ -891,7 +972,7 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccess(response, 'Failed to fetch secrets');
+      assertSuccess(response, 'Failed to fetch secrets', { retrySafe: true });
 
       const secret = response.data.find((s) => s.name === name);
       if (!secret || !secret.updated_at) {
@@ -935,7 +1016,9 @@ export function createSupabaseApiPlatform(
           }
         );
 
-        assertSuccessV2(response, "Failed to retrieve project's notebooks");
+        assertSuccessV2(response, "Failed to retrieve project's notebooks", {
+          retrySafe: true,
+        });
 
         notebooks.push(
           ...response.data.data.map(({ id, attributes }) => ({
@@ -962,7 +1045,9 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      assertSuccessV2(response, 'Failed to retrieve notebook');
+      assertSuccessV2(response, 'Failed to retrieve notebook', {
+        retrySafe: true,
+      });
 
       const { id, attributes } = response.data.data;
 
@@ -989,15 +1074,19 @@ export function createSupabaseApiPlatform(
       const userAgentHeaders = {
         'User-Agent': `supabase-mcp/${version} (${clientInfo.name}/${clientInfo.version})`,
       };
-      managementApiClient = createManagementApiClient(
-        managementApiUrl,
-        accessToken,
-        userAgentHeaders
+      managementApiClient = guarded(
+        createManagementApiClient(
+          managementApiUrl,
+          accessToken,
+          userAgentHeaders
+        )
       );
-      managementApiV2Client = createManagementApiV2Client(
-        managementApiUrl,
-        accessToken,
-        userAgentHeaders
+      managementApiV2Client = guarded(
+        createManagementApiV2Client(
+          managementApiUrl,
+          accessToken,
+          userAgentHeaders
+        )
       );
     },
     account,

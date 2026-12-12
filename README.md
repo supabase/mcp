@@ -145,6 +145,39 @@ const server = createServer((req, res) => {
 
 `toNodeHandler` comes from `@modelcontextprotocol/node`. Your code imports it directly, so install it alongside.
 
+### Protecting the Management API from agent retry loops
+
+Agents often retry a failed call at once. Pass `upstream` to `createSupabaseApiPlatform` with one store shared by every request. The server then remembers Management API rate limits until they reset, and it stops sending calls to a project endpoint that keeps failing. Calls the API would reject are answered locally, with the same error message the agent would otherwise get. Without `upstream`, behavior is unchanged.
+
+```ts
+import { createSupabaseMcpHandler } from '@supabase/mcp-server-supabase';
+import {
+  createMemoryUpstreamStore,
+  createSupabaseApiPlatform,
+} from '@supabase/mcp-server-supabase/platform/api';
+
+// Once per process: what one request learns protects the next.
+const upstreamStore = createMemoryUpstreamStore();
+
+const handler = createSupabaseMcpHandler({
+  platform: createSupabaseApiPlatform({
+    accessToken,
+    upstream: {
+      store: upstreamStore,
+      principal: oauthAppOrUserId, // optional: the identity the Management API counts
+      timeoutMs: 30_000, // optional deadline per upstream call
+      onCall: (event) => recordUpstreamCall(event), // optional telemetry
+    },
+  }),
+});
+```
+
+- Create the store once per process. A store created per request remembers nothing.
+- `principal` defaults to a SHA-256 hash of the access token. The Management API counts limits by OAuth app, then by user, so pass that identity when you know it.
+- The circuit breaker opens after 5 failures (502, 503, 504, network errors or timeouts) within 30 seconds, stays open for 5 seconds, then lets one probe through. Tune it with `breaker: { failureThreshold, windowMs, openMs }`.
+- If the store fails, calls go through unchanged.
+- `onCall` receives one event per upstream call, with the endpoint template, method, outcome, status and duration. It never includes project refs or tokens. It can be async: it isn't awaited, and errors it throws or rejects with are ignored.
+
 ## Observability
 
 Pass an `observer` to `createSupabaseMcpServer` to collect request lifecycle results and Supabase's built-in facts. Here, `platform` is your existing platform adapter:
