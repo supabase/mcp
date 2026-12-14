@@ -27,11 +27,11 @@ export function chartPoints(
   x: string,
   y: string
 ) {
-  const all: ChartPoint[] = rows.map((row) => ({
+  const points: ChartPoint[] = rows.slice(0, MAX_CHART_POINTS).map((row) => ({
     label: formatCell(row[x]).text,
     value: toNumber(row[y]) ?? null,
   }));
-  return { points: all.slice(0, MAX_CHART_POINTS), total: all.length };
+  return { points, total: rows.length };
 }
 
 /**
