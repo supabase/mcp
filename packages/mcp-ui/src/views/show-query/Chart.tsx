@@ -19,8 +19,10 @@ const MAX_DOTS = 30;
 const MAX_BAR_WIDTH = 48;
 const TOOLTIP_HEIGHT = 36;
 const TOOLTIP_GAP = 8;
-/** Roughly the width of one character of a tick label, in view units. */
+/** Roughly the width of one character of an axis label or the tooltip, in view units. */
 const CHAR_WIDTH = 6.5;
+/** The tooltip's inset from its box. */
+const TOOLTIP_PADDING = 8;
 
 /** A bar or line chart of one column against another, drawn as SVG. */
 export function Chart({
@@ -223,7 +225,8 @@ function Tooltip({
     point.value === null
       ? 'No value'
       : point.value.toLocaleString('en', { maximumFractionDigits: 20 });
-  const width = CHAR_WIDTH * Math.max(label.length, value.length) + 16;
+  const width =
+    CHAR_WIDTH * Math.max(label.length, value.length) + 2 * TOOLTIP_PADDING;
   const boxX = Math.min(
     Math.max(x - width / 2, bounds.left),
     bounds.right - width
@@ -252,10 +255,10 @@ function Tooltip({
         height={TOOLTIP_HEIGHT}
         rx={4}
       />
-      <text data-slot="tooltip-label" x={boxX + 8} y={boxY + 14}>
+      <text data-slot="tooltip-label" x={boxX + TOOLTIP_PADDING} y={boxY + 14}>
         {label}
       </text>
-      <text data-slot="tooltip-value" x={boxX + 8} y={boxY + 28}>
+      <text data-slot="tooltip-value" x={boxX + TOOLTIP_PADDING} y={boxY + 28}>
         {value}
       </text>
     </g>

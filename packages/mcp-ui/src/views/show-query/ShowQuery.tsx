@@ -17,7 +17,8 @@ import { resolveAxes } from './chart-columns';
 import {
   type ChartSettings,
   type Display,
-  DisplayOptions,
+  DisplayOptionsPanel,
+  DisplayOptionsToggle,
 } from './DisplayOptions';
 import { formatDuration } from './format-cell';
 import { runQuery } from './query-client';
@@ -61,8 +62,10 @@ export function ShowQuery() {
     }
   );
   const sqlId = useId();
+  const optionsId = useId();
   const titleId = useId();
   const [isQueryShown, setIsQueryShown] = useState(false);
+  const [isOptionsShown, setIsOptionsShown] = useState(false);
   const [display, setDisplay] = useState<Display>('table');
   const [chartPick, setChartPick] = useState<ChartSettings>({ type: 'bar' });
   const [rerun, setRerun] = useState<Rerun>();
@@ -114,13 +117,10 @@ export function ShowQuery() {
           </h2>
           <div data-slot="actions">
             {hasRows && (
-              <DisplayOptions
-                value={display}
-                onChange={setDisplay}
-                chart={chart}
-                columns={axes.columns}
-                numericColumns={axes.numericColumns}
-                onChartChange={setChartPick}
+              <DisplayOptionsToggle
+                isOpen={isOptionsShown}
+                controlsId={optionsId}
+                onToggle={() => setIsOptionsShown(!isOptionsShown)}
               />
             )}
             {sql && (
@@ -152,22 +152,37 @@ export function ShowQuery() {
             )}
           </div>
         </header>
-        {isQueryShown && sql && (
-          <div data-slot="sql" id={sqlId}>
-            <pre data-slot="code">
-              <code>
-                {linesOf(sql).map((line, index) => (
-                  // Lines have no identity of their own, and never reorder.
-                  // The browser numbers them (see view.css).
-                  <span key={index} data-slot="line">
-                    {line}
-                  </span>
-                ))}
-              </code>
-            </pre>
+        <div data-slot="workspace">
+          <div data-slot="main">
+            {isQueryShown && sql && (
+              <div data-slot="sql" id={sqlId}>
+                <pre data-slot="code">
+                  <code>
+                    {linesOf(sql).map((line, index) => (
+                      // Lines have no identity of their own, and never reorder.
+                      // The browser numbers them (see view.css).
+                      <span key={index} data-slot="line">
+                        {line}
+                      </span>
+                    ))}
+                  </code>
+                </pre>
+              </div>
+            )}
+            <Body shown={shown} label={title} display={display} chart={chart} />
           </div>
-        )}
-        <Body shown={shown} label={title} display={display} chart={chart} />
+          {isOptionsShown && hasRows && (
+            <DisplayOptionsPanel
+              id={optionsId}
+              value={display}
+              onChange={setDisplay}
+              chart={chart}
+              columns={axes.columns}
+              numericColumns={axes.numericColumns}
+              onChartChange={setChartPick}
+            />
+          )}
+        </div>
       </div>
     </section>
   );

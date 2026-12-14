@@ -291,27 +291,23 @@ describe('ShowQuery', () => {
       ).toBe(true);
     });
 
-    it('closes on Escape, on a press outside and with the same button', () => {
+    it('opens and closes with the same button', () => {
       ready({ rows: [{ id: 1 }] });
       render(<ShowQuery />);
       const toggle = screen.getByRole('button', { name: 'Display options' });
 
-      open();
-      fireEvent.keyDown(document, { key: 'Escape' });
-      expect(
-        screen.queryByRole('group', { name: 'Show results as' })
-      ).toBeNull();
-
-      open();
-      fireEvent.pointerDown(document.body);
-      expect(
-        screen.queryByRole('group', { name: 'Show results as' })
-      ).toBeNull();
-
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
       fireEvent.click(toggle);
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(
+        screen.getByRole('group', { name: 'Show results as' })
+      ).toBeDefined();
+
       fireEvent.click(toggle);
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(
+        screen.queryByRole('group', { name: 'Show results as' })
+      ).toBeNull();
     });
 
     it('is not offered when there are no rows to show', () => {
