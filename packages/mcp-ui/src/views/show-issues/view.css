@@ -382,15 +382,24 @@
   }
 
   /*
-   * The category filter in fill layout: a button per category, wrapping onto
-   * a second line in a narrow view rather than scrolling. The one shown is
-   * pressed: filled, with a border; the others are quiet until hovered.
+   * The category filter in fill layout: one segmented control, a flush strip
+   * of square segments that runs the width of the view and the height of its
+   * row, with the line at the top of the list pane as its bottom edge (the
+   * view's gap above it is cancelled). In a view too narrow for all of them
+   * the segments scroll sideways (no scrollbar), fading out at the edge that
+   * has more beyond it. The one shown is pressed: in the foreground colour
+   * with a bar along its foot, over that line; the others are muted until
+   * hovered.
    */
   :where(.category-filter) {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--sb-space-1);
-    padding-inline: var(--sb-view-show-issues-padding-inline);
+    position: relative;
+    min-inline-size: 0;
+    /* The gap above the list pane's line, and the pixel of the strip that
+       lies over that line (the scroller's bottom padding, for the bar). */
+    margin-block-end: calc(-1 * var(--sb-space-2) - var(--border-width-regular));
+    /* The scroller's timeline is named here, for the fades below. */
+    timeline-scope: --sb-view-show-issues-filter-scroll;
 
     /* A narrow view with an issue's detail open shows the detail in the
        list's place, so not the filter, which acts on the list. */
@@ -403,19 +412,115 @@
       }
     }
 
+    /* The fades: the view's background at the edge, over the segments that
+       scroll under it. Each is invisible until the scroller's timeline puts
+       it in view: the start's once scrolled from the start, the end's until
+       the scroller reaches its end. Where scroll-driven animations aren't
+       supported, or nothing overflows, there is no timeline and no fade; the
+       last segment is cut off at the edge instead. */
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      inset-block: 0 var(--border-width-regular);
+      inline-size: var(--sb-space-4);
+      opacity: 0;
+      pointer-events: none;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: --sb-view-show-issues-filter-scroll;
+    }
+
+    &::before {
+      inset-inline-start: 0;
+      background: linear-gradient(
+        to right,
+        var(--sb-color-background),
+        transparent
+      );
+      animation-name: show-issues-filter-fade-in;
+      animation-range: 0 var(--sb-space-4);
+    }
+
+    &::after {
+      inset-inline-end: 0;
+      background: linear-gradient(
+        to left,
+        var(--sb-color-background),
+        transparent
+      );
+      animation-name: show-issues-filter-fade-out;
+      animation-range: calc(100% - var(--sb-space-4)) 100%;
+    }
+
+    /* What scrolls: the segments, edge to edge. Its bottom padding is room
+       for the bar to reach over the list pane's line without being clipped. */
+    :where([data-slot="options"]) {
+      display: flex;
+      flex: 1;
+      min-inline-size: 0;
+      padding-block-end: var(--border-width-regular);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+      scroll-padding-inline: var(--sb-space-4);
+      scroll-timeline: --sb-view-show-issues-filter-scroll inline;
+    }
+
+    /* A segment: square, as tall as the row, no border or fill. The first
+       and last reach the view's inline padding with their text, so the first
+       label lines up with the title and the last scrolls to the same margin. */
     :where([data-slot="option"]) {
+      position: relative;
       flex: none;
-      border-color: transparent;
+      gap: 3px;
+      padding-inline: 6px;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
       color: var(--sb-color-muted-foreground);
+      white-space: nowrap;
+
+      &:where(:first-child) {
+        padding-inline-start: var(--sb-view-show-issues-padding-inline);
+      }
+
+      &:where(:last-child) {
+        padding-inline-end: var(--sb-view-show-issues-padding-inline);
+      }
 
       &:where(:hover:not(:disabled)) {
+        background: transparent;
         color: var(--sb-color-foreground);
       }
 
+      /* The ring inside the segment: the scroller would clip it outside. */
+      &:where(:focus-visible) {
+        outline-offset: -2px;
+      }
+
+      /* The bar: as wide as the segment's text, 2px tall, from one pixel
+         above the segment's foot to one below, so it covers the line there. */
       &:where([aria-pressed="true"]) {
-        border-color: var(--sb-color-input);
-        background: var(--sb-color-muted);
         color: var(--sb-color-foreground);
+
+        &::after {
+          content: "";
+          position: absolute;
+          inset-block-end: calc(-1 * var(--border-width-regular));
+          inset-inline: 6px;
+          block-size: calc(2 * var(--border-width-regular));
+          background: var(--sb-color-foreground);
+        }
+
+        &:where(:first-child)::after {
+          inset-inline-start: var(--sb-view-show-issues-padding-inline);
+        }
+
+        &:where(:last-child)::after {
+          inset-inline-end: var(--sb-view-show-issues-padding-inline);
+        }
       }
     }
 
@@ -436,6 +541,21 @@
         inline-size: 2ch;
         block-size: 0.8em;
       }
+    }
+  }
+
+  @keyframes show-issues-filter-fade-in {
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes show-issues-filter-fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
     }
   }
 
