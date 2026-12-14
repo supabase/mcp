@@ -303,9 +303,19 @@
       }
     }
 
+    /*
+     * The warning colour is a text colour, dark enough to read as text, and
+     * at the bars' size it looks like the critical red. Mixing in a light
+     * yellow keeps the host's colour but makes it lighter and yellower, so
+     * the bars for the two severities are easy to tell apart.
+     */
     &:where([data-severity="warning"]) {
       :where([data-slot="bar"][data-lit="true"]) {
-        background: var(--sb-color-warning);
+        background: color-mix(
+          in oklch,
+          var(--sb-color-warning) 60%,
+          oklch(0.85 0.17 90)
+        );
       }
     }
   }
