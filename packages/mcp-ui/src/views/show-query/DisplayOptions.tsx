@@ -1,11 +1,4 @@
-import {
-  type ComponentType,
-  type Ref,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react';
+import { type ComponentType, useId } from 'react';
 import {
   BarChartIcon,
   type IconProps,
@@ -39,13 +32,11 @@ const CHART_TYPES: Choice<ChartType>[] = [
 ];
 
 /** The header's button that shows or hides the display options. */
-function DisplayOptionsToggle({
-  ref,
+export function DisplayOptionsToggle({
   isOpen,
   controlsId,
   onToggle,
 }: {
-  ref?: Ref<HTMLButtonElement>;
   isOpen: boolean;
   /** The ID of the panel it shows. */
   controlsId: string;
@@ -53,7 +44,6 @@ function DisplayOptionsToggle({
 }) {
   return (
     <button
-      ref={ref}
       type="button"
       className="ghost"
       data-size="sm"
@@ -69,59 +59,8 @@ function DisplayOptionsToggle({
   );
 }
 
-/**
- * The header's button for choosing how the rows are shown, and the panel it
- * opens under the header, at its end. The panel floats, and a view cannot draw
- * outside its own frame, so the view keeps a minimum height that holds it (see
- * view.css). It stays open while the user chooses, and closes on Escape and on
- * a press outside.
- */
-export function DisplayOptions(props: Omit<PanelProps, 'id' | 'ref'>) {
-  const panelId = useId();
-  const [isOpen, setIsOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        !panelRef.current?.contains(target) &&
-        !triggerRef.current?.contains(target)
-      ) {
-        setIsOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setIsOpen(false);
-      triggerRef.current?.focus();
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen]);
-
-  return (
-    <>
-      <DisplayOptionsToggle
-        ref={triggerRef}
-        isOpen={isOpen}
-        controlsId={panelId}
-        onToggle={() => setIsOpen(!isOpen)}
-      />
-      {isOpen && <DisplayOptionsPanel ref={panelRef} id={panelId} {...props} />}
-    </>
-  );
-}
-
 type PanelProps = {
   id: string;
-  ref?: Ref<HTMLDivElement>;
   value: Display;
   onChange: (value: Display) => void;
   chart: ChartSettings;
@@ -132,10 +71,14 @@ type PanelProps = {
   onChartChange: (chart: ChartSettings) => void;
 };
 
-/** How the rows are shown: table or chart, and for a chart its type and axes. */
-function DisplayOptionsPanel({
+/**
+ * How the rows are shown: table or chart, and for a chart its type and axes.
+ * It sits in the flow beside the results (below them when the view is narrow),
+ * as hosts clip a view at its frame and discourage floating layers. It stays open
+ * while the user chooses.
+ */
+export function DisplayOptionsPanel({
   id,
-  ref,
   value,
   onChange,
   chart,
@@ -143,18 +86,21 @@ function DisplayOptionsPanel({
   numericColumns,
   onChartChange,
 }: PanelProps) {
+  const titleId = useId();
   const typeLabelId = useId();
   const xId = useId();
   const yId = useId();
 
   return (
-    <div ref={ref} id={id} data-slot="options">
+    <div id={id} data-slot="options" role="group" aria-labelledby={titleId}>
+      <h3 id={titleId} data-slot="options-title">
+        Display options
+      </h3>
       <ChoiceGroup
         label="Show results as"
         choices={DISPLAYS}
         value={value}
         onChange={onChange}
-        span="full"
       />
       {value === 'chart' && (
         <>
@@ -222,15 +168,12 @@ function ChoiceGroup<T extends string>({
   choices,
   value,
   onChange,
-  span,
 }: {
   label?: string;
   labelledBy?: string;
   choices: Choice<T>[];
   value: T;
   onChange: (value: T) => void;
-  /** `full` runs the group across both columns of the panel. */
-  span?: 'full';
 }) {
   return (
     <div
@@ -238,7 +181,6 @@ function ChoiceGroup<T extends string>({
       aria-label={label}
       aria-labelledby={labelledBy}
       data-slot="choices"
-      data-span={span}
     >
       {choices.map(({ value: choice, label: text, Icon }) => (
         <button
