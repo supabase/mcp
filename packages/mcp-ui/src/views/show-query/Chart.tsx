@@ -156,21 +156,26 @@ export function Chart({
             </g>
           ))}
 
-        {points.map(
-          (point, index) =>
-            index % step === 0 && (
-              <text
-                // biome-ignore lint/suspicious/noArrayIndexKey: points are positional and never reorder
-                key={index}
-                data-slot="tick"
-                x={centerX(index)}
-                y={HEIGHT - MARGIN.bottom + 14}
-                textAnchor="middle"
-              >
-                {truncateLabel(point.label)}
-              </text>
-            )
-        )}
+        {points.map((point, index) => {
+          if (index % step !== 0) return null;
+          const label = truncateLabel(point.label);
+          // Centred under its slot, unless that would run past the canvas
+          // (the last slots): then it ends at the edge, and is not clipped.
+          const isClipped =
+            centerX(index) + (CHAR_WIDTH * label.length) / 2 > WIDTH;
+          return (
+            <text
+              // biome-ignore lint/suspicious/noArrayIndexKey: points are positional and never reorder
+              key={index}
+              data-slot="tick"
+              x={isClipped ? WIDTH : centerX(index)}
+              y={HEIGHT - MARGIN.bottom + 14}
+              textAnchor={isClipped ? 'end' : 'middle'}
+            >
+              {label}
+            </text>
+          );
+        })}
         {hovered !== undefined && (
           <Tooltip
             point={points[hovered]}

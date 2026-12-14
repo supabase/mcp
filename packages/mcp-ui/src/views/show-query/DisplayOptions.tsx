@@ -49,7 +49,7 @@ export function DisplayOptionsToggle({
       data-size="sm"
       data-slot="toggle-options"
       aria-expanded={isOpen}
-      aria-controls={controlsId}
+      aria-controls={isOpen ? controlsId : undefined}
       aria-label="Display options"
       title="Display options"
       onClick={onToggle}
