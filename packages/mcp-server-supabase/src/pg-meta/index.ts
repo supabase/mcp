@@ -46,8 +46,9 @@ export function listTablesSql(schemas: string[] = []) {
 
 /**
  * Generates the SQL query that keeps the tables `anon` or `authenticated` hold
- * a privilege on, like the database linter's `rls_disabled_in_public`. When
- * neither role exists (plain Postgres), every table is kept.
+ * a table or column privilege on, like the database linter's
+ * `rls_disabled_in_public`. When neither role exists (plain Postgres), every
+ * table is kept.
  */
 export function listDataApiTablesSql(tableIds: number[]) {
   // Inlined: the ids are integers parsed from our own table query.
@@ -63,7 +64,11 @@ export function listDataApiTablesSql(tableIds: number[]) {
         or exists (
           select 1 from pg_roles r
           where r.rolname in ('anon', 'authenticated')
-            and has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+            and (
+              has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+              -- A column grant such as select (email) also exposes every row.
+              or has_any_column_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE')
+            )
         )
       )
   `;

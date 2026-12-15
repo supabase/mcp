@@ -1058,6 +1058,34 @@ describe('tools', () => {
     );
   });
 
+  test('list_tables advisory keeps tables the anon role reaches through a column grant', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create table public.profiles (id serial primary key, email text);
+      grant select (email) on public.profiles to anon;
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    expect(result.advisory.remediation_sql).toBe(
+      'ALTER TABLE "public"."profiles" ENABLE ROW LEVEL SECURITY;'
+    );
+  });
+
   test('list_tables omits advisory when no RLS-disabled table is reachable', async () => {
     const { callTool } = await setup();
 
