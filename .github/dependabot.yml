@@ -8,3 +8,38 @@ updates:
       - dependency-name: '*'
         update-types:
           - 'version-update:semver-major'
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    # Security updates only. Remove this line to turn on version updates.
+    open-pull-requests-limit: 0
+    # One day more than `minimumReleaseAge` in pnpm-workspace.yaml (7 days), so
+    # `pnpm install` accepts the version that a version update proposes.
+    # Security updates have no cooldown.
+    cooldown:
+      default-days: 8
+    # Majors need code changes, so we do them by hand. This does not stop a
+    # security update that needs a major.
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - 'version-update:semver-major'
+    groups:
+      # The SDK packages import from each other and break when one moves alone.
+      # The pattern also takes the other packages in the scope, such as the
+      # inspector.
+      mcp-sdk:
+        patterns:
+          - '@modelcontextprotocol/*'
+      mcp-sdk-security:
+        applies-to: 'security-updates'
+        patterns:
+          - '@modelcontextprotocol/*'
+      dev-dependencies:
+        dependency-type: 'development'
+        exclude-patterns:
+          - '@modelcontextprotocol/*'
+        update-types:
+          - 'minor'
+          - 'patch'
