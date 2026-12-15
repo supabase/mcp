@@ -26,9 +26,10 @@ const AS_JSON = process.argv.includes('--json');
 
 const NAME_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const PLACEHOLDER = /\b(TODO|TBD|FIXME|lorem ipsum|placeholder|coming soon)\b/i;
-// Matches server.tool("name", "desc", ...) / registerTool({ name, description })
-const CALL_RE = /(?:\.tool|registerTool|server\.registerTool)\s*\(/g;
 const STR_RE = /["'`]([^"'`]+)["'`]/g;
+// Supabase registers keyed definitions via injectableTool(...) in
+// packages/mcp-server-supabase/src/tools/*; also accept common SDK call shapes.
+const CALL_RE = /(?:injectableTool|\.tool|registerTool|server\.registerTool)\s*\(/g;
 
 function walk(dir, out = []) {
   let entries;
@@ -46,20 +47,25 @@ function walk(dir, out = []) {
 
 function registrations(file) {
   const src = readFileSync(file, 'utf8');
+  const starts = [...src.matchAll(CALL_RE)].map((m) => m.index);
   const found = [];
-  let m;
-  CALL_RE.lastIndex = 0;
-  while ((m = CALL_RE.exec(src)) !== null) {
-    // Look at a bounded window after the call; avoids scanning the whole file.
-    const window = src.slice(m.index, m.index + 1400);
+  for (let i = 0; i < starts.length; i += 1) {
+    const start = starts[i];
+    // Never read past the next registration: a fixed-size window would pull
+    // the following tool's description/annotation into this one's metadata.
+    const limit = i + 1 < starts.length ? Math.min(starts[i + 1], start + 1400) : start + 1400;
+    const window = src.slice(start, limit);
     const strings = [...window.matchAll(STR_RE)].map((x) => x[1]).filter(Boolean);
-    const name = strings.find((s) => NAME_RE.test(s));
+    // Take the candidate name first, then validate it. Filtering with NAME_RE
+    // up front would silently drop invalid names instead of reporting them.
+    const name = strings[0] ?? '';
     if (!name) continue;
-    const desc = strings.find((s) => s !== name && s.length > 12);
+    const desc = strings.find((s) => s !== name && s.length > 12) ?? '';
     found.push({
       name,
-      description: desc || '',
-      line: src.slice(0, m.index).split('\n').length,
+      description: desc,
+      validName: NAME_RE.test(name),
+      line: src.slice(0, start).split('\n').length,
       hasReadOnlyHint: /readOnlyHint\s*:/.test(window),
       file: relative(REPO, file),
     });
@@ -74,7 +80,7 @@ for (const t of tools) {
   const at = `${t.file}:${t.line} (${t.name})`;
   if (seen.has(t.name)) errors.push(`duplicate tool name "${t.name}" at ${at} and ${seen.get(t.name)}`);
   seen.set(t.name, at);
-  if (!NAME_RE.test(t.name)) errors.push(`invalid tool name "${t.name}" at ${at}`);
+  if (!t.validName) errors.push(`invalid tool name "${t.name}" at ${at}`);
   if (!t.description) errors.push(`missing description at ${at}`);
   else if (PLACEHOLDER.test(t.description)) errors.push(`placeholder description at ${at}`);
   if (!t.hasReadOnlyHint) errors.push(`missing readOnlyHint annotation at ${at}`);
