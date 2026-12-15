@@ -26,8 +26,20 @@ function run(cmd, args, cwd) {
   children.push(child);
 }
 
+// On Windows, kill() would only end the cmd.exe wrapper and leave the watcher
+// running, so the whole process tree is killed instead.
+function kill(child) {
+  if (process.platform === 'win32' && child.pid) {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+      stdio: 'ignore',
+    });
+  } else {
+    child.kill();
+  }
+}
+
 function shutdown(code) {
-  for (const child of children) child.kill();
+  for (const child of children) kill(child);
   process.exit(code);
 }
 process.on('SIGINT', () => shutdown(0));
