@@ -1541,7 +1541,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/projects/{ref}/analytics/endpoints/metrics": {
+    "/v1/projects/{ref}/analytics/metrics": {
         parameters: {
             query?: never;
             header?: never;
@@ -1566,7 +1566,7 @@ export interface paths {
          *         scrape_interval: 60s
          *         scrape_timeout: 15s
          *         scheme: https
-         *         metrics_path: /v1/projects/YOUR_PROJECT_REF/analytics/endpoints/metrics
+         *         metrics_path: /v1/projects/YOUR_PROJECT_REF/analytics/metrics
          *         authorization:
          *           type: Bearer
          *           credentials: 'YOUR_ACCESS_TOKEN'
@@ -1577,7 +1577,7 @@ export interface paths {
          *       #   scrape_interval: 60s
          *       #   scrape_timeout: 15s
          *       #   scheme: https
-         *       #   metrics_path: /v1/projects/YOUR_PROJECT_REF/analytics/endpoints/metrics
+         *       #   metrics_path: /v1/projects/YOUR_PROJECT_REF/analytics/metrics
          *       #   params:
          *       #     instance_id: ['YOUR_READ_REPLICA_ID']
          *       #   authorization:
@@ -1596,6 +1596,27 @@ export interface paths {
          *     For setup guides and dashboards, see the [Metrics API documentation](https://supabase.com/docs/guides/observability/metrics).
          */
         get: operations["v1-scrape-project-metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{ref}/analytics/endpoints/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scrape a project's metrics (deprecated path)
+         * @deprecated
+         * @description This path is deprecated. Use `GET /v1/projects/{ref}/analytics/metrics` instead. Both paths return the same response and share one rate limit.
+         */
+        get: operations["v1-scrape-project-metrics-legacy"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6281,6 +6302,7 @@ export interface operations {
                 /** @description Project ref */
                 project_ref?: string;
                 target_flow?: string;
+                idp_hint?: string;
                 /** @description Resource indicator for MCP (Model Context Protocol) clients */
                 resource?: string;
             };
@@ -10996,6 +11018,75 @@ export interface operations {
         };
     };
     "v1-scrape-project-metrics": {
+        parameters: {
+            query?: {
+                /** @description Identifier of the instance to scrape, either the project ref/primary database identifier or a read replica identifier. Defaults to the project ref. */
+                instance_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project ref */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Prometheus / OpenMetrics text exposition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                    "application/openmetrics-text": string;
+                };
+            };
+            /** @description Project must be active and healthy, or metrics are not available for this project */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `instance_id` is not the project ref or an active read replica of the project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Failed to fetch project's metrics */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "v1-scrape-project-metrics-legacy": {
         parameters: {
             query?: {
                 /** @description Identifier of the instance to scrape, either the project ref/primary database identifier or a read replica identifier. Defaults to the project ref. */
