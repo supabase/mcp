@@ -1159,6 +1159,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/organizations/{slug}/billing/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the billing subscription of an organization
+         * @description This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-get-organization-billing-subscription"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/public/usage-meter-catalog": {
         parameters: {
             query?: never;
@@ -4449,7 +4471,7 @@ export interface components {
                      */
                     email: string;
                     /**
-                     * @description Role name to assign. Must be on an Enterprise plan to use the read-only or no-access roles. no-access grants no project visibility until project-scoped roles are assigned separately.
+                     * @description Role name to assign. The read-only and no-access roles are only available on eligible plans. no-access grants no organization-wide permissions and no project visibility until project-scoped roles are assigned separately.
                      * @example developer
                      * @enum {string}
                      */
@@ -4880,6 +4902,347 @@ export interface components {
                     }[];
                 };
             }[];
+        };
+        V2GetBillingSubscriptionResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "billing_subscription";
+                /**
+                 * @description Organization slug.
+                 * @example my-org
+                 */
+                id: string;
+                attributes: {
+                    billing_cycle: {
+                        /**
+                         * Format: date-time
+                         * @description Start of the current billing cycle.
+                         */
+                        start: string;
+                        /**
+                         * Format: date-time
+                         * @description End of the current billing cycle.
+                         */
+                        end: string;
+                    };
+                    plan: {
+                        /**
+                         * @description Plan identifier.
+                         * @example pro
+                         * @enum {string}
+                         */
+                        id: "free" | "pro" | "team" | "enterprise" | "platform";
+                        /**
+                         * @description Customer-facing plan name.
+                         * @example Pro
+                         */
+                        name: string;
+                    };
+                    /**
+                     * @description Who bills the subscription: the platform itself, or the billing partner.
+                     * @example platform
+                     * @enum {string}
+                     */
+                    billed_via: "platform" | "aws_marketplace" | "vercel_marketplace";
+                    /**
+                     * @description Days between invoice issue and due date. 0 means due on issue.
+                     * @example 30
+                     */
+                    net_terms: number;
+                    /** @description Usage rates of the subscription. */
+                    rates: {
+                        /**
+                         * @description Usage meter identifier.
+                         * @example egress
+                         */
+                        meter: string;
+                        /**
+                         * @description Meter variant, or null when the rate is not tied to a variant.
+                         * @example cached
+                         */
+                        variant: string | null;
+                        /** @example Egress (Cached egress) */
+                        display_name: string;
+                        unit: {
+                            /**
+                             * @description Unit of the meter.
+                             * @example GB
+                             */
+                            name: string;
+                            /**
+                             * @description Number of the meter base units in one unit.
+                             * @example 1000000000
+                             */
+                            base_units: number;
+                        };
+                        /** @description Price of the rate, or null when usage is not charged. */
+                        price: ({
+                            /** @enum {string} */
+                            model: "unit";
+                            /**
+                             * @description Price per unit.
+                             * @example 0.09
+                             */
+                            unit_price: string;
+                        } | {
+                            /** @enum {string} */
+                            model: "package";
+                            /** @description Package size in base units. */
+                            package_size: number;
+                            /**
+                             * @description Price per started package.
+                             * @example 2
+                             */
+                            package_price: string;
+                        } | {
+                            /** @enum {string} */
+                            model: "tiered";
+                            tiers: {
+                                /** @description Upper bound of the tier in base units, or null for the last tier. */
+                                up_to: number | null;
+                                /**
+                                 * @description Price per unit within the tier.
+                                 * @example 0.09
+                                 */
+                                unit_price: string;
+                            }[];
+                        }) | null;
+                        /** @description Usage included per billing cycle, or null when none is included. */
+                        included: {
+                            /** @description Included quantity in base units. */
+                            quantity: number;
+                            /**
+                             * @description Whether the quantity is included once for the whole organization, or for each project.
+                             * @example organization
+                             * @enum {string}
+                             */
+                            scope: "organization" | "project";
+                        } | null;
+                        /** @description Discounts on this rate only. */
+                        discounts: ({
+                            /** @enum {string} */
+                            type: "amount";
+                            /**
+                             * @description Amount taken off per billing cycle.
+                             * @example 10
+                             */
+                            amount: string;
+                            /** @enum {string} */
+                            interval: "billing_cycle";
+                        } | {
+                            /** @enum {string} */
+                            type: "percentage";
+                            /**
+                             * @description Percentage taken off, between 0 and 100.
+                             * @example 10
+                             */
+                            percent: string;
+                        })[];
+                        /**
+                         * @description What happens to usage beyond the included quantity. `billed`: charged at the price. `billed_in_future`: not charged yet, but billing is planned. `fair_use`: only the feature is restricted. `service_restriction`: the project gets restricted after a grace period.
+                         * @example billed
+                         * @enum {string}
+                         */
+                        overage_behaviour: "billed" | "billed_in_future" | "fair_use" | "service_restriction";
+                        /**
+                         * Format: date-time
+                         * @description When this entry stops applying, or null when it has no end.
+                         */
+                        effective_to: string | null;
+                    }[];
+                    /** @description Recurring fees of the subscription. */
+                    fees: {
+                        /**
+                         * @description Fee identifier, as referenced by the fees of a selector.
+                         * @example hipaa
+                         */
+                        id: string;
+                        /** @enum {string} */
+                        type: "plan" | "org_addon";
+                        /** @example HIPAA */
+                        display_name: string;
+                        /**
+                         * @description Amount per unit per interval.
+                         * @example 320
+                         */
+                        amount: string;
+                        /**
+                         * @description Number of units billed.
+                         * @example 1
+                         */
+                        quantity: number;
+                        /** @enum {string} */
+                        interval: "month" | "quarter" | "year";
+                        /** @description Discounts on this fee only. */
+                        discounts: ({
+                            /** @enum {string} */
+                            type: "amount";
+                            /**
+                             * @description Amount taken off per billing cycle.
+                             * @example 10
+                             */
+                            amount: string;
+                            /** @enum {string} */
+                            interval: "billing_cycle";
+                        } | {
+                            /** @enum {string} */
+                            type: "percentage";
+                            /**
+                             * @description Percentage taken off, between 0 and 100.
+                             * @example 10
+                             */
+                            percent: string;
+                        })[];
+                        /**
+                         * Format: date-time
+                         * @description When this entry stops applying, or null when it has no end.
+                         */
+                        effective_to: string | null;
+                    }[];
+                    /** @description Discounts that apply to more than a single rate or fee. */
+                    discounts: {
+                        /** @enum {string} */
+                        type: "amount" | "percentage" | "usage";
+                        /**
+                         * @description Amount taken off per billing cycle.
+                         * @example 10
+                         */
+                        amount?: string;
+                        /**
+                         * @description Percentage taken off, between 0 and 100.
+                         * @example 10
+                         */
+                        percent?: string;
+                        /** @description Usage quantity taken off. */
+                        quantity?: number;
+                        /** @enum {string} */
+                        interval?: "billing_cycle";
+                        /** @description Charges the entry applies to. */
+                        applies_to: {
+                            /**
+                             * @description Applies to all charges.
+                             * @enum {boolean}
+                             */
+                            all?: true;
+                            /** @description Charge types the entry applies to. */
+                            charge_types?: {
+                                /** @enum {string} */
+                                type: "usage" | "fee";
+                            }[];
+                            /** @description Meters the entry applies to, across all of their variants. */
+                            meters?: {
+                                /** @example egress */
+                                id: string;
+                            }[];
+                            /** @description Rates the entry applies to. */
+                            rates?: {
+                                meter: string;
+                                variant: string | null;
+                            }[];
+                            /** @description Fees the entry applies to. */
+                            fees?: {
+                                id: string;
+                            }[];
+                            /** @description Charges excluded from the selection. */
+                            exclude?: {
+                                /** @description Charge types the entry applies to. */
+                                charge_types?: {
+                                    /** @enum {string} */
+                                    type: "usage" | "fee";
+                                }[];
+                                /** @description Meters the entry applies to, across all of their variants. */
+                                meters?: {
+                                    /** @example egress */
+                                    id: string;
+                                }[];
+                                /** @description Rates the entry applies to. */
+                                rates?: {
+                                    meter: string;
+                                    variant: string | null;
+                                }[];
+                                /** @description Fees the entry applies to. */
+                                fees?: {
+                                    id: string;
+                                }[];
+                            };
+                        };
+                        /**
+                         * Format: date-time
+                         * @description When this entry stops applying, or null when it has no end.
+                         */
+                        effective_to: string | null;
+                    }[];
+                    /** @description Minimum spend commitments. */
+                    minimums: {
+                        /**
+                         * @description Minimum amount per billing cycle.
+                         * @example 1000
+                         */
+                        amount: string;
+                        /** @enum {string} */
+                        interval: "billing_cycle";
+                        /** @enum {string} */
+                        level: "invoice" | "line";
+                        /** @description Charges the entry applies to. */
+                        applies_to: {
+                            /**
+                             * @description Applies to all charges.
+                             * @enum {boolean}
+                             */
+                            all?: true;
+                            /** @description Charge types the entry applies to. */
+                            charge_types?: {
+                                /** @enum {string} */
+                                type: "usage" | "fee";
+                            }[];
+                            /** @description Meters the entry applies to, across all of their variants. */
+                            meters?: {
+                                /** @example egress */
+                                id: string;
+                            }[];
+                            /** @description Rates the entry applies to. */
+                            rates?: {
+                                meter: string;
+                                variant: string | null;
+                            }[];
+                            /** @description Fees the entry applies to. */
+                            fees?: {
+                                id: string;
+                            }[];
+                            /** @description Charges excluded from the selection. */
+                            exclude?: {
+                                /** @description Charge types the entry applies to. */
+                                charge_types?: {
+                                    /** @enum {string} */
+                                    type: "usage" | "fee";
+                                }[];
+                                /** @description Meters the entry applies to, across all of their variants. */
+                                meters?: {
+                                    /** @example egress */
+                                    id: string;
+                                }[];
+                                /** @description Rates the entry applies to. */
+                                rates?: {
+                                    meter: string;
+                                    variant: string | null;
+                                }[];
+                                /** @description Fees the entry applies to. */
+                                fees?: {
+                                    id: string;
+                                }[];
+                            };
+                        };
+                        /**
+                         * Format: date-time
+                         * @description When this entry stops applying, or null when it has no end.
+                         */
+                        effective_to: string | null;
+                    }[];
+                };
+            };
         };
         UsageMeterCatalogResponse_Output: {
             data: {
@@ -8965,7 +9328,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
+            /** @description This feature requires the Enterprise organization plan. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -9027,7 +9390,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
+            /** @description This feature requires the Enterprise organization plan. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -9098,7 +9461,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
+            /** @description This feature requires the Enterprise organization plan. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -9245,7 +9608,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
+            /** @description This feature requires the Enterprise organization plan. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -9512,6 +9875,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["V2ListMaintenanceWindowsResponse_Output"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-get-organization-billing-subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2GetBillingSubscriptionResponse_Output"];
                 };
             };
             /** @description Unauthorized */
