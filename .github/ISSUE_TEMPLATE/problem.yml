@@ -1,0 +1,87 @@
+name: Report a problem
+description: Report a problem with an existing Supabase MCP feature.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Post [feature requests](https://github.com/supabase/mcp/discussions/categories/ideas) in GitHub Discussions.
+
+        Remove credentials, access tokens, and sensitive project data.
+  - type: textarea
+    id: task
+    attributes:
+      label: What were you trying to do?
+      description: Describe the task and where the MCP server fit into your workflow.
+    validations:
+      required: true
+  - type: textarea
+    id: discovery
+    attributes:
+      label: How did you discover this problem?
+      description: What first tipped you off, and how did you confirm it?
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: How does this affect your work?
+      description: Explain what's blocked or harder to do and how you work around it, if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce it?
+      description: Include the fewest steps needed, with relevant commands, configuration, or tool calls. You can also link to a repository with a minimal reproduction.
+    validations:
+      required: true
+  - type: upload
+    id: files
+    attributes:
+      label: Supporting files (optional)
+      description: Attach a minimal reproduction as a ZIP file, configuration files, or logs. Remove credentials and sensitive data before uploading.
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+      description: Show the exact error or result alongside what you expected.
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where did you first encounter this problem?
+      description: Select one environment. If you tried others, include the results under Additional context.
+      options:
+        - Hosted (mcp.supabase.com)
+        - Supabase CLI (localhost:54321)
+        - Self-hosted
+        - stdio (@supabase/mcp-server-supabase)
+        - Local development server (pnpm dev:http)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Client and server versions
+      description: Include your MCP client and version, and the server version if known.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mention anything else that helps narrow down the cause, such as when the problem started.
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Before submitting
+      description: If you find an existing issue, add any new details there.
+      options:
+        - label: I've read the [contributing guidelines](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md) and searched [existing issues](https://github.com/supabase/mcp/issues).
+          required: true
+        - label: I've verified the problem myself.
+          required: true
+        - label: A human has read the full report and explicitly approved it for submission.
+          required: true

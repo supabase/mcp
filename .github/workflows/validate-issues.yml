@@ -1,0 +1,83 @@
+name: Validate community issues
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check author permissions
+        id: author
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+        run: |
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$AUTHOR/permission" --jq .permission)
+          case "$permission" in
+            none|read|triage) echo "community=true" >> "$GITHUB_OUTPUT" ;;
+            write|maintain|admin) echo "Skipping maintainer issue" ;;
+            *) exit 1 ;;
+          esac
+
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        if: steps.author.outputs.community == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/ISSUE_TEMPLATE
+
+      # IssueOps can't parse upload fields. GitHub stores attachments as Markdown.
+      - name: Read attachments as text
+        if: steps.author.outputs.community == 'true'
+        run: |
+          yq -i '(.body[] | select(.type == "upload")).type = "textarea"' .github/ISSUE_TEMPLATE/problem.yml
+
+      - uses: issue-ops/parser@cb7e2e4e5da701aad0e23e718bc4c91d442ca8ba # v5.0.0
+        if: steps.author.outputs.community == 'true'
+        id: parse
+        with:
+          body: ${{ github.event.issue.body || '_No response_' }}
+          issue-form-template: problem.yml
+
+      - uses: issue-ops/validator@3aec708c72ec4cb8dfca562d4addad3e78e55e26 # v4.0.0
+        if: steps.author.outputs.community == 'true'
+        id: validate
+        with:
+          issue-form-template: problem.yml
+          parsed-issue-body: ${{ steps.parse.outputs.json }}
+          add-comment: false
+
+      - name: Close incomplete reports
+        if: steps.author.outputs.community == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          ANSWERS: ${{ steps.parse.outputs.json }}
+          ERRORS: ${{ steps.validate.outputs.errors || '[]' }}
+        run: |
+          set -euo pipefail
+          fields=$(yq -o=json '.body' .github/ISSUE_TEMPLATE/problem.yml)
+          # IssueOps catches unchecked boxes but ignores deleted ones.
+          missing=$(jq -r '
+            (env.ANSWERS | fromjson | .confirmations.selected // []) as $checked |
+            (env.ERRORS | fromjson | map(split(": ")[1] | split(" / ")[0])) as $invalid |
+            .[] | select(.id) |
+            .id as $id |
+            select(($invalid | index($id)) or
+              (.type == "checkboxes" and any(.attributes.options[];
+                .label as $label | .required and ($checked | index($label) == null)))) |
+            "- " + .attributes.label
+          ' <<< "$fields")
+          if [[ -z "$missing" ]]; then exit 0; fi
+
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --reason "not planned" --comment \
+            "Thanks for the report. We automatically closed this issue because these sections are missing or incomplete:
+
+          $missing
+
+          Please [submit a new report](https://github.com/$GITHUB_REPOSITORY/issues/new?template=problem.yml) with those sections filled in."

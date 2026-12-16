@@ -2,10 +2,33 @@
 
 Before opening an issue or PR, please read this guide.
 
-- **Issues** should describe a bug or feature request with context on why it matters. Issues that promote unaffiliated products or services will be closed.
-- **PRs** should address an accepted issue. Open an issue first for new features or behavior changes so we can agree on the approach before you invest time coding. PRs that promote unaffiliated products or services will be closed.
-- **`@supabase/mcp-server-postgrest`** is deprecated. We no longer accept issues or PRs for it.
-- AI-assisted contributions are welcome, but a human must review and verify the output. Include verification steps and evidence (screenshots, test output, etc.) in the PR description.
+## Where to post
+
+| I want to... | Where to post | Example |
+| --- | --- | --- |
+| **Report a problem** | [GitHub Issues](https://github.com/supabase/mcp/issues/new/choose) | `list_tables` fails for a schema you can access. |
+| **Request a feature** | [GitHub Discussions (Ideas)](https://github.com/supabase/mcp/discussions/categories/ideas) | You need metadata that `list_tables` doesn't return. |
+| **Share feedback** | `submit_feedback` | An error message is confusing, but you can still complete your task. |
+
+## What we accept
+
+We welcome reports of problems that block your work, produce incorrect results, or require significant workarounds when using the Supabase MCP server.
+
+We don't accept issues or PRs for:
+
+- Internal development tooling issues, unless they directly affect end users.
+- The local HTTP server (`pnpm dev:http`), which is intended for development only.
+- Hypothetical problems or automated scan findings without a demonstrated impact on your work.
+- The deprecated `@supabase/mcp-server-postgrest` package.
+- Promotion of unaffiliated products or services.
+
+## Opening a pull request
+
+PRs should address an accepted issue. Before you start coding, check that a maintainer has agreed to the proposed change in the issue.
+
+## Using AI
+
+You can use AI to draft issues and PRs, but you as a human are responsible for reviewing and verifying what you contribute.
 
 ## Development setup
 
