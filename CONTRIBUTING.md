@@ -7,7 +7,7 @@ Before opening an issue or PR, please read this guide.
 | I want to... | Where to post | Example |
 | --- | --- | --- |
 | **Report a problem** | [GitHub Issues](https://github.com/supabase/mcp/issues/new/choose) | `list_tables` fails for a schema you can access. |
-| **Request a feature** | [GitHub Discussions (Ideas)](https://github.com/supabase/mcp/discussions/categories/ideas) | You need metadata that `list_tables` doesn't return. |
+| **Request a feature** | [GitHub Discussions](https://github.com/supabase/mcp/discussions/categories/ideas) | You need metadata that `list_tables` doesn't return. |
 | **Share feedback** | `submit_feedback` | An error message is confusing, but you can still complete your task. |
 
 ## What we accept

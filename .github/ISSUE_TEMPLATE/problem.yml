@@ -4,9 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Post [feature requests](https://github.com/supabase/mcp/discussions/categories/ideas) in GitHub Discussions.
-
-        Remove credentials, access tokens, and sensitive project data.
+        See [Where to post](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md#where-to-post) in the contributing guide.
   - type: textarea
     id: task
     attributes:
@@ -39,7 +37,7 @@ body:
     id: files
     attributes:
       label: Supporting files (optional)
-      description: Attach a minimal reproduction as a ZIP file, configuration files, or logs. Remove credentials and sensitive data before uploading.
+      description: Attach a minimal reproduction as a ZIP file, configuration files, or logs.
   - type: textarea
     id: result
     attributes:
