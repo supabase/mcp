@@ -9,14 +9,14 @@ body:
     id: task
     attributes:
       label: What were you trying to do?
-      description: Describe the task and where the MCP server fit into your workflow.
+      description: Describe your workflow and how you first noticed the problem.
     validations:
       required: true
   - type: textarea
-    id: discovery
+    id: result
     attributes:
-      label: How did you discover this problem?
-      description: What first tipped you off, and how did you confirm it?
+      label: What happened, and what did you expect?
+      description: Show the exact error or result alongside what you expected.
     validations:
       required: true
   - type: textarea
@@ -38,13 +38,6 @@ body:
     attributes:
       label: Supporting files (optional)
       description: Attach a minimal reproduction as a ZIP file, configuration files, or logs.
-  - type: textarea
-    id: result
-    attributes:
-      label: What happened, and what did you expect?
-      description: Show the exact error or result alongside what you expected.
-    validations:
-      required: true
   - type: dropdown
     id: environment
     attributes:
@@ -59,13 +52,25 @@ body:
         - Other
     validations:
       required: true
-  - type: textarea
-    id: versions
+  - type: input
+    id: client
     attributes:
-      label: Client and server versions
-      description: Include your MCP client and version, and the server version if known.
+      label: MCP client
+      description: Which application are you using to connect to the MCP server?
     validations:
       required: true
+  - type: input
+    id: client-version
+    attributes:
+      label: MCP client version
+      description: Include the exact version of your client.
+    validations:
+      required: true
+  - type: input
+    id: server-version
+    attributes:
+      label: MCP server version (optional)
+      description: Include the server version if known.
   - type: textarea
     id: context
     attributes:
