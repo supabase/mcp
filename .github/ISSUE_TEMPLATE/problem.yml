@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        See [Where to post](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md#where-to-post) in the contributing guide.
+        Before filling out this form, check [where to post](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md#where-to-post) to make sure this is the right place for your report.
   - type: textarea
     id: task
     attributes:
