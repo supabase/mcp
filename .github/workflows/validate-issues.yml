@@ -29,19 +29,28 @@ jobs:
         if: steps.author.outputs.community == 'true'
         with:
           persist-credentials: false
-          sparse-checkout: .github/ISSUE_TEMPLATE
+          sparse-checkout: |
+            .github/ISSUE_TEMPLATE
+            .github/scripts
 
       # IssueOps can't parse upload fields. GitHub stores attachments as Markdown.
-      - name: Read attachments as text
+      - name: Prepare issue for parsing
+        id: prepare
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body || '_No response_' }}
         if: steps.author.outputs.community == 'true'
         run: |
+          set -euo pipefail
           yq -i '(.body[] | select(.type == "upload")).type = "textarea"' .github/ISSUE_TEMPLATE/problem.yml
+          body=$(yq -o=json . .github/ISSUE_TEMPLATE/problem.yml |
+            jq -c --arg issue "$ISSUE_BODY" -f .github/scripts/normalize-issue.jq)
+          echo "body=$body" >> "$GITHUB_OUTPUT"
 
       - uses: issue-ops/parser@cb7e2e4e5da701aad0e23e718bc4c91d442ca8ba # v5.0.0
         if: steps.author.outputs.community == 'true'
         id: parse
         with:
-          body: ${{ github.event.issue.body || '_No response_' }}
+          body: ${{ fromJSON(steps.prepare.outputs.body) }}
           issue-form-template: problem.yml
 
       - uses: issue-ops/validator@3aec708c72ec4cb8dfca562d4addad3e78e55e26 # v4.0.0
