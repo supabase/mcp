@@ -27,11 +27,10 @@ const getStorageConfigOutputSchema = storageConfigSchema;
 const updateStorageConfigInputSchema = z.object({
   project_id: z.string(),
   config: z.object({
-    fileSizeLimit: z.number(),
-    features: z.object({
-      imageTransformation: z.object({ enabled: z.boolean() }),
-      s3Protocol: z.object({ enabled: z.boolean() }),
-    }),
+    fileSizeLimit: storageConfigSchema.shape.fileSizeLimit.describe(
+      'The global upload size limit for a single file, in bytes (for example, 52428800 for 50 MB). At most 536870912000 (500 GB).'
+    ),
+    features: storageConfigSchema.shape.features,
   }),
 });
 
@@ -65,7 +64,8 @@ export const storageToolDefs = {
     },
   },
   update_storage_config: {
-    description: 'Update the storage config for a Supabase project.',
+    description:
+      'Update the storage config for a Supabase project. `config` replaces every field, so read the current values with `get_storage_config` first and send back the ones you are not changing.',
     parameters: updateStorageConfigInputSchema,
     outputSchema: updateStorageConfigOutputSchema,
     annotations: {
