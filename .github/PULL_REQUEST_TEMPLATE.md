@@ -1,10 +1,13 @@
+<!-- Community PRs must link an accepted GitHub issue or the bot will close them.
+Add a line below this comment like "Closes #123" with your issue number. -->
+
 ## What kind of change does this PR introduce?
 
 Bug fix, feature, docs update, ...
 
 ## What is the current behavior?
 
-Please link any relevant issues here.
+Describe what happens today.
 
 ## What is the new behavior?
 
