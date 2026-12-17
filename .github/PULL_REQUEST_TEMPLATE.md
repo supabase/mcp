@@ -1,5 +1,5 @@
 <!-- Community PRs must link an accepted GitHub issue or the bot will close them.
-Add a line below this comment like "Closes #123" with your issue number. -->
+Add "Closes #123" at the end of your PR description with your issue number. -->
 
 ## What kind of change does this PR introduce?
 
