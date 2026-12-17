@@ -12,7 +12,7 @@ linear: https://github.com/supabase/mcp/pull/582
 
 ## Decision
 
-The check only decides whether to ask the user to confirm. It never validates SQL or rejects it as invalid. Only a result of "no confirmation needed" skips the prompt.
+The check only decides whether to ask the user to confirm. It never validates SQL or rejects it as invalid. For a request that reaches the check, only a result of "no confirmation needed" skips the prompt. A request that declares no form support does not reach the check. See [One tool definition serves both protocol eras](0005-one-tool-definition-serves-both-protocol-eras.md).
 
 ## How to apply
 

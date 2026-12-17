@@ -39,7 +39,7 @@ A value that changes in days (a pinned version, the list of models) is configura
 3. Copy the [`template.md`](template.md) to `NNNN-short-title.md`. Start at `0001`. Add one to the highest existing number for each new record. Never reuse a number.
 4. Fill in the front matter and every section. `date` is the day the team made the decision. Set `status` to `proposed`. Where nobody wrote a reason down, write "None recorded". Do not make one up.
 5. Add a row at the end of the [index](#index).
-6. The person who owns the change opens the pull request. An agent opens it only when the user asks. The record stays `proposed` during review. When the team agrees, reviewers mark it `accepted` in the same pull request before merge. Records on the main branch are `accepted` or `superseded`.
+6. The person who owns the change opens the pull request. An agent opens it only when the user asks. The record stays `proposed` during review. When the team agrees, reviewers mark it `accepted` in the same pull request before merge, in the record and in its index row. Records on the main branch are `accepted` or `superseded`.
 
 Status is one of `proposed`, `accepted` or `superseded`.
 
@@ -49,7 +49,7 @@ Status is one of `proposed`, `accepted` or `superseded`.
 - **Code follows the records.** A change that breaks an accepted decision requires the team to change that decision first. Then ship the change and the superseding record in the same pull request.
 - **One decision per file.** Two decisions that can change separately get two files.
 - **Keep it short.** About 500 words at most.
-- **Supersede the whole record.** Point `supersedes` in the new record to the old one. Point `superseded-by` in the old record to the new one. Mark the old record `superseded`. Each accepted record must stand on its own.
+- **Supersede the whole record.** Point `supersedes` in the new record to the old one. Point `superseded-by` in the old record to the new one. Mark the old record `superseded`, in the record and in its index row. Each accepted record must stand on its own.
 - **Refer to a record by its title, with a link.** For public decisions that span repositories, list only the title here.
 
 ## Index
