@@ -131,6 +131,16 @@ export function renderView() {
   return {
     /** Renders again, as when the host sends the view something new. */
     rerender: () => rerender(view()),
+    /**
+     * The host changes the view's context: the listeners hear it in the same
+     * tick as the view's state takes it, as in `useMcpView`.
+     */
+    hostContextChanged: (next: Record<string, unknown>) =>
+      act(() => {
+        host.hostContext = next;
+        for (const listener of host.hostContextListeners) listener(next);
+        rerender(view());
+      }),
     titles: () =>
       [...container.querySelectorAll('.issue-row [data-slot="title"]')].map(
         (title) => title.textContent
@@ -165,12 +175,17 @@ export function resetHost() {
   updateModelContext.mockReset().mockResolvedValue(undefined);
   host.callTool = callTool;
   host.sendMessage = sendMessage;
+  host.openLink = undefined;
   host.updateModelContext = updateModelContext;
   host.tools = undefined;
   host.disabled = [];
   host.log = [];
   host.tracked = [];
   host.viewInstanceId = 'inst-1';
+  host.app = null;
+  host.hostContext = undefined;
+  host.hostContextListeners.clear();
+  host.displayModes = ['inline'];
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
 }
 

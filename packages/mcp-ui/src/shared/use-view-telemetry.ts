@@ -13,7 +13,7 @@ import {
 /**
  * What `track` sends with: the telemetry config and view instance from the
  * tool result, the app from when it is created, and the display mode the
- * view is shown in.
+ * view is shown in (see `useViewDisplayMode`).
  */
 export type TelemetryState = {
   config?: McpAppsTelemetry.Config;

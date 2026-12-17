@@ -13,6 +13,7 @@ export const host = {
       ) => Promise<unknown>)
     | undefined,
   sendMessage: undefined as ((text: string) => Promise<void>) | undefined,
+  openLink: undefined as ((url: string) => void) | undefined,
   updateModelContext: undefined as
     | ((params: unknown) => Promise<void>)
     | undefined,
@@ -32,6 +33,33 @@ export const host = {
   }[],
   /** The current view instance, which a newer tool result replaces. */
   viewInstanceId: 'inst-1' as string | undefined,
+  /** The app as far as the display mode uses it; `null` can't expand. */
+  app: null as {
+    requestDisplayMode: (params: {
+      mode: string;
+    }) => Promise<{ mode: string }>;
+  } | null,
+  hostContext: undefined as Record<string, unknown> | undefined,
+  /** Who hears each host context change (`hostcontextchanged`). */
+  hostContextListeners: new Set<(hostContext: unknown) => void>(),
+  /** The connected app, as far as the view uses it directly. */
+  connection: {
+    getHostContext: () => host.hostContext,
+    addEventListener: (
+      _event: 'hostcontextchanged',
+      listener: (hostContext: unknown) => void
+    ) => {
+      host.hostContextListeners.add(listener);
+    },
+    removeEventListener: (
+      _event: 'hostcontextchanged',
+      listener: (hostContext: unknown) => void
+    ) => {
+      host.hostContextListeners.delete(listener);
+    },
+  },
+  /** The display modes the view declared, from its HTML's marker. */
+  displayModes: ['inline'] as string[],
 };
 
 /**
@@ -43,7 +71,31 @@ export const host = {
 // As the real hook: the view's tools are registered, then the app connects.
 // Calls go to the latest render's tools, and a disabled tool stays disabled.
 export async function mockUseMcpView() {
-  const { useEffect } = await import('react');
+  const { useEffect, useState } = await import('react');
+  const { useViewDisplayMode } = await import('../../shared/use-display-mode');
+  const { viewEvents } = await import('../../shared/telemetry');
+  const { issuesEvents } = await import('./telemetry');
+  const events: Record<string, { shape: object }> = viewEvents(issuesEvents);
+  // As the real `track`: an event that declares `display_mode` gets the
+  // host context's.
+  const withMode = (
+    event: string,
+    properties: unknown,
+    mode = host.hostContext?.displayMode
+  ) =>
+    events[event] && 'display_mode' in events[event].shape
+      ? { display_mode: mode, ...(properties as object) }
+      : properties;
+  // Tracks no display mode change: the real hook's tests cover it.
+  const quietTelemetry = () => {
+    const state = {};
+    return {
+      trackGeneral: () => {},
+      snapshotTrackGeneral: () => () => {},
+      current: () => state,
+      update: (next: object) => Object.assign(state, next),
+    };
+  };
   return {
     useMcpView: (
       _name: string,
@@ -67,32 +119,44 @@ export async function mockUseMcpView() {
           }
         }
       });
+      const [telemetry] = useState(quietTelemetry);
+      const display = useViewDisplayMode({
+        app: host.app as never,
+        hostContext: host.hostContext,
+        declared: host.displayModes as never,
+        telemetry,
+      });
       return {
         toolCall: host.toolCall,
-        app: null,
+        app: host.connection,
         input: host.input,
-        hostContext: undefined,
-        hostCapabilities: {},
+        hostContext: host.hostContext,
+        display,
         dashboardUrl: 'https://supabase.com/dashboard',
         callTool: host.callTool,
         inputText: (key: string) => {
           const value = host.input?.[key];
           return typeof value === 'string' ? value : undefined;
         },
-        openLink: undefined,
+        openLink: host.openLink,
         sendMessage: host.sendMessage,
         updateModelContext: host.updateModelContext,
         track: (event: string, properties: unknown) => {
           host.tracked.push({
             event,
-            properties,
+            properties: withMode(event, properties),
             viewInstanceId: host.viewInstanceId,
           });
         },
         snapshotTrack: () => {
           const viewInstanceId = host.viewInstanceId;
+          const mode = host.hostContext?.displayMode;
           return (event: string, properties: unknown) => {
-            host.tracked.push({ event, properties, viewInstanceId });
+            host.tracked.push({
+              event,
+              properties: withMode(event, properties, mode),
+              viewInstanceId,
+            });
           };
         },
       };

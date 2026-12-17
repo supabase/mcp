@@ -45,10 +45,19 @@ const sending = selectedWith({ status: 'sending' });
 
 describe('view state', () => {
   it('runs the list machine and passes its effects on', () => {
-    const { state, effects } = run(initialViewState, {
-      type: 'list',
-      event: { type: 'refresh' },
-    });
+    const { state, effects } = run(
+      initialViewState,
+      {
+        type: 'list',
+        event: {
+          type: 'delivered',
+          page: { issues: [issue], checks: [], next_cursor: null },
+          dropped: 0,
+          canFetch: true,
+        },
+      },
+      { type: 'list', event: { type: 'refresh' } }
+    );
     expect(active(state).list.listing).toEqual({ status: 'loading' });
     expect(effects).toEqual([
       {

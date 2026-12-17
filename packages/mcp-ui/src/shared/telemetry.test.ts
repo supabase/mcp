@@ -194,6 +194,36 @@ describe('capture', () => {
   });
 
   describe('general events', () => {
+    it('sends a display mode change, and drops a mode or source it does not know', () => {
+      expect(
+        sentOwn(CONTEXT, 'mcp_app_display_mode_changed', {
+          from: 'inline',
+          to: 'fullscreen',
+          source: 'expand_button',
+        })
+      ).toStrictEqual({
+        from: 'inline',
+        to: 'fullscreen',
+        source: 'expand_button',
+      });
+      expect(
+        sentOwn(CONTEXT, 'mcp_app_display_mode_changed', {
+          from: unknown('sidebar'),
+          to: 'pip',
+          source: unknown('auto_request'),
+        })
+      ).toStrictEqual({ to: 'pip' });
+    });
+
+    it('sends a declined expand with no properties of its own', () => {
+      expect(
+        sentOwn(CONTEXT, 'mcp_app_display_mode_declined', {
+          // Structural typing could let one through a variable.
+          ...({ mode: 'inline' } as unknown as Record<string, never>),
+        })
+      ).toStrictEqual({});
+    });
+
     it('drops a link destination it does not know', () => {
       expect(
         sentOwn(CONTEXT, 'mcp_app_link_requested', {

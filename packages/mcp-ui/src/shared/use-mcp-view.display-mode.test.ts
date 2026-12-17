@@ -12,6 +12,35 @@ vi.mock('@modelcontextprotocol/ext-apps/react', async () =>
 afterEach(cleanupHook);
 
 describe('useMcpView', () => {
+  describe('with a display modes marker in its HTML', () => {
+    afterEach(() => {
+      document.head
+        .querySelectorAll('meta[name="supabase-display-modes"]')
+        .forEach((meta) => meta.remove());
+    });
+
+    function marked(content: string) {
+      const meta = document.createElement('meta');
+      meta.name = 'supabase-display-modes';
+      meta.content = content;
+      document.head.append(meta);
+    }
+
+    it.each([
+      ['inline', ['inline']],
+      ['fullscreen inline', ['fullscreen', 'inline']],
+      ['fullscreen', ['fullscreen', 'inline']],
+      // Claude fails `ui/initialize` on an unknown mode: never declare one.
+      ['fullscreen sidebar pip', ['fullscreen', 'inline']],
+      ['sidebar', ['inline']],
+      ['', ['inline']],
+    ])('"%s" declares %j', (content, declared) => {
+      marked(content);
+      view();
+      expect(sdk.declared).toEqual({ availableDisplayModes: declared });
+    });
+  });
+
   describe('host context', () => {
     /**
      * A view that keeps the display mode its app listener last read, and logs
@@ -55,6 +84,50 @@ describe('useMcpView', () => {
       renders.length = 0;
       hostChanges({ displayMode: 'fullscreen' });
       expect(renders).toEqual([['fullscreen', 'fullscreen']]);
+    });
+  });
+
+  describe('size reports', () => {
+    const FIT = { containerDimensions: { width: 600, maxHeight: 800 } };
+    const FILL = {
+      displayMode: 'fullscreen',
+      containerDimensions: { width: 600, height: 700 },
+    };
+
+    it('reports the size itself, never through the SDK on connect', () => {
+      view();
+      expect(sdk.autoResize).toBe(false);
+      expect(sdk.sizeReports).toEqual(['on']);
+    });
+
+    it('stops in a fixed-height container and starts again once the view fits', () => {
+      sdk.hostContext = FIT;
+      view();
+      expect(sdk.sizeReports).toEqual(['on']);
+
+      hostChanges(FILL);
+      expect(sdk.sizeReports).toEqual(['on', 'off']);
+      // Other host context changes in fill don't start them.
+      hostChanges({ theme: 'dark' });
+      expect(sdk.sizeReports).toEqual(['on', 'off']);
+
+      hostChanges(FIT);
+      expect(sdk.sizeReports).toEqual(['on', 'off', 'on']);
+    });
+
+    it('never reports when the view opens in a fixed-height container', () => {
+      sdk.hostContext = FILL;
+      view();
+      expect(sdk.sizeReports).toEqual([]);
+    });
+
+    it('reports in fullscreen until the host has measured the height', () => {
+      sdk.hostContext = {
+        displayMode: 'fullscreen',
+        containerDimensions: { width: 600 },
+      };
+      view();
+      expect(sdk.sizeReports).toEqual(['on']);
     });
   });
 });
