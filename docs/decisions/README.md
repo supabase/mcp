@@ -62,6 +62,11 @@ Status is one of `proposed`, `accepted` or `superseded`.
 | 0004 | [The `--http` entry is a local server, and services mount the handler](0004-http-entry-is-a-local-server.md) | proposed | `packages/mcp-server-supabase/src/cli.ts`, `packages/mcp-server-supabase/src/transports/local-http-entry.ts`, `scripts/dev-http.mjs`, `package.json`, `CONTRIBUTING.md` |
 | 0005 | [One tool definition serves both protocol eras](0005-one-tool-definition-serves-both-protocol-eras.md) | proposed | `packages/mcp-server-supabase/src/server.ts`, `packages/mcp-server-supabase/src/tools/`, `packages/mcp-server-supabase/src/transports/`, `packages/mcp-server-supabase/src/cli.ts` |
 | 0006 | [A confirmation is a guardrail, not a guarantee](0006-confirmation-is-a-guardrail-not-a-guarantee.md) | proposed | `SECURITY.md`, `CONTRIBUTING.md`, `packages/mcp-server-supabase/src/tools/` |
+| 0007 | [Hosts supply the platform operations that tools call](0007-hosts-supply-platform-operations.md) | proposed | `packages/mcp-server-supabase/src/platform/`, `packages/mcp-server-supabase/src/tools/` |
+| 0008 | [List only tools the platform can run](0008-platform-support-limits-the-tool-list.md) | proposed | `packages/mcp-server-supabase/src/platform/types.ts`, `packages/mcp-server-supabase/src/server.ts`, `packages/mcp-server-supabase/src/tools/` |
+| 0009 | [Keep old tools callable while clients switch](0009-keep-old-tools-callable.md) | proposed | `CONTRIBUTING.md`, `packages/mcp-utils/src/server.ts`, `packages/mcp-server-supabase/src/tools/` |
+| 0010 | [Ship MCP Apps views with the server](0010-ship-app-views-with-the-server.md) | proposed | `packages/mcp-ui/`, `packages/mcp-server-supabase/src/resources/app-resources.ts` |
+| 0011 | [Keep data reads separate from opening a view](0011-keep-data-reads-separate-from-views.md) | proposed | `packages/mcp-server-supabase/src/tools/`, `packages/mcp-server-supabase/src/apps/`, `packages/mcp-ui/` |
 
 ### Decisions that span repositories
 
