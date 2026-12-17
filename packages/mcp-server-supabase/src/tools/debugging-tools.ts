@@ -307,7 +307,7 @@ const showIssuesOutputSchema = z.object({});
 export const debuggingToolDefs = {
   get_issues: {
     description:
-      'Gets current project issues grouped by check, with security, performance, and health check coverage, for you to investigate and fix. Use it when the user asks you to fix or debug something, e.g. "Why are my queries slow?", or to verify a fix after DDL changes. IDs identify checks within this project, not persistent incidents. An unavailable check is not a clean assessment, and an unsupported check means the platform does not offer that category. Include docs_url as a clickable remediation link.',
+      'Gets current project issues grouped by check, with security, performance, and health check coverage, for you to investigate and fix. Use it when the user asks you to fix or debug something, e.g. "Why are my queries slow?", to verify a fix after DDL changes, or when they explicitly ask for informational ("info") findings. IDs identify checks within this project, not persistent incidents. An unavailable check is not a clean assessment, and an unsupported check means the platform does not offer that category. Include docs_url as a clickable remediation link.',
     parameters: getIssuesInputSchema,
     outputSchema: issuesResultSchema,
     annotations: {
@@ -320,7 +320,7 @@ export const debuggingToolDefs = {
   },
   show_issues: {
     description:
-      'Shows the user an interactive view of the project\'s security, performance, and health issues, where they can browse them and select the ones to review or fix with you. Use it whenever the user asks to see, check, or list their issues, e.g. "What issues does my project have?" The view already shows every finding, so do not read or summarize them yourself.',
+      'Shows the user a single interactive view of the project\'s warning and critical security, performance, and health issues, where they can browse them and select the ones to review or fix with you. Use it for general browsing when the user asks to see, check, or list their issues, e.g. "What issues does my project have?" The view already shows all warning and critical findings, so do not read or summarize them yourself. Use get_issues instead when the user explicitly asks for informational ("info") findings.',
     parameters: showIssuesInputSchema,
     outputSchema: showIssuesOutputSchema,
     annotations: {
