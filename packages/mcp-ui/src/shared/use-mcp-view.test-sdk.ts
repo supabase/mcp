@@ -99,6 +99,7 @@ export async function mockExtAppsReact() {
 export function resetSdk() {
   sdk.afterCreate = undefined;
   sdk.answerDisplayMode = undefined;
+  sdk.hostContext = undefined;
   sdk.capabilities = {};
   sdk.log = [];
   sdk.apps = [];
