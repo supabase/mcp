@@ -312,7 +312,8 @@ describe('issues list machine', () => {
     });
 
     it('waits for the tool result, which then still lands', () => {
-      // A refresh now would fetch with no scope, then refuse the result.
+      // A refresh now would fetch with no page query scope, then refuse
+      // the result.
       expect(issuesListTransition(start, { type: 'refresh' })).toBeNull();
       const { state } = run(start, delivered(page(issues(0, 2))));
       expect(ready(state.listing).items).toEqual(issues(0, 2));

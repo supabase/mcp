@@ -16,7 +16,7 @@ import {
   issuesListTransition,
   type State as ListState,
 } from './issues-list';
-import type { IssueSummary } from './issues-schema';
+import { type IssueSummary, issueKey } from './issues-schema';
 import {
   emptySelection,
   type Selection,
@@ -53,6 +53,16 @@ export type ViewEffect =
    * and an empty one clears it.
    */
   | { type: 'shareSelection'; selection: Selection }
+  /**
+   * The user ticked or unticked `issue`, which is now `selected`, leaving
+   * `selectedCount` selected. Where `mcp_app_issue_selected` is tracked.
+   */
+  | {
+      type: 'trackIssueToggle';
+      issue: IssueSummary;
+      selected: boolean;
+      selectedCount: number;
+    }
   /** The view is no longer current: take back what it shared with the model. */
   | { type: 'clearModelContext' };
 
@@ -87,7 +97,21 @@ export const viewTransition: Transition<ViewState, ViewEvent, ViewEffect> = (
       if (state.handoff.status === 'sending') return null;
       const selection = selectionReducer(state.selection, event);
       if (selection === state.selection) return null;
-      return selected({ ...state, selection });
+      const entered = selected({ ...state, selection });
+      if (event.type === 'cleared') return entered;
+      const { issue } = event;
+      return {
+        state: entered.state,
+        effects: [
+          {
+            type: 'trackIssueToggle',
+            issue,
+            selected: selection.has(issueKey(issue)),
+            selectedCount: selection.size,
+          },
+          ...entered.effects,
+        ],
+      };
     }
     case 'review':
       // One send at a time, and only with something to send.
