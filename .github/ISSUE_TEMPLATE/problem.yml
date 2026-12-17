@@ -5,6 +5,9 @@ body:
     attributes:
       value: |
         Before filling out this form, check [where to post](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md#where-to-post) to make sure this is the right place for your report.
+
+        > [!WARNING]
+        > Remove access tokens and other secrets before pasting configuration or uploading files and logs.
   - type: textarea
     id: task
     attributes:
