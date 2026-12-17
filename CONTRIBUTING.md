@@ -2,10 +2,33 @@
 
 Before opening an issue or PR, please read this guide.
 
-- **Issues** should describe a bug or feature request with context on why it matters. Issues that promote unaffiliated products or services will be closed.
-- **Community PRs** must link to an issue a maintainer has accepted (e.g. `Closes #123` in the PR description). If your PR is automatically closed because the link is missing, open a new PR with the link. PRs that promote unaffiliated products or services will be closed.
-- **`@supabase/mcp-server-postgrest`** is deprecated. We no longer accept issues or PRs for it.
-- AI-assisted contributions are welcome, but a human must review and verify the output. Include verification steps and evidence (screenshots, test output, etc.) in the PR description.
+## Where to post
+
+| I want to... | Where to post | Example |
+| --- | --- | --- |
+| **Report a problem** | [GitHub Issues](https://github.com/supabase/mcp/issues/new/choose) | `list_tables` fails for a schema you can access. |
+| **Request a feature** | [GitHub Discussions](https://github.com/supabase/mcp/discussions/categories/ideas) | You need metadata that `list_tables` doesn't return. |
+| **Share feedback** | `submit_feedback` | An error message is confusing, but you can still complete your task. |
+
+## What we accept
+
+We welcome reports of problems that block your work, produce incorrect results, or require significant workarounds when using the Supabase MCP server.
+
+We don't accept issues or PRs for:
+
+- Internal development tooling issues, unless they directly affect end users.
+- The local HTTP server (`pnpm dev:http`), which is intended for development only.
+- Hypothetical problems or automated scan findings without a demonstrated impact on your work.
+- The deprecated `@supabase/mcp-server-postgrest` package.
+- Promotion of unaffiliated products or services.
+
+## Opening a pull request
+
+Community PRs must link to an issue a maintainer has accepted (e.g. `Closes #123` in the PR description). If your PR is automatically closed because the link is missing, open a new PR with the link.
+
+## Using AI
+
+You can use AI to draft issues and PRs, but you as a human are responsible for reviewing and verifying what you contribute.
 
 ## Development setup
 

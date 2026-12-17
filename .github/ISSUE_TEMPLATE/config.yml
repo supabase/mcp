@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Request a feature
+    url: https://github.com/supabase/mcp/discussions/categories/ideas
+    about: Suggest a feature or upvote an existing request.
