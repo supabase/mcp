@@ -37,13 +37,15 @@ jobs:
       - name: Prepare issue for parsing
         id: prepare
         env:
-          ISSUE_BODY: ${{ github.event.issue.body || '_No response_' }}
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
         if: steps.author.outputs.community == 'true'
         run: |
           set -euo pipefail
+          issue=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" --jq '.body // ""')
           yq -i '(.body[] | select(.type == "upload")).type = "textarea"' .github/ISSUE_TEMPLATE/problem.yml
           body=$(yq -o=json . .github/ISSUE_TEMPLATE/problem.yml |
-            jq -c --arg issue "$ISSUE_BODY" -f .github/scripts/normalize-issue.jq)
+            jq -c --arg issue "${issue:-_No response_}" -f .github/scripts/normalize-issue.jq)
           echo "body=$body" >> "$GITHUB_OUTPUT"
 
       - uses: issue-ops/parser@cb7e2e4e5da701aad0e23e718bc4c91d442ca8ba # v5.0.0
@@ -83,14 +85,6 @@ jobs:
             "- " + .attributes.label
           ' <<< "$fields")
           if [[ -z "$missing" ]]; then exit 0; fi
-
-          # The reporter may have filled in missing details while this job was queued.
-          unchanged=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" |
-            jq --slurpfile event "$GITHUB_EVENT_PATH" '.body == $event[0].issue.body')
-          if [[ "$unchanged" != true ]]; then
-            echo "Issue body changed since opening. Leaving it open."
-            exit 0
-          fi
 
           gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --reason "not planned" --comment \
             "Thanks for the report. We automatically closed this issue because these sections are missing or incomplete:
