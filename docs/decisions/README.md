@@ -67,9 +67,9 @@ Status is one of `proposed`, `accepted` or `superseded`.
 | 0009 | [Keep old tools callable while clients switch](0009-keep-old-tools-callable.md) | proposed | `CONTRIBUTING.md`, `packages/mcp-utils/src/server.ts`, `packages/mcp-server-supabase/src/tools/` |
 | 0010 | [Ship MCP Apps views with the server](0010-ship-app-views-with-the-server.md) | proposed | `packages/mcp-ui/`, `packages/mcp-server-supabase/src/resources/app-resources.ts` |
 | 0011 | [Keep data reads separate from opening a view](0011-keep-data-reads-separate-from-views.md) | proposed | `packages/mcp-server-supabase/src/tools/`, `packages/mcp-server-supabase/src/apps/`, `packages/mcp-ui/` |
+| 0012 | [Keep payloads out of MCP observations](0012-keep-payloads-out-of-observations.md) | proposed | `packages/mcp-utils/src/observation.ts`, `packages/mcp-server-supabase/src/observation.ts`, `packages/mcp-server-supabase/src/tools/` |
+| 0013 | [Mark MCP caller errors at the source](0013-mark-caller-errors-at-the-source.md) | proposed | `packages/mcp-utils/src/errors.ts`, `packages/mcp-server-supabase/src/tools/`, `packages/mcp-server-supabase/src/content-api/` |
 
 ### Decisions that span repositories
 
 - Keep Edge Function secret values out of MCP
-- Keep payloads out of MCP observations
-- Mark MCP caller errors at the source

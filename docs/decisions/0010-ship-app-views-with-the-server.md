@@ -16,7 +16,7 @@ Build each view as one self-contained HTML file. The server package includes the
 
 ## How to apply
 
-Build the view in `packages/mcp-ui`. Import its HTML in `app-resources.ts`. Keep the tools that build the UI in the UI package.
+Build the view in `packages/mcp-ui`. Import its HTML in `app-resources.ts`. Keep the build tooling for views (Vite and its config) in the UI package.
 
 **Enforced by:** `packages/mcp-server-supabase/src/server.apps.test.ts` checks that the server returns self-contained HTML.
 

@@ -1,11 +1,11 @@
 ---
 status: proposed
-date: 2026-12-01
+date: 2026-11-17
 applies-to: packages/mcp-server-supabase/src/tools/, packages/mcp-server-supabase/src/apps/, packages/mcp-ui/
 supersedes: none
 superseded-by: none
 authors: Supabase AI team
-linear: https://github.com/supabase/mcp/pull/636
+linear: https://github.com/supabase/mcp/pull/568
 ---
 
 # Keep data reads separate from opening a view

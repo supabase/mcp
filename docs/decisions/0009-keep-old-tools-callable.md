@@ -22,7 +22,7 @@ Add the replacement and set `hidden: true` on the old tool. Check that `tools/li
 
 ## Context
 
-ChatGPT can keep the tool list from a submission while sending calls to the live server. A new server release does not update that list.
+ChatGPT snapshots the tool list when a plugin is submitted and keeps it until a new plugin version is published. Its calls still go to the live server, so a new server release does not update that list.
 
 ## Alternatives
 
