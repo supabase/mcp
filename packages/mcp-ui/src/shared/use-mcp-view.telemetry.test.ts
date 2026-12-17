@@ -5,6 +5,7 @@ import {
   cleanupHook,
   deliver,
   emit,
+  testPicked,
   text,
   type ToolResult,
   view,
@@ -151,19 +152,65 @@ describe('useMcpView', () => {
       deliver(opened('inst-2'));
       expect(result.current.snapshotTrack).toBe(snapshotTrack);
       fetch.mockClear();
-      snapshot('mcp_app_view_refreshed', {
-        trigger: 'user',
-        outcome: 'success',
-      });
-      result.current.track('mcp_app_view_refreshed', {
-        trigger: 'user',
-        outcome: 'success',
-      });
+      snapshot('mcp_app_link_requested', { destination: 'docs' });
+      result.current.track('mcp_app_link_requested', { destination: 'docs' });
 
       expect(bodies(fetch).map((body) => body.distinct_id)).toEqual([
         'inst-1',
         'inst-2',
       ]);
+    });
+
+    it("sends the view's own events, checked against their schemas", () => {
+      const fetch = stubFetch();
+      const { result } = renderHook(() =>
+        useMcpView<unknown, { test_picked: typeof testPicked }>('test-view', {
+          view: 'issues',
+          events: { test_picked: testPicked },
+        })
+      );
+      deliver(opened('inst-1'));
+      fetch.mockClear();
+
+      result.current.track('test_picked', { kind: 'a', note: 'free text' } as {
+        kind: 'a';
+      });
+      result.current.track('test_picked', { kind: 'b' as 'a' });
+      result.current.track('mcp_app_link_requested', { destination: 'docs' });
+      // @ts-expect-error Not a value of the event's schema.
+      result.current.track('test_picked', { kind: 'c' });
+
+      expect(
+        bodies(fetch).map(({ event, properties: { kind, destination } }) => ({
+          event,
+          kind,
+          destination,
+        }))
+      ).toEqual([
+        { event: 'test_picked', kind: 'a' },
+        { event: 'test_picked' },
+        { event: 'mcp_app_link_requested', destination: 'docs' },
+        { event: 'test_picked' },
+      ]);
+      expect(bodies(fetch)[0]!.properties).not.toHaveProperty('note');
+    });
+
+    it("sends no other view's events", () => {
+      const fetch = stubFetch();
+      const { result } = renderHook(() =>
+        useMcpView<unknown>('test-view', { view: 'create_branch' })
+      );
+      deliver(opened('inst-1'));
+      fetch.mockClear();
+
+      // @ts-expect-error The issues view's event, which this view lacks.
+      result.current.track('mcp_app_filter_changed', {
+        type: 'all',
+        cached: false,
+      });
+      // @ts-expect-error Likewise, through a snapshot.
+      result.current.snapshotTrack()('mcp_app_issue_selected', {});
+      expect(fetch).not.toHaveBeenCalled();
     });
 
     it('tracks where a requested link goes, never the link', () => {

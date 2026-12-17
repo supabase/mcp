@@ -5,12 +5,16 @@ import type {
 } from '@modelcontextprotocol/ext-apps';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { vi } from 'vitest';
+import { z } from 'zod';
 import type { McpViewOptions } from './use-mcp-view';
 import { useMcpView } from './use-mcp-view';
 import { sdk, resetSdk } from './use-mcp-view.test-sdk';
 import type { McpViewTool } from './use-view-tools';
 
 export type ToolResult = AppEventMap['toolresult'];
+
+/** A view's own event, for the tests of `events`. */
+export const testPicked = z.object({ kind: z.enum(['a']) });
 
 export function view(
   capabilities: McpUiHostCapabilities = {},
