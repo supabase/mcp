@@ -1,11 +1,10 @@
 # A repeated label can be part of an answer. Prefer the last occurrence
-# with content before the next field. Keep unique labels in any order.
+# with content before the next field. If the field moved past it, keep the first match.
 def field_index($lines; $next):
   if length == 1 then first
   else
-    map(select(. < $next)) as $matches
-    | $matches[-1] as $last
-    | if $last != null and any($lines[$last + 1:$next][]; test("\\S")) then $last else $matches[0] end
+    map(select(. < $next))[-1] as $last
+    | if $last != null and any($lines[$last + 1:$next][]; test("\\S")) then $last else first end
   end;
 
 # IssueOps treats any ### as a section break. Restore only the form headings.
