@@ -520,6 +520,34 @@ describe('OpenAI plugin extensions', () => {
     expect(client.getServerCapabilities()?.extensions).toBeUndefined();
   });
 
+  test('a cached issues view stays inline only when experimentalApps is false', async () => {
+    const { client } = await harness.setupModern({
+      experimentalApps: false,
+      openaiPluginExtensions: true,
+      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+    });
+
+    const { contents } = await client.readResource({
+      uri: SHOW_ISSUES_UI_URI,
+    });
+    const [content] = contents;
+    expect(content?._meta).toEqual({
+      ui: {
+        csp: { connectDomains: [], resourceDomains: [] },
+        prefersBorder: false,
+        permissions: { clipboardWrite: {} },
+      },
+      'openai/ui': { availableDisplayModes: ['inline'] },
+    });
+    const html = content && 'text' in content ? content.text : '';
+    const markers = [
+      ...html.matchAll(
+        /<meta name="supabase-display-modes" content="([^"]*)"/g
+      ),
+    ].map(([, modes]) => modes);
+    expect(markers).toEqual(['inline']);
+  });
+
   test('flag on leaves base views unchanged for capable clients', async () => {
     const { client } = await harness.setupModern({
       experimentalApps: true,
