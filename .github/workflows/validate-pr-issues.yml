@@ -1,4 +1,4 @@
-name: Check linked issues on community PRs
+name: Close community PRs without a linked issue
 
 on:
   pull_request_target:
