@@ -24,7 +24,7 @@ We don't accept issues or PRs for:
 
 ## Opening a pull request
 
-Community PRs must link to an issue a maintainer has accepted (e.g. `Closes #123` in the PR description). If your PR is automatically closed because the link is missing, open a new PR with the link.
+Open community PRs against `main` and link an issue a maintainer has accepted (e.g. `Closes #123` in the description). If the bot closes your PR because the link is missing, open a new PR with the link.
 
 ## Using AI
 

@@ -49,7 +49,6 @@ jobs:
           if [[ "$dry_run" == true ]]; then
             heading="Community PRs that would be closed"
           fi
-          echo "## $heading" >> "$GITHUB_STEP_SUMMARY"
           matches=0
           failures=()
 
@@ -83,6 +82,9 @@ jobs:
             if [[ "$dry_run" == false ]]; then
               gh pr close "$number" -R "$GITHUB_REPOSITORY" --comment "$COMMENT" || return 1
             fi
+            if (( matches == 0 )); then
+              echo "## $heading" >> "$GITHUB_STEP_SUMMARY" || return 1
+            fi
             echo "- $link" >> "$GITHUB_STEP_SUMMARY" || return 1
             matches=$((matches + 1))
           }
@@ -95,7 +97,7 @@ jobs:
               failures+=("$link")
             fi
           done <<< "$numbers"
-          if (( matches == 0 )); then
+          if (( matches == 0 && ${#failures[@]} == 0 )); then
             echo "No matching PRs found." >> "$GITHUB_STEP_SUMMARY"
           fi
           if (( ${#failures[@]} )); then
