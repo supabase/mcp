@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Ready } from './issues-list';
 import type { IssueSummary } from './issues-schema';
-import { presentAppending, presentList } from './list-model';
+import { presentAppending, presentList, rangeLabel } from './list-model';
 
 const issue = (n: number): IssueSummary => ({
   id: `check_${n}`,
@@ -351,5 +351,15 @@ describe('presentAppending', () => {
     ] as const) {
       expect(presentAppending(listing, 5)).toEqual(presentList(listing, 0, 5));
     }
+  });
+});
+
+describe('rangeLabel', () => {
+  it.each([
+    [0, 5, 23, '1–5 of 23'],
+    [5, 5, undefined, '6–10'],
+    [20, 1, 21, '21 of 21'],
+  ] as const)('from %i, %i rows of %s', (start, count, total, expected) => {
+    expect(rangeLabel(start, count, total)).toBe(expected);
   });
 });
