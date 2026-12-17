@@ -189,6 +189,30 @@ describe('isUpdateWithoutWhere', () => {
   ])('UPDATE with WHERE does not match: %s', (sql) => {
     expect(isUpdateWithoutWhere(sql)).toBe(false);
   });
+
+  test.each([
+    'UPDATE films f SET rating = (SELECT avg(score) FROM reviews r WHERE r.film_id = f.id);',
+    'UPDATE films SET rating = coalesce((SELECT max(score) FROM reviews WHERE reviews.film_id = films.id), 0);',
+    'UPDATE films SET (title, kind) = (SELECT title, kind FROM imports WHERE imports.id = films.id);',
+    'UPDATE films SET kind = 1 FROM (SELECT id FROM imports WHERE ok) i;',
+    'UPDATE films SET kind = 1 RETURNING (SELECT count(*) FROM reviews WHERE reviews.film_id = films.id);',
+    'UPDATE films SET kind = (SELECT 1 WHERE (true));',
+    'UPDATE films SET note = (SELECT note FROM drafts WHERE body = $$ ) where $$);',
+  ])('UPDATE whose only WHERE is inside a subquery matches: %s', (sql) => {
+    expect(isUpdateWithoutWhere(sql)).toBe(true);
+  });
+
+  test.each([
+    'UPDATE films f SET rating = (SELECT avg(score) FROM reviews r WHERE r.film_id = f.id) WHERE f.id = 1;',
+    'UPDATE films SET kind = 1 WHERE id IN (SELECT film_id FROM reviews WHERE score > 3);',
+    'UPDATE films SET kind = 1 FROM (SELECT id FROM imports WHERE ok) i WHERE i.id = films.id;',
+    'UPDATE films SET kind = (1) WHERE(id = 1);',
+  ])(
+    'UPDATE with a top-level WHERE after a subquery does not match: %s',
+    (sql) => {
+      expect(isUpdateWithoutWhere(sql)).toBe(false);
+    }
+  );
 });
 
 describe('isDestructiveSql', () => {
@@ -231,6 +255,14 @@ describe('isDestructiveSql', () => {
     'update only (films) set id = 2',
   ])('UPDATE without WHERE with inheritance syntax matches: %s', (sql) => {
     expect(isDestructiveSql(sql)).toBe(true);
+  });
+
+  test('UPDATE whose only WHERE is in a SET subquery matches', () => {
+    expect(
+      isDestructiveSql(
+        'update films f set rating = (select avg(score) from reviews r where r.film_id = f.id)'
+      )
+    ).toBe(true);
   });
 
   test.each([
