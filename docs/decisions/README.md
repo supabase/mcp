@@ -70,4 +70,6 @@ Status is one of `proposed`, `accepted` or `superseded`.
 
 ### Decisions that span repositories
 
-None yet.
+- Keep Edge Function secret values out of MCP
+- Keep payloads out of MCP observations
+- Mark MCP caller errors at the source
