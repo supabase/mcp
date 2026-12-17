@@ -257,7 +257,11 @@ describe('issues list machine', () => {
       const { state } = run(withMore, { type: 'more' }, failed(1));
       const listing = ready(state.listing);
       expect(listing.items).toHaveLength(20);
-      expect(listing.tail).toEqual({ status: 'failed', message: 'down' });
+      expect(listing.tail).toEqual({
+        status: 'failed',
+        message: 'down',
+        cursor: 'c1',
+      });
       expect(issuesListTransition(state, { type: 'more' })).toBeNull();
 
       const refreshed = run(state, { type: 'refresh' });
@@ -286,7 +290,34 @@ describe('issues list machine', () => {
       expect(ready(state.listing).tail).toEqual({
         status: 'failed',
         message: 'The cursor is invalid.',
+        cursor: 'c1',
       });
+    });
+
+    it('asks for the failed page again on retry, with its cursor', () => {
+      const failedMore = run(withMore, { type: 'more' }, failed(1)).state;
+      const { state, effects } = run(failedMore, { type: 'retry' });
+      expect(effects).toEqual(fetches(2, 'c1'));
+      expect(ready(state.listing).tail).toEqual({
+        status: 'loading',
+        cursor: 'c1',
+      });
+      expect(issuesListTransition(state, { type: 'retry' })).toBeNull();
+
+      const { state: done } = run(state, loaded(2, page(issues(20, 23))));
+      expect(ready(done.listing).items).toEqual(issues(0, 23));
+      expect(ready(done.listing).tail).toEqual({ status: 'end' });
+    });
+
+    it('does not retry a rejected cursor, nor a list that has not failed', () => {
+      const rejected = run(
+        withMore,
+        { type: 'more' },
+        failed(1, 'The cursor is invalid.', INVALID_CURSOR_CODE)
+      ).state;
+      expect(issuesListTransition(rejected, { type: 'retry' })).toBeNull();
+      expect(issuesListTransition(withMore, { type: 'retry' })).toBeNull();
+      expect(issuesListTransition(start, { type: 'retry' })).toBeNull();
     });
 
     it('fails the listing when the first page fails, and refresh loads it again', () => {
@@ -319,9 +350,11 @@ describe('issues list machine', () => {
       expect(ready(state.listing).items).toEqual(issues(0, 2));
     });
 
-    it('does not fetch the first page twice', () => {
+    it('does not fetch the first page twice, and keeps waiting for the first request', () => {
       const refreshing = run(withMore, { type: 'refresh' }).state;
       expect(issuesListTransition(refreshing, { type: 'refresh' })).toBeNull();
+      const { state } = run(refreshing, loaded(1, page(issues(5, 7))));
+      expect(ready(state.listing).items).toEqual(issues(5, 7));
     });
   });
 });

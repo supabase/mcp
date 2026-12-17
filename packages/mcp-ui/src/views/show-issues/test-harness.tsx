@@ -6,6 +6,7 @@ import {
   screen,
   within,
 } from '@testing-library/react';
+import { Profiler } from 'react';
 import { vi } from 'vitest';
 import { FakeBroadcastChannel } from '../../../test/fake-broadcast-channel';
 import { AnnouncerProvider } from '../../shared/Announcer';
@@ -121,11 +122,16 @@ export async function callViewTool() {
 export const settle = () =>
   act(() => new Promise((resolve) => setTimeout(resolve)));
 
-export function renderView() {
+/** `onCommit` runs after each render reaches the page. */
+export function renderView({
+  onCommit = () => {},
+}: { onCommit?: () => void } = {}) {
   const view = () => (
-    <AnnouncerProvider>
-      <ShowIssues />
-    </AnnouncerProvider>
+    <Profiler id="show-issues" onRender={onCommit}>
+      <AnnouncerProvider>
+        <ShowIssues />
+      </AnnouncerProvider>
+    </Profiler>
   );
   const { container, rerender } = render(view());
   return {
@@ -158,6 +164,29 @@ export const inView = () => within(document.querySelector('section')!);
 
 export const click = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole('button', { name }));
+
+/** Fullscreen, once the host has measured the container's height. */
+export const FILL = {
+  displayMode: 'fullscreen',
+  availableDisplayModes: ['inline', 'fullscreen'],
+  containerDimensions: { width: 960, height: 700 },
+};
+/** `FILL` in a narrower container, as the load more tests use. */
+export const FILL_NARROW = {
+  ...FILL,
+  containerDimensions: { width: 600, height: 700 },
+};
+/** Inline: the view sets its own height, up to a cap. */
+export const FIT = {
+  displayMode: 'inline',
+  availableDisplayModes: ['inline', 'fullscreen'],
+  containerDimensions: { width: 600, maxHeight: 800 },
+};
+
+export const loadMore = () =>
+  screen.queryByRole<HTMLButtonElement>('button', { name: 'Load more' });
+export const retry = () =>
+  screen.queryByRole<HTMLButtonElement>('button', { name: 'Retry' });
 
 /** A promise the test settles itself, for an answer that comes late. */
 export function deferred<T = unknown>() {

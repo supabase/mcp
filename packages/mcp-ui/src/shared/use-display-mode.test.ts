@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   declaredDisplayModes,
+  layoutOf,
   useViewDisplayMode,
   type ViewDisplayMode,
 } from './use-display-mode';
@@ -80,6 +81,34 @@ describe('declaredDisplayModes', () => {
   });
 });
 
+describe('layoutOf', () => {
+  const capped = (maxHeight: number | undefined): McpUiHostContext => ({
+    displayMode: 'fullscreen',
+    containerDimensions: { maxWidth: maxHeight && 588, maxHeight },
+  });
+
+  it.each<[string, 'fit' | 'fill', McpUiHostContext | undefined]>([
+    ['no host context', 'fit', undefined],
+    ['no container dimensions', 'fit', { displayMode: 'fullscreen' }],
+    [
+      'a fixed height',
+      'fill',
+      { containerDimensions: { width: 600, height: 700 } },
+    ],
+    // ChatGPT's fullscreen, once it has sent the cap.
+    ['fullscreen with a cap', 'fill', capped(797)],
+    ['fullscreen before the cap', 'fit', capped(undefined)],
+    ['inline with a cap', 'fit', INLINE_HOST],
+    [
+      'a cap and no mode',
+      'fit',
+      { containerDimensions: { width: 600, maxHeight: 800 } },
+    ],
+  ])('%s: %s', (_, layout, hostContext) => {
+    expect(layoutOf(hostContext)).toBe(layout);
+  });
+});
+
 describe('useViewDisplayMode', () => {
   it('is inline and fits before the host says anything', () => {
     const { result } = hook({});
@@ -92,7 +121,10 @@ describe('useViewDisplayMode', () => {
 
   it('fills a container with a fixed height, and fits one with a cap', () => {
     const { result, rerender } = hook({ hostContext: INLINE_HOST });
-    expect(result.current.layout).toBe('fit');
+    expect(result.current).toMatchObject({
+      layout: 'fit',
+      cappedHeight: undefined,
+    });
 
     rerender({
       hostContext: {
@@ -100,7 +132,33 @@ describe('useViewDisplayMode', () => {
         containerDimensions: { width: 600, height: 700 },
       },
     });
-    expect(result.current.layout).toBe('fill');
+    expect(result.current).toMatchObject({
+      layout: 'fill',
+      cappedHeight: undefined,
+    });
+  });
+
+  it('fills a fullscreen cap, taking it as its height, once the host sends it', () => {
+    const { result, rerender } = hook({
+      hostContext: {
+        ...INLINE_HOST,
+        displayMode: 'fullscreen',
+        containerDimensions: { maxWidth: undefined, maxHeight: undefined },
+      },
+    });
+    expect(result.current).toMatchObject({
+      layout: 'fit',
+      cappedHeight: undefined,
+    });
+
+    rerender({
+      hostContext: {
+        ...INLINE_HOST,
+        displayMode: 'fullscreen',
+        containerDimensions: { maxWidth: 588, maxHeight: 797 },
+      },
+    });
+    expect(result.current).toMatchObject({ layout: 'fill', cappedHeight: 797 });
   });
 
   it('can expand only when declared, offered by the host, and inline', () => {
