@@ -84,6 +84,14 @@ jobs:
           ' <<< "$fields")
           if [[ -z "$missing" ]]; then exit 0; fi
 
+          # The reporter may have filled in missing details while this job was queued.
+          unchanged=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" |
+            jq --slurpfile event "$GITHUB_EVENT_PATH" '.body == $event[0].issue.body')
+          if [[ "$unchanged" != true ]]; then
+            echo "Issue body changed since opening. Leaving it open."
+            exit 0
+          fi
+
           gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --reason "not planned" --comment \
             "Thanks for the report. We automatically closed this issue because these sections are missing or incomplete:
 
