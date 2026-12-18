@@ -41,7 +41,11 @@ import {
   observeOperation,
 } from './confirmation.js';
 import { isDestructiveSql } from './destructive-sql.js';
-import { applyRowLimit, withoutComments } from './notebook-cells.js';
+import {
+  applyRowLimit,
+  hasMultipleSqlStatements,
+  withoutComments,
+} from './notebook-cells.js';
 import {
   runQueryInputSchema,
   showQueryInputSchema,
@@ -273,6 +277,13 @@ async function runQueryForView(
   projectId: string,
   sql: string
 ): Promise<QueryRunResult> {
+  // The view shows one result, and read-only is enforced per statement by
+  // the platform, so a second statement is never run.
+  if (hasMultipleSqlStatements(sql)) {
+    throw new Error(
+      'Only one SQL statement can be shown at a time. Remove the extra statements.'
+    );
+  }
   const startedAt = Date.now();
   let rows: Record<string, unknown>[];
   try {

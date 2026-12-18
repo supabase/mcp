@@ -87,6 +87,33 @@ describe('show_query', () => {
     expect(executeSql.mock.calls[0]?.[1]).toMatchObject({ read_only: true });
   });
 
+  test('rejects more than one statement, in both tools, before running any SQL', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    const executeSql = vi
+      .spyOn(platform.database!, 'executeSql')
+      .mockResolvedValue(ROWS);
+
+    for (const name of ['show_query', 'app_run_query']) {
+      for (const sql of [
+        'select 1; select 2;',
+        'select 1; reset role; drop table users',
+      ]) {
+        const result = await callModernTool(client, {
+          name,
+          arguments: { project_id: project.id, sql },
+        });
+        expect(result, `${name}: ${sql}`).toMatchObject({ isError: true });
+      }
+    }
+    expect(executeSql).not.toHaveBeenCalled();
+
+    // One statement still runs, with or without a trailing semicolon, and
+    // semicolons inside a string are not statement breaks.
+    await show(client, { project_id: project.id, sql: "select ';' as x;" });
+    expect(executeSql).toHaveBeenCalledTimes(1);
+  });
+
   test('sends at most the row limit and says the rest were dropped', async () => {
     const { project } = await createProjectFixture();
     const { client, platform } = await setup();

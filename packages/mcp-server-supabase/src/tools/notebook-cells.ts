@@ -37,6 +37,23 @@ export function withoutComments(sql: string): string {
 }
 
 /**
+ * Whether the SQL holds more than one statement. Only code counts: semicolons
+ * inside strings, quoted names, comments or dollar-quoted bodies do not, and
+ * trailing semicolons are ignored. SQL that does not lex cleanly counts as
+ * multiple, as it can't be shown to be one.
+ */
+export function hasMultipleSqlStatements(sql: string): boolean {
+  const { spans, unterminated } = lexSql(sql);
+  if (unterminated) return true;
+  const code = spans
+    .map((span) =>
+      span.kind === 'code' ? sql.slice(span.start, span.end) : ' '
+    )
+    .join('');
+  return code.trim().replace(/;+$/, '').includes(';');
+}
+
+/**
  * Appends `limit <n>` to a single `select` (or read-only `with` query) that
  * doesn't already limit its rows. Anything it can't reason about safely
  * (multiple statements, comments, writes, or any LIMIT/FETCH token) is
@@ -56,7 +73,7 @@ export function applyRowLimit(sql: string, limit: number): string {
       span.kind === 'code' ? sql.slice(span.start, span.end) : ' '
     )
     .join('');
-  const hasMultipleStatements = code.trim().replace(/;+$/, '').includes(';');
+  const hasMultipleStatements = hasMultipleSqlStatements(sql);
 
   // A CTE can end in a write (`with x as (...) insert ...`), where a trailing
   // limit is invalid, so as in Studio, `with` only counts as a select when no
