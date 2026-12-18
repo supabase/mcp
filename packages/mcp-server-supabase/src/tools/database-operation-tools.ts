@@ -323,6 +323,11 @@ async function runQueryForView(
 
 /** What the model is told about a run: a count, never the rows. */
 function queryOpenedSentence(run: QueryRunResult) {
+  // Cut before the first row: the query did return rows, so "0 rows" would
+  // read as an empty result.
+  if (run.truncated && run.rows.length === 0) {
+    return 'Opened the query view for the user. The query returned rows, but the first is too large to show, so the view is empty. Select fewer columns, or use execute_sql to read the data yourself.';
+  }
   const count = `${run.rows.length} ${run.rows.length === 1 ? 'row' : 'rows'}`;
   return `Opened the query view for the user. It shows ${count}${run.truncated ? ` (truncated to the first ${run.rows.length})` : ''}. To read the data yourself, use execute_sql.`;
 }

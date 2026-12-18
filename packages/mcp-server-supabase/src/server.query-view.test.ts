@@ -169,6 +169,10 @@ describe('show_query', () => {
     };
     expect(data.rows).toHaveLength(0);
     expect(data.truncated).toBe(true);
+    // The model must not read this as an empty result.
+    const text = JSON.stringify(result.content);
+    expect(text).toContain('first is too large');
+    expect(text).not.toContain('0 rows');
   });
 
   test.each(['show_query', 'app_run_query'])(
