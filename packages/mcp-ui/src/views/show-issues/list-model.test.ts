@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Ready } from './issues-list';
 import type { IssueSummary } from './issues-schema';
-import { presentList, rangeLabel } from './list-model';
+import { presentAppending, presentList, rangeLabel } from './list-model';
 
 const issue = (n: number): IssueSummary => ({
   id: `check_${n}`,
@@ -30,7 +30,6 @@ describe('presentList', () => {
         canRefresh: false,
         loadingAll: true,
         page: 0,
-        needsMore: false,
         announce: 'Loading issues',
         notices: noNotices,
       });
@@ -58,7 +57,6 @@ describe('presentList', () => {
         canRefresh: true,
         loadingAll: false,
         page: 0,
-        needsMore: false,
         alert: 'Issues are unavailable. Project not found',
         notices: noNotices,
       });
@@ -71,7 +69,6 @@ describe('presentList', () => {
         canRefresh: true,
         loadingAll: false,
         page: 0,
-        needsMore: false,
         alert: 'gone',
         notices: noNotices,
       });
@@ -94,7 +91,6 @@ describe('presentList', () => {
         reserve: undefined,
         pager: undefined,
         page: 0,
-        needsMore: false,
         announce: 'Issues 1–2 of 2',
         notices: { ...noNotices, partial: undefined },
       });
@@ -119,13 +115,12 @@ describe('presentList', () => {
       expect(model.reserve).toBe(5);
     });
 
-    it('asks for more for a page beyond the loaded rows, and shows it loading', () => {
+    it('shows a page beyond the loaded rows as loading', () => {
       const model = presentList(
         ready(issues(0, 20), { status: 'more', cursor: 'c1' }),
         4,
         5
       );
-      expect(model.needsMore).toBe(true);
       expect(model.content).toEqual({ status: 'loading', rows: 5 });
       // Only that page is loading, not the list.
       expect(model.loadingAll).toBe(false);
@@ -142,7 +137,6 @@ describe('presentList', () => {
       expect(model.refreshing).toBe(false);
       expect(model.canRefresh).toBe(true);
       expect(model.loadingAll).toBe(false);
-      expect(model.needsMore).toBe(false);
     });
 
     it('shows a failed next page on that page, at once', () => {
@@ -260,7 +254,6 @@ describe('presentList', () => {
       );
       expect(model.range).toBe('16–20 of 23');
       expect(model.pager).toEqual({ hasPrevious: true, hasNext: false });
-      expect(model.needsMore).toBe(false);
       expect(model.notices.partial).toEqual({ shown: 20, total: 23 });
     });
 
@@ -274,6 +267,90 @@ describe('presentList', () => {
       expect(model.reserve).toBeUndefined();
       expect(model.notices.partial).toEqual({ shown: 3, total: undefined });
     });
+  });
+});
+
+describe('presentAppending', () => {
+  it('shows every loaded row, with Load more and no pager, while more exist', () => {
+    expect(
+      presentAppending(
+        ready(issues(0, 20), { status: 'more', cursor: 'c1' }, { total: 23 }),
+        5
+      )
+    ).toEqual({
+      content: { status: 'ready', items: issues(0, 20) },
+      loadingAll: false,
+      refreshing: false,
+      canRefresh: true,
+      range: '1–20 of 23',
+      loadMore: { status: 'idle' },
+      page: 0,
+      announce: 'Issues 1–20 of 23',
+      notices: noNotices,
+    });
+  });
+
+  it('keeps the rows while more load', () => {
+    const model = presentAppending(
+      ready(issues(0, 20), { status: 'loading', cursor: 'c1' }),
+      5
+    );
+    expect(model.content).toEqual({ status: 'ready', items: issues(0, 20) });
+    expect(model.loadMore).toEqual({ status: 'loading' });
+    expect(model.announce).toBe('Loading more issues');
+  });
+
+  it('keeps the rows when loading more fails, and offers a retry with a cursor', () => {
+    const model = presentAppending(
+      ready(issues(0, 20), { status: 'failed', message: 'down', cursor: 'c1' }),
+      5
+    );
+    expect(model.content).toEqual({ status: 'ready', items: issues(0, 20) });
+    expect(model.loadMore).toEqual({
+      status: 'failed',
+      message: 'down',
+      canRetry: true,
+    });
+    expect(model.alert).toBe('down');
+  });
+
+  it('offers no retry when the server rejected the cursor', () => {
+    const model = presentAppending(
+      ready(issues(0, 20), { status: 'failed', message: 'changed' }),
+      5
+    );
+    expect(model.loadMore).toEqual({
+      status: 'failed',
+      message: 'changed',
+      canRetry: false,
+    });
+  });
+
+  it('has no Load more once every issue is loaded, or the host cannot load more', () => {
+    expect(presentAppending(ready(issues(0, 23)), 5).loadMore).toBeUndefined();
+    const partial = presentAppending(
+      ready(issues(0, 20), { status: 'unreachable' }, { total: 23 }),
+      5
+    );
+    expect(partial.loadMore).toBeUndefined();
+    expect(partial.notices.partial).toEqual({ shown: 20, total: 23 });
+  });
+
+  it('shows an empty, complete list as no issues', () => {
+    const model = presentAppending(ready([]), 5);
+    expect(model.content).toEqual({ status: 'empty', incompleteChecks: false });
+    expect(model.announce).toBe('No issues found');
+  });
+
+  it('draws the first page loading or failing as presentList does', () => {
+    for (const listing of [
+      { status: 'opening' },
+      { status: 'loading' },
+      { status: 'failed', message: 'gone' },
+      { status: 'unavailable', reason: 'paused' },
+    ] as const) {
+      expect(presentAppending(listing, 5)).toEqual(presentList(listing, 0, 5));
+    }
   });
 });
 

@@ -14,6 +14,8 @@ jobs:
         with:
           install: true
           cache: true
+      - name: Test issue form parsing
+        run: bash .github/scripts/test-normalize-issue.sh
       - name: Install dependencies
         run: pnpm install --ignore-scripts
       - name: Build libs

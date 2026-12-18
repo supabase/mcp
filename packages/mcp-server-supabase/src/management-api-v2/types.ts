@@ -210,7 +210,7 @@ export interface paths {
         post?: never;
         /**
          * Disable Warehouse replication and access
-         * @description Stops replication and removes the Warehouse publication, FDW and dependent foreign tables, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.
+         * @description Stops replication and removes the Warehouse publication, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.
          *
          *     This endpoint is currently in its **Alpha** stage.
          */
@@ -229,7 +229,7 @@ export interface paths {
         };
         /**
          * Get Warehouse cleanup status
-         * @description Reads the current durable cleanup state without contacting ETL or inspecting the FDW. Disabling means cleanup is in progress; disabled means cleanup completed; deletion_failed means cleanup may be partial. The original data policy and failure reason remain available. Optionally supply operation_id to observe a specific disable attempt. Returns a conflict if no cleanup state is available or the supplied identity does not match the current operation.
+         * @description Reads the current durable cleanup state without contacting ETL. Disabling means cleanup is in progress; disabled means cleanup completed; deletion_failed means cleanup may be partial. The original data policy and failure reason remain available. Optionally supply operation_id to observe a specific disable attempt. Returns a conflict if no cleanup state is available or the supplied identity does not match the current operation.
          *
          *     This endpoint is currently in its **Alpha** stage.
          */
@@ -275,7 +275,7 @@ export interface paths {
         put?: never;
         /**
          * Set up Warehouse or replace its replication selection
-         * @description Replaces the full selection, preserving existing placement and destination settings. Resolves source identities under the mutation lock. Empty selections asynchronously disable Warehouse while retaining data. FDW installation is opt-in. Acceptance does not imply completed synchronization.
+         * @description Replaces the full selection, preserving existing placement and destination settings. Resolves source identities under the mutation lock. Empty selections asynchronously disable Warehouse while retaining data. Acceptance does not imply completed synchronization.
          *
          *     This endpoint is currently in its **Alpha** stage.
          */
@@ -295,7 +295,7 @@ export interface paths {
         };
         /**
          * Get Warehouse initial synchronization status
-         * @description Returns setup phases, linked tables, pipeline and routing state, cleanup errors, and optional FDW inspection. Set inspect_fdw=false to skip database FDW inspection. A null table replication_state means no observation is available. Status succeeded requires initial copy, a running pipeline and ready routing; it does not verify query connectivity. Pass the selection_id returned by enable to reject a changed selection while waiting.
+         * @description Returns setup phases, linked tables, pipeline and routing state, and cleanup errors. A null table replication_state means no observation is available. Status succeeded requires initial copy, a running pipeline and ready routing; it does not verify query connectivity. Pass the selection_id returned by enable to reject a changed selection while waiting.
          *
          *     This endpoint is currently in its **Alpha** stage.
          */
@@ -317,7 +317,7 @@ export interface paths {
         };
         /**
          * Get consolidated Warehouse status and capabilities
-         * @description Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Does not inspect the FDW. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.
+         * @description Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.
          *
          *     This endpoint is currently in its **Alpha** stage.
          */
@@ -1159,6 +1159,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/organizations/{slug}/billing/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the billing subscription of an organization
+         * @description This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-get-organization-billing-subscription"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/organizations/{slug}/usage/meters/{meter}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the usage of a meter for an organization
+         * @description Returns the usage of one meter over a window of at most 60 days, as a summary and as hourly, daily or weekly buckets, each split by variant and by the breakdown of the meter.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-get-organization-usage-meter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/organizations/{slug}/usage/meters/{meter}/top-projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the projects with the most usage of a meter
+         * @description Returns the projects of an organization ranked by their usage of one meter over a window of at most 60 days, highest first, each split by variant and by the breakdown of the meter. Branches are ranked on their own.
+         *
+         *     Use `page[after]` and `page[before]` to navigate pages and `page[size]` to control the number of projects returned per page.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-list-organization-usage-meter-top-projects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/public/usage-meter-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the usage meter catalog
+         * @description Returns the definition of every usage meter: unit, aggregation semantics, variants, breakdown and docs link. The catalog describes usage only. It holds no prices or quotas.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-get-usage-meter-catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/projects/{ref}/webhooks/endpoints": {
         parameters: {
             query?: never;
@@ -1493,7 +1583,7 @@ export interface components {
         APIErrorObject: {
             id?: string;
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
+            code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "usage_meter_variant_invalid" | "usage_time_range_invalid" | "usage_query_too_large" | "usage_time_range_too_long" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
             message: string;
             description?: string;
             links?: {
@@ -1949,11 +2039,6 @@ export interface components {
                      */
                     destination_project_ref?: string;
                     /**
-                     * @description Whether to configure and install the Warehouse FDW in the project database. Defaults to false. Ignored when targets is empty.
-                     * @example false
-                     */
-                    install_fdw?: boolean;
-                    /**
                      * @description Source PostgreSQL schema. Without tables, selects its currently eligible tables only.
                      * @example public
                      */
@@ -2070,11 +2155,6 @@ export interface components {
                          */
                         name: string;
                     })[];
-                    /**
-                     * @description Whether to configure and install the Warehouse FDW in the project database. Defaults to false. Ignored when targets is empty.
-                     * @example false
-                     */
-                    install_fdw?: boolean;
                 };
             };
         };
@@ -2180,13 +2260,13 @@ export interface components {
                          * @example warehouse_copy
                          * @enum {string}
                          */
-                        name: "warehouse_pipeline" | "warehouse_copy" | "warehouse_fdw";
+                        name: "warehouse_pipeline" | "warehouse_copy";
                         /**
                          * @description Derived Warehouse setup step status
                          * @example running
                          * @enum {string}
                          */
-                        status: "waiting" | "running" | "completed" | "skipped" | "error";
+                        status: "waiting" | "running" | "completed" | "error";
                         /**
                          * @description Best-effort progress or error message derived from Warehouse state
                          * @example Pending initial copy: public.orders:copying_table
@@ -2234,39 +2314,6 @@ export interface components {
                         id: number;
                         replication_state: string | null;
                     }[];
-                    /** @description Project database FDW setup markers; null during or after teardown, when setup inspection is inapplicable. */
-                    fdw_status: {
-                        /**
-                         * @description Whether fdw_warehouse is available to install on the project database instance
-                         * @example true
-                         */
-                        extension_available: boolean;
-                        /**
-                         * @description Whether the fdw_warehouse extension exists in the project database
-                         * @example true
-                         */
-                        extension_installed: boolean;
-                        /**
-                         * @description Whether the Warehouse foreign data wrapper exists in the project database
-                         * @example true
-                         */
-                        wrapper_installed: boolean;
-                        /**
-                         * @description Whether the Warehouse foreign server exists in the project database
-                         * @example true
-                         */
-                        server_configured: boolean;
-                        /**
-                         * @description Whether the local Warehouse schema exists in the project database
-                         * @example true
-                         */
-                        schema_created: boolean;
-                        /**
-                         * @description Whether the Warehouse foreign schema import has exposed the Warehouse snapshots table
-                         * @example true
-                         */
-                        foreign_schema_imported: boolean;
-                    } | null;
                     /**
                      * @description Current enablement readiness. Success requires initial copy, a running pipeline and ready routing; this is not a historical operation result or a query connectivity check.
                      * @enum {string}
@@ -2848,7 +2895,7 @@ export interface components {
                 id: string;
                 attributes: {
                     name: string;
-                    description?: string;
+                    description?: string | null;
                     config: {
                         url?: string;
                         /** @enum {string} */
@@ -2991,7 +3038,7 @@ export interface components {
                 id: string;
                 attributes: {
                     name: string;
-                    description?: string;
+                    description?: string | null;
                     config: {
                         url?: string;
                         /** @enum {string} */
@@ -4295,7 +4342,7 @@ export interface components {
             error?: {
                 id?: string;
                 /** @enum {string} */
-                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
+                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "usage_meter_variant_invalid" | "usage_time_range_invalid" | "usage_query_too_large" | "usage_time_range_too_long" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
                 message: string;
                 description?: string;
                 links?: {
@@ -4470,7 +4517,7 @@ export interface components {
                      */
                     email: string;
                     /**
-                     * @description Role name to assign. Must be on an Enterprise plan to use the read-only or no-access roles. no-access grants no project visibility until project-scoped roles are assigned separately.
+                     * @description Role name to assign. The read-only and no-access roles are only available on eligible plans. no-access grants no organization-wide permissions and no project visibility until project-scoped roles are assigned separately.
                      * @example developer
                      * @enum {string}
                      */
@@ -4496,7 +4543,7 @@ export interface components {
             error?: {
                 id?: string;
                 /** @enum {string} */
-                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
+                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "usage_meter_variant_invalid" | "usage_time_range_invalid" | "usage_query_too_large" | "usage_time_range_too_long" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
                 message: string;
                 description?: string;
                 links?: {
@@ -4741,7 +4788,7 @@ export interface components {
                         /** @enum {string} */
                         type: "PRIMARY" | "READ_REPLICA";
                         /** @enum {string} */
-                        infra_compute_size?: "pico" | "nano" | "micro" | "small" | "medium" | "large" | "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge" | "24xlarge" | "24xlarge_optimized_memory" | "24xlarge_optimized_cpu" | "24xlarge_high_memory" | "48xlarge" | "48xlarge_optimized_memory" | "48xlarge_optimized_cpu" | "48xlarge_high_memory";
+                        infra_compute_size?: "spark" | "pico" | "nano" | "micro" | "small" | "medium" | "large" | "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge" | "24xlarge" | "24xlarge_optimized_memory" | "24xlarge_optimized_cpu" | "24xlarge_high_memory" | "48xlarge" | "48xlarge_optimized_memory" | "48xlarge_optimized_cpu" | "48xlarge_high_memory";
                         disk_volume_size_gb?: number;
                         /** @enum {string} */
                         disk_type?: "gp3" | "io2";
@@ -4899,6 +4946,669 @@ export interface components {
                          */
                         end_at: string;
                     }[];
+                };
+            }[];
+        };
+        V2GetBillingSubscriptionResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "billing_subscription";
+                /**
+                 * @description Organization slug.
+                 * @example my-org
+                 */
+                id: string;
+                attributes: {
+                    billing_cycle: {
+                        /**
+                         * Format: date-time
+                         * @description Start of the current billing cycle.
+                         */
+                        start: string;
+                        /**
+                         * Format: date-time
+                         * @description End of the current billing cycle.
+                         */
+                        end: string;
+                    };
+                    plan: {
+                        /**
+                         * @description Plan identifier.
+                         * @example pro
+                         * @enum {string}
+                         */
+                        id: "free" | "pro" | "team" | "enterprise" | "platform";
+                        /**
+                         * @description Customer-facing plan name.
+                         * @example Pro
+                         */
+                        name: string;
+                    };
+                    /**
+                     * @description Who bills the subscription: the platform itself, or the billing partner.
+                     * @example platform
+                     * @enum {string}
+                     */
+                    billed_via: "platform" | "aws_marketplace" | "vercel_marketplace";
+                    /**
+                     * @description Days between invoice issue and due date. 0 means due on issue.
+                     * @example 30
+                     */
+                    net_terms: number;
+                    /** @description Usage rates of the subscription. */
+                    rates: {
+                        /**
+                         * @description Usage meter identifier.
+                         * @example egress
+                         */
+                        meter: string;
+                        /**
+                         * @description Meter variant, or null when the rate is not tied to a variant.
+                         * @example cached
+                         */
+                        variant: string | null;
+                        /** @example Egress (Cached egress) */
+                        display_name: string;
+                        unit: {
+                            /**
+                             * @description Unit of the meter.
+                             * @example GB
+                             */
+                            name: string;
+                            /**
+                             * @description Number of the meter base units in one unit.
+                             * @example 1000000000
+                             */
+                            base_units: number;
+                        };
+                        /** @description Price of the rate, or null when usage is not charged. */
+                        price: ({
+                            /** @enum {string} */
+                            model: "unit";
+                            /**
+                             * @description Price per unit.
+                             * @example 0.09
+                             */
+                            unit_price: string;
+                        } | {
+                            /** @enum {string} */
+                            model: "package";
+                            /** @description Package size in base units. */
+                            package_size: number;
+                            /**
+                             * @description Price per started package.
+                             * @example 2
+                             */
+                            package_price: string;
+                        } | {
+                            /** @enum {string} */
+                            model: "tiered";
+                            tiers: {
+                                /** @description Upper bound of the tier in base units, or null for the last tier. */
+                                up_to: number | null;
+                                /**
+                                 * @description Price per unit within the tier.
+                                 * @example 0.09
+                                 */
+                                unit_price: string;
+                            }[];
+                        }) | null;
+                        /** @description Usage included per billing cycle, or null when none is included. */
+                        included: {
+                            /** @description Included quantity in base units. */
+                            quantity: number;
+                            /**
+                             * @description Whether the quantity is included once for the whole organization, or for each project.
+                             * @example organization
+                             * @enum {string}
+                             */
+                            scope: "organization" | "project";
+                        } | null;
+                        /** @description Discounts on this rate only. */
+                        discounts: ({
+                            /** @enum {string} */
+                            type: "amount";
+                            /**
+                             * @description Amount taken off per billing cycle.
+                             * @example 10
+                             */
+                            amount: string;
+                            /** @enum {string} */
+                            interval: "billing_cycle";
+                        } | {
+                            /** @enum {string} */
+                            type: "percentage";
+                            /**
+                             * @description Percentage taken off, between 0 and 100.
+                             * @example 10
+                             */
+                            percent: string;
+                        })[];
+                        /**
+                         * @description What happens to usage beyond the included quantity. `billed`: charged at the price. `billed_in_future`: not charged yet, but billing is planned. `fair_use`: only the feature is restricted. `service_restriction`: the project gets restricted after a grace period.
+                         * @example billed
+                         * @enum {string}
+                         */
+                        overage_behaviour: "billed" | "billed_in_future" | "fair_use" | "service_restriction";
+                        /**
+                         * Format: date-time
+                         * @description When this entry stops applying, or null when it has no end.
+                         */
+                        effective_to: string | null;
+                    }[];
+                    /** @description Recurring fees of the subscription. */
+                    fees: {
+                        /**
+                         * @description Fee identifier, as referenced by the fees of a selector.
+                         * @example hipaa
+                         */
+                        id: string;
+                        /** @enum {string} */
+                        type: "plan" | "org_addon";
+                        /** @example HIPAA */
+                        display_name: string;
+                        /**
+                         * @description Amount per unit per interval.
+                         * @example 320
+                         */
+                        amount: string;
+                        /**
+                         * @description Number of units billed.
+                         * @example 1
+                         */
+                        quantity: number;
+                        /** @enum {string} */
+                        interval: "month" | "quarter" | "year";
+                        /** @description Discounts on this fee only. */
+                        discounts: ({
+                            /** @enum {string} */
+                            type: "amount";
+                            /**
+                             * @description Amount taken off per billing cycle.
+                             * @example 10
+                             */
+                            amount: string;
+                            /** @enum {string} */
+                            interval: "billing_cycle";
+                        } | {
+                            /** @enum {string} */
+                            type: "percentage";
+                            /**
+                             * @description Percentage taken off, between 0 and 100.
+                             * @example 10
+                             */
+                            percent: string;
+                        })[];
+                        /**
+                         * Format: date-time
+                         * @description When this entry stops applying, or null when it has no end.
+                         */
+                        effective_to: string | null;
+                    }[];
+                    /** @description Discounts that apply to more than a single rate or fee. */
+                    discounts: {
+                        /** @enum {string} */
+                        type: "amount" | "percentage" | "usage";
+                        /**
+                         * @description Amount taken off per billing cycle.
+                         * @example 10
+                         */
+                        amount?: string;
+                        /**
+                         * @description Percentage taken off, between 0 and 100.
+                         * @example 10
+                         */
+                        percent?: string;
+                        /** @description Usage quantity taken off. */
+                        quantity?: number;
+                        /** @enum {string} */
+                        interval?: "billing_cycle";
+                        /** @description Charges the entry applies to. */
+                        applies_to: {
+                            /**
+                             * @description Applies to all charges.
+                             * @enum {boolean}
+                             */
+                            all?: true;
+                            /** @description Charge types the entry applies to. */
+                            charge_types?: {
+                                /** @enum {string} */
+                                type: "usage" | "fee";
+                            }[];
+                            /** @description Meters the entry applies to, across all of their variants. */
+                            meters?: {
+                                /** @example egress */
+                                id: string;
+                            }[];
+                            /** @description Rates the entry applies to. */
+                            rates?: {
+                                meter: string;
+                                variant: string | null;
+                            }[];
+                            /** @description Fees the entry applies to. */
+                            fees?: {
+                                id: string;
+                            }[];
+                            /** @description Charges excluded from the selection. */
+                            exclude?: {
+                                /** @description Charge types the entry applies to. */
+                                charge_types?: {
+                                    /** @enum {string} */
+                                    type: "usage" | "fee";
+                                }[];
+                                /** @description Meters the entry applies to, across all of their variants. */
+                                meters?: {
+                                    /** @example egress */
+                                    id: string;
+                                }[];
+                                /** @description Rates the entry applies to. */
+                                rates?: {
+                                    meter: string;
+                                    variant: string | null;
+                                }[];
+                                /** @description Fees the entry applies to. */
+                                fees?: {
+                                    id: string;
+                                }[];
+                            };
+                        };
+                        /**
+                         * Format: date-time
+                         * @description When this entry stops applying, or null when it has no end.
+                         */
+                        effective_to: string | null;
+                    }[];
+                    /** @description Minimum spend commitments. */
+                    minimums: {
+                        /**
+                         * @description Minimum amount per billing cycle.
+                         * @example 1000
+                         */
+                        amount: string;
+                        /** @enum {string} */
+                        interval: "billing_cycle";
+                        /** @enum {string} */
+                        level: "invoice" | "line";
+                        /** @description Charges the entry applies to. */
+                        applies_to: {
+                            /**
+                             * @description Applies to all charges.
+                             * @enum {boolean}
+                             */
+                            all?: true;
+                            /** @description Charge types the entry applies to. */
+                            charge_types?: {
+                                /** @enum {string} */
+                                type: "usage" | "fee";
+                            }[];
+                            /** @description Meters the entry applies to, across all of their variants. */
+                            meters?: {
+                                /** @example egress */
+                                id: string;
+                            }[];
+                            /** @description Rates the entry applies to. */
+                            rates?: {
+                                meter: string;
+                                variant: string | null;
+                            }[];
+                            /** @description Fees the entry applies to. */
+                            fees?: {
+                                id: string;
+                            }[];
+                            /** @description Charges excluded from the selection. */
+                            exclude?: {
+                                /** @description Charge types the entry applies to. */
+                                charge_types?: {
+                                    /** @enum {string} */
+                                    type: "usage" | "fee";
+                                }[];
+                                /** @description Meters the entry applies to, across all of their variants. */
+                                meters?: {
+                                    /** @example egress */
+                                    id: string;
+                                }[];
+                                /** @description Rates the entry applies to. */
+                                rates?: {
+                                    meter: string;
+                                    variant: string | null;
+                                }[];
+                                /** @description Fees the entry applies to. */
+                                fees?: {
+                                    id: string;
+                                }[];
+                            };
+                        };
+                        /**
+                         * Format: date-time
+                         * @description When this entry stops applying, or null when it has no end.
+                         */
+                        effective_to: string | null;
+                    }[];
+                };
+            };
+        };
+        V2GetOrganizationUsageMeterResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "organization_usage_meter";
+                /**
+                 * @description Usage meter identifier.
+                 * @example egress
+                 * @enum {string}
+                 */
+                id: "compute_hours" | "replica_compute_hours" | "branching_compute_hours" | "active_compute_minutes" | "disk_size_provisioned" | "disk_iops_provisioned" | "disk_throughput_provisioned" | "database_size" | "storage_size" | "image_transformations" | "egress" | "custom_domains" | "ipv4_addresses" | "realtime_peak_connections" | "realtime_messages" | "function_invocations" | "monthly_active_users" | "auth_mfa_phone" | "auth_mfa_web_authn" | "point_in_time_recovery" | "log_drains" | "log_drain_events" | "logs_ingested" | "logs_queried" | "pipelines" | "pipeline_data_transfer";
+                attributes: {
+                    /**
+                     * Format: date-time
+                     * @description Start of the usage window, rounded down to the hour.
+                     */
+                    start_at: string;
+                    /**
+                     * Format: date-time
+                     * @description End of the usage window, rounded up to the hour.
+                     */
+                    end_at: string;
+                    /**
+                     * @description Length of the buckets, chosen from the length of the window: hourly up to 2 days, daily up to 31 days, weekly beyond. Days and weeks start at midnight UTC, weeks on Monday.
+                     * @enum {string}
+                     */
+                    granularity: "hour" | "day" | "week";
+                    /**
+                     * @description How hourly values combine into a bucket and buckets into the summary: `sum` adds them, `max` takes the peak and `last` the latest value.
+                     * @enum {string}
+                     */
+                    aggregation: "sum" | "max" | "last";
+                    /** @description Usage over the whole window. */
+                    summary: {
+                        /** @description Usage in the base unit of the meter. */
+                        quantity: number;
+                        /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                        breakdown: {
+                            /**
+                             * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                             * @example storage
+                             */
+                            key: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                        }[];
+                        /** @description Usage per variant. Empty for meters without variants. */
+                        variants: {
+                            /**
+                             * @description Variant, as listed for the meter in the usage meter catalog.
+                             * @example uncached
+                             */
+                            variant: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                            /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                            breakdown: {
+                                /**
+                                 * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                                 * @example storage
+                                 */
+                                key: string;
+                                /** @description Usage in the base unit of the meter. */
+                                quantity: number;
+                            }[];
+                        }[];
+                    };
+                    /** @description Usage per bucket, in time order. The first and last buckets are cut to the window. Buckets without usage have a quantity of 0. */
+                    buckets: {
+                        /**
+                         * Format: date-time
+                         * @description Start of the bucket, inclusive.
+                         */
+                        start_at: string;
+                        /**
+                         * Format: date-time
+                         * @description End of the bucket, exclusive.
+                         */
+                        end_at: string;
+                        /** @description Usage in the base unit of the meter. */
+                        quantity: number;
+                        /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                        breakdown: {
+                            /**
+                             * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                             * @example storage
+                             */
+                            key: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                        }[];
+                        /** @description Usage per variant. Empty for meters without variants. */
+                        variants: {
+                            /**
+                             * @description Variant, as listed for the meter in the usage meter catalog.
+                             * @example uncached
+                             */
+                            variant: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                            /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                            breakdown: {
+                                /**
+                                 * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                                 * @example storage
+                                 */
+                                key: string;
+                                /** @description Usage in the base unit of the meter. */
+                                quantity: number;
+                            }[];
+                        }[];
+                    }[];
+                };
+            };
+        };
+        V2ListOrganizationUsageMeterTopProjectsResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "organization_usage_meter_project";
+                /**
+                 * @description Project ref.
+                 * @example abcdefghijklmnopqrst
+                 */
+                id: string;
+                attributes: {
+                    /**
+                     * @description Project name, or null when the project no longer exists.
+                     * @example My project
+                     */
+                    name: string | null;
+                    /** @description Project the branch was branched from, or null when the project is not a branch. */
+                    parent_project_ref: string | null;
+                    /** @description Usage in the base unit of the meter. */
+                    quantity: number;
+                    /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                    breakdown: {
+                        /**
+                         * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                         * @example storage
+                         */
+                        key: string;
+                        /** @description Usage in the base unit of the meter. */
+                        quantity: number;
+                    }[];
+                    /** @description Usage per variant. Empty for meters without variants. */
+                    variants: {
+                        /**
+                         * @description Variant, as listed for the meter in the usage meter catalog.
+                         * @example uncached
+                         */
+                        variant: string;
+                        /** @description Usage in the base unit of the meter. */
+                        quantity: number;
+                        /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                        breakdown: {
+                            /**
+                             * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                             * @example storage
+                             */
+                            key: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                        }[];
+                    }[];
+                };
+            }[];
+            links: {
+                /**
+                 * @description URL path to the first page if available.
+                 * @example /v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10
+                 */
+                first?: string | null;
+                /**
+                 * @description URL path to the previous page.
+                 * @example /v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[before]=019adf7d-4513-74c5-bb9a-f1bc0f7a95d7
+                 */
+                prev: string | null;
+                /**
+                 * @description URL path to the next page.
+                 * @example /v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[after]=019adf7d-4513-7062-b292-78b86cc470a4
+                 */
+                next: string | null;
+                /**
+                 * @description URL path to the last page if available.
+                 * @example /v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[after]=019adf7d-4513-71ba-b264-21900edb4295
+                 */
+                last?: string | null;
+            };
+        };
+        UsageMeterCatalogResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "usage_meter";
+                /**
+                 * @description Stable meter identifier. Never renamed or reused.
+                 * @example replica_compute_hours
+                 */
+                id: string;
+                attributes: {
+                    /** @description Customer-facing meter name. */
+                    display_name: string;
+                    /** @description What the meter measures. */
+                    description: string;
+                    /**
+                     * @description Product the meter belongs to.
+                     * @enum {string}
+                     */
+                    service: "database" | "storage" | "realtime" | "functions" | "auth" | "networking" | "observability";
+                    /**
+                     * @description How hourly values combine. `counter` values add up, `gauge_max` values are peaks, and `gauge_last` values are cycle-to-date totals where only the latest hour counts.
+                     * @enum {string}
+                     */
+                    kind: "counter" | "gauge_max" | "gauge_last";
+                    /**
+                     * @description Base unit of recorded quantities.
+                     * @enum {string}
+                     */
+                    unit: "hour" | "byte" | "gigabyte" | "iops" | "mbps" | "connection" | "message" | "event" | "invocation" | "minute" | "user" | "image";
+                    /**
+                     * @description Unit to show to customers.
+                     * @example GB
+                     */
+                    display_unit: string;
+                    /**
+                     * @description Divide a quantity in the base unit by this to get the display unit.
+                     * @example 1000000000
+                     */
+                    display_divisor: number;
+                    /**
+                     * @description Unit of the billing-cycle total for meters billed in unit-hours, or null for other meters.
+                     * @example GB-hours
+                     */
+                    cycle_display_unit: string | null;
+                    /**
+                     * @description How the value of an hour is reduced for meters that record a level, or null for other meters.
+                     * @enum {string|null}
+                     */
+                    hour_value: "max_in_hour" | "last_in_hour" | null;
+                    /**
+                     * @description How hourly values are aggregated over a billing cycle.
+                     * @enum {string}
+                     */
+                    cycle_aggregation: "sum" | "max" | "last";
+                    /**
+                     * @description What to show as current usage: the cycle-to-date sum, the peak so far, or the latest level.
+                     * @enum {string}
+                     */
+                    display_aggregation: "sum" | "max" | "last";
+                    /**
+                     * @description What the resource identifier of a usage record refers to.
+                     * @enum {string}
+                     */
+                    resource_type: "database" | "none";
+                    /** @description Priced variants of the meter. */
+                    variants: {
+                        /**
+                         * @description Variant identifier, unique within the meter.
+                         * @example large
+                         */
+                        id: string;
+                        /**
+                         * @description Customer-facing variant name.
+                         * @example Large
+                         */
+                        display_name: string;
+                        /**
+                         * @description Whether the variant is still produced.
+                         * @enum {string}
+                         */
+                        status: "active" | "deprecated";
+                    }[];
+                    /** @description Display-only split of the quantity, or null when the meter has none. */
+                    breakdown: {
+                        /**
+                         * @description Name of the breakdown.
+                         * @example egress_source
+                         */
+                        name: string;
+                        /** @description What the breakdown splits the quantity by. */
+                        description: string;
+                        /** @description Keys a usage record can carry in this breakdown. */
+                        keys: {
+                            /**
+                             * @description Breakdown key.
+                             * @example storage
+                             */
+                            key: string;
+                            /**
+                             * @description Customer-facing name of the key.
+                             * @example Storage
+                             */
+                            display_name: string;
+                        }[];
+                    } | null;
+                    /** @description The unit the meter is priced in, or null when not known. */
+                    price_unit: {
+                        /**
+                         * @description Unit the meter is priced in.
+                         * @example GB
+                         */
+                        unit: string;
+                    } | null;
+                    /** @description Identifier of the meter that replaces this one, for deprecated meters. */
+                    replaced_by: string | null;
+                    /** @description Documentation of the meter, if any. */
+                    docs_url: string | null;
+                    /**
+                     * @description Whether the meter is still produced.
+                     * @enum {string}
+                     */
+                    status: "active" | "deprecated";
                 };
             }[];
         };
@@ -6013,8 +6723,6 @@ export interface operations {
     "v2-get-warehouse-setup": {
         parameters: {
             query?: {
-                /** @description Inspect database FDW state. Defaults to true for current-status reads and false when selection_id is supplied. */
-                inspect_fdw?: "true" | "false";
                 /** @description Accepted selection identity returned by enable. A different current nonempty selection returns a conflict. */
                 selection_id?: string;
             };
@@ -8860,7 +9568,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
+            /** @description This feature requires the Enterprise organization plan. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -8922,7 +9630,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
+            /** @description This feature requires the Enterprise organization plan. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -8993,7 +9701,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
+            /** @description This feature requires the Enterprise organization plan. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -9140,7 +9848,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
-            /** @description This feature requires the Team, or Enterprise organization plan. */
+            /** @description This feature requires the Enterprise organization plan. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -9429,6 +10137,280 @@ export interface operations {
             };
             /** @description Organization not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-get-organization-billing-subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2GetBillingSubscriptionResponse_Output"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-get-organization-usage-meter": {
+        parameters: {
+            query: {
+                /** @description Start of the usage window, inclusive, as an ISO 8601 timestamp with offset. Rounded down to the hour. At most 60 days before `end_at`. */
+                start_at: string;
+                /** @description End of the usage window, exclusive, as an ISO 8601 timestamp with offset. Rounded up to the hour. */
+                end_at: string;
+                /** @description Comma-separated project refs to restrict usage to. Accepts up to 50. Branches are matched on their own ref, not their parent's. Defaults to the whole organization, which needs an organization role: members with only project roles must name their projects or branches of them. */
+                project_refs?: string;
+                /** @description Comma-separated variants of the meter to restrict usage to, as listed for the meter in the usage meter catalog. Defaults to every variant. */
+                variants?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+                /** @description Usage meter identifier from the usage meter catalog. */
+                meter: "compute_hours" | "replica_compute_hours" | "branching_compute_hours" | "active_compute_minutes" | "disk_size_provisioned" | "disk_iops_provisioned" | "disk_throughput_provisioned" | "database_size" | "storage_size" | "image_transformations" | "egress" | "custom_domains" | "ipv4_addresses" | "realtime_peak_connections" | "realtime_messages" | "function_invocations" | "monthly_active_users" | "auth_mfa_phone" | "auth_mfa_web_authn" | "point_in_time_recovery" | "log_drains" | "log_drain_events" | "logs_ingested" | "logs_queried" | "pipelines" | "pipeline_data_transfer";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2GetOrganizationUsageMeterResponse_Output"];
+                };
+            };
+            /** @description Invalid window, a variant that does not belong to the meter, or more usage than one request can read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-list-organization-usage-meter-top-projects": {
+        parameters: {
+            query: {
+                page?: {
+                    /** @description Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param. */
+                    before?: string;
+                    /** @description Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param. */
+                    after?: string;
+                    /**
+                     * @description String-encoded number specifying up to how many records to return. Default: 20.
+                     *
+                     *     Minimum: 1. Maximum: 20.
+                     * @default 20
+                     * @example 10
+                     */
+                    size?: string;
+                };
+                /** @description Start of the usage window, inclusive, as an ISO 8601 timestamp with offset. Rounded down to the hour. At most 60 days before `end_at`. */
+                start_at: string;
+                /** @description End of the usage window, exclusive, as an ISO 8601 timestamp with offset. Rounded up to the hour. */
+                end_at: string;
+                /** @description Comma-separated project refs to restrict usage to. Accepts up to 50. Branches are matched on their own ref, not their parent's. Defaults to the whole organization, which needs an organization role: members with only project roles must name their projects or branches of them. */
+                project_refs?: string;
+                /** @description Comma-separated variants of the meter to restrict usage to, as listed for the meter in the usage meter catalog. Defaults to every variant. */
+                variants?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+                /** @description Usage meter identifier from the usage meter catalog. */
+                meter: "compute_hours" | "replica_compute_hours" | "branching_compute_hours" | "active_compute_minutes" | "disk_size_provisioned" | "disk_iops_provisioned" | "disk_throughput_provisioned" | "database_size" | "storage_size" | "image_transformations" | "egress" | "custom_domains" | "ipv4_addresses" | "realtime_peak_connections" | "realtime_messages" | "function_invocations" | "monthly_active_users" | "auth_mfa_phone" | "auth_mfa_web_authn" | "point_in_time_recovery" | "log_drains" | "log_drain_events" | "logs_ingested" | "logs_queried" | "pipelines" | "pipeline_data_transfer";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ListOrganizationUsageMeterTopProjectsResponse_Output"];
+                };
+            };
+            /** @description Invalid window or cursor, a variant that does not belong to the meter, or more usage than one request can read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-get-usage-meter-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageMeterCatalogResponse_Output"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
