@@ -53,22 +53,15 @@ jobs:
           failures=()
 
           check_pr() {
-            local number=$1 pr author association permission current
+            local number=$1 pr association current
             pr=$(gh api "$repo/pulls/$number") || return 1
             if jq -e '.head.repo.id != null and .head.repo.id == .base.repo.id' <<< "$pr" >/dev/null; then
               echo "#$number is from the same repository"
               return 0
             fi
             association=$(jq -er '.author_association' <<< "$pr") || return 1
-            author=$(jq -er '.user.login' <<< "$pr") || return 1
             case "$association" in
               MEMBER|OWNER) echo "#$number is from the team"; return 0 ;;
-            esac
-            permission=$(gh api "$repo/collaborators/$author/permission" --jq .permission) || return 1
-            case "$permission" in
-              admin|write) echo "#$number author has write access"; return 0 ;;
-              none|read) ;;
-              *) return 1 ;;
             esac
 
             # A PR may have changed since the sweep started.
