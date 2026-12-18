@@ -4,8 +4,15 @@ import { formatCell } from './format-cell';
 /** The most points one chart draws: past this, bars are slivers. */
 export const MAX_CHART_POINTS = 50;
 
-/** A null value is a row with no number: an empty slot on the chart. */
-export type ChartPoint = { label: string; value: number | null };
+/**
+ * A null value is a row with no number: an empty slot on the chart. `time` is
+ * the X date in ms, when the chart can be spaced by time.
+ */
+export type ChartPoint = {
+  label: string;
+  value: number | null;
+  time?: number;
+};
 
 function toNumber(value: unknown): number | undefined {
   if (typeof value === 'number')
@@ -32,12 +39,18 @@ export function chartPoints(
   // Dates run left to right, oldest first, whatever the query's ORDER BY:
   // `ORDER BY created_at DESC` would otherwise draw time backwards. Rows
   // without a date go last.
-  const ordered = isDateColumn(shown, x)
+  const isDates = isDateColumn(shown, x);
+  const ordered = isDates
     ? [...shown].sort((a, b) => timeOf(a[x]) - timeOf(b[x]))
     : shown;
+  // A row with no date has no place on a time axis, so one makes the chart
+  // keep to equal slots.
+  const hasEveryDate =
+    isDates && ordered.every((row) => Number.isFinite(timeOf(row[x])));
   const points: ChartPoint[] = ordered.map((row) => ({
     label: formatCell(row[x]).text,
     value: toNumber(row[y]) ?? null,
+    ...(hasEveryDate && { time: timeOf(row[x]) }),
   }));
   return { points, total: rows.length };
 }
@@ -46,6 +59,68 @@ export function chartPoints(
 function timeOf(value: unknown) {
   const time = Date.parse(String(value));
   return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
+}
+
+/**
+ * The x of each point, within `width` from `left`. By time, a point sits at
+ * its date between the first and the last, so a gap of a month is wider than
+ * a gap of a day; otherwise points take equal slots. Both keep half a slot
+ * clear at each end.
+ */
+export function xPositions(
+  points: readonly ChartPoint[],
+  left: number,
+  width: number,
+  byTime: boolean
+) {
+  const slot = width / points.length;
+  if (!byTime) return points.map((_, index) => left + (index + 0.5) * slot);
+
+  // `byTime` means every point has a time.
+  const times = points.map((point) => point.time ?? 0);
+  const first = Math.min(...times);
+  const last = Math.max(...times);
+  if (first === last) return times.map(() => left + width / 2);
+  return times.map(
+    (time) =>
+      left + slot / 2 + ((time - first) / (last - first)) * (width - slot)
+  );
+}
+
+/**
+ * The strip each point answers to: from halfway to its left neighbour to
+ * halfway to its right one, so the strips tile the plot without gaps.
+ */
+export function hitStrips(xs: readonly number[], left: number, right: number) {
+  return xs.map((x, index) => {
+    const start = index === 0 ? left : ((xs[index - 1] ?? x) + x) / 2;
+    const end =
+      index === xs.length - 1 ? right : (x + (xs[index + 1] ?? x)) / 2;
+    return { x: start, width: end - start };
+  });
+}
+
+/**
+ * The points to label on a time axis: from the left, each label that does not
+ * run into the one before it. `widthOf` is a label's width.
+ */
+export function labelsThatFit(
+  xs: readonly number[],
+  labels: readonly string[],
+  widthOf: (label: string) => number,
+  gap = 8
+) {
+  const fits = new Set<number>();
+  let edge = Number.NEGATIVE_INFINITY;
+  labels.forEach((label, index) => {
+    const width = widthOf(label);
+    const x = xs[index] ?? 0;
+    if (x - width / 2 >= edge + gap) {
+      fits.add(index);
+      edge = x + width / 2;
+    }
+  });
+  return fits;
 }
 
 /**

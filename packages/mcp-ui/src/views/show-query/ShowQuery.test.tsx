@@ -273,6 +273,31 @@ describe('ShowQuery', () => {
       ).toBeDefined();
     });
 
+    it('spaces a line of dates by time, and bars of the same rows evenly', () => {
+      const rows = [
+        { day: '2026-01-01', total: 10 },
+        { day: '2026-01-02', total: 40 },
+        { day: '2026-01-31', total: 45 },
+      ];
+      const dotXs = (container: HTMLElement) =>
+        [...container.querySelectorAll('[data-slot="dot"]')].map((dot) =>
+          Number(dot.getAttribute('cx'))
+        );
+      ready({ rows });
+      const { container } = render(<ShowQuery />);
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      const [a, b, c] = dotXs(container) as [number, number, number];
+      expect((c - b) / (b - a)).toBeCloseTo(29);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Bar' }));
+      const bars = [...container.querySelectorAll('[data-slot="bar"]')].map(
+        (bar) => Number(bar.getAttribute('x'))
+      ) as [number, number, number];
+      expect(bars[2] - bars[1]).toBeCloseTo(bars[1] - bars[0]);
+    });
+
     describe('tooltip', () => {
       function openChart() {
         ready({
