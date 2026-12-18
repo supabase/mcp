@@ -249,6 +249,30 @@ describe('ShowQuery', () => {
       ).toBeDefined();
     });
 
+    it('starts as a line for dates and keeps the type once the user picks one', () => {
+      ready({
+        rows: [
+          { day: '2026-01-01', total: 1, count: 3 },
+          { day: '2026-01-02', total: 2, count: 5 },
+        ],
+      });
+      render(<ShowQuery />);
+
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+      expect(
+        screen.getByRole('img', { name: 'Line chart of total by day' })
+      ).toBeDefined();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Bar' }));
+      fireEvent.change(screen.getByLabelText('Y axis'), {
+        target: { value: 'count' },
+      });
+      expect(
+        screen.getByRole('img', { name: 'Bar chart of count by day' })
+      ).toBeDefined();
+    });
+
     describe('tooltip', () => {
       function openChart() {
         ready({
