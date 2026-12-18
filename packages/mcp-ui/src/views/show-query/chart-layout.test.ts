@@ -47,6 +47,34 @@ describe('chartPoints', () => {
   });
 });
 
+describe('chartPoints with dates', () => {
+  it('draws dates oldest first, whatever order the rows came in', () => {
+    const { points } = chartPoints(
+      [
+        { day: '2026-01-03', n: 3 },
+        { day: '2026-01-01', n: 1 },
+        { day: null, n: 9 },
+        { day: '2026-01-02', n: 2 },
+      ],
+      'day',
+      'n'
+    );
+    expect(points.map((point) => point.value)).toEqual([1, 2, 3, 9]);
+  });
+
+  it('keeps the query order for categories', () => {
+    const { points } = chartPoints(
+      [
+        { plan: 'pro', n: 2 },
+        { plan: 'free', n: 1 },
+      ],
+      'plan',
+      'n'
+    );
+    expect(points.map((point) => point.label)).toEqual(['pro', 'free']);
+  });
+});
+
 describe('niceScale', () => {
   it('starts at zero with round ticks', () => {
     expect(niceScale([3, 87])).toEqual({
