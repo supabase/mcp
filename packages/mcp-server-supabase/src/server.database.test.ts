@@ -1025,6 +1025,94 @@ describe('tools', () => {
     }
   });
 
+  test('list_tables advisory skips tables the anon and authenticated roles cannot reach', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create table public.exposed (id serial primary key);
+      create table public.revoked (id serial primary key);
+      create schema private;
+      create table private.audit_log (id serial primary key);
+      grant select on public.exposed to anon;
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: [],
+      },
+    });
+
+    expect(result.tables).toHaveLength(3);
+    expect(result.advisory.message).toContain('1 table(s)');
+    expect(result.advisory.remediation_sql).toBe(
+      'ALTER TABLE "public"."exposed" ENABLE ROW LEVEL SECURITY;'
+    );
+  });
+
+  test('list_tables advisory keeps tables the anon role reaches through a column grant', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create table public.profiles (id serial primary key, email text);
+      grant select (email) on public.profiles to anon;
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    expect(result.advisory.remediation_sql).toBe(
+      'ALTER TABLE "public"."profiles" ENABLE ROW LEVEL SECURITY;'
+    );
+  });
+
+  test('list_tables omits advisory when no RLS-disabled table is reachable', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create schema private;
+      create table private.audit_log (id serial primary key);
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['private'],
+      },
+    });
+
+    expect(result.tables[0].rls_enabled).toBe(false);
+    expect(result.advisory).toBeUndefined();
+  });
+
   test('list_tables omits advisory when all tables have RLS enabled', async () => {
     const { callTool } = await setup();
 
