@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/supabase/mcp/compare/mcp-utils-v0.12.0...mcp-utils-v0.12.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mcp-utils:** don't treat Object.prototype names as registered tools ([#750](https://github.com/supabase/mcp/issues/750)) ([2f001b0](https://github.com/supabase/mcp/commit/2f001b0f0d46b0a3bf1086eaa116785037389a4b))
+
 ## [0.12.0](https://github.com/supabase/mcp/compare/mcp-utils-v0.11.1...mcp-utils-v0.12.0) (2026-12-16)
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.23.0](https://github.com/supabase/mcp/compare/mcp-server-supabase-v0.22.0...mcp-server-supabase-v0.23.0) (2026-12-18)
+
+
+### Features
+
+* **mcp-ui:** let the issues view declare fullscreen behind openaiPluginExtensions. ([#710](https://github.com/supabase/mcp/issues/710)) ([aadc651](https://github.com/supabase/mcp/commit/aadc65122356c80f12aaff89ce6c798f89dba3b9))
+
+
+### Bug Fixes
+
+* **mcp-server-supabase:** steer models toward show_issues when surfacing issues ([#673](https://github.com/supabase/mcp/issues/673)) ([c760571](https://github.com/supabase/mcp/commit/c760571601fbc5e578eeecf0aa578d86e8ea1139))
+* **mcp-server-supabase:** validate update_storage_config fileSizeLimit in bytes ([#735](https://github.com/supabase/mcp/issues/735)) ([33e00c9](https://github.com/supabase/mcp/commit/33e00c9091d9bb9228b8769f13f3742f874ecd43))
+
 ## [0.22.0](https://github.com/supabase/mcp/compare/mcp-server-supabase-v0.21.0...mcp-server-supabase-v0.22.0) (2026-12-16)
 
 
