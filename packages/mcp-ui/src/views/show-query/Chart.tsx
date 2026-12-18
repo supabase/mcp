@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import {
   type ChartPoint,
   chartPoints,
-  formatTick,
+  formatTicks,
   labelStep,
   lineRuns,
   MAX_CHART_POINTS,
@@ -59,7 +59,7 @@ export function Chart({
       </div>
     );
   }
-  const tickLabels = scale.ticks.map(formatTick);
+  const tickLabels = formatTicks(scale.ticks);
   const left = 12 + CHAR_WIDTH * Math.max(...tickLabels.map((l) => l.length));
   const plotWidth = WIDTH - left - MARGIN.right;
   const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
