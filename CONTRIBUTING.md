@@ -24,7 +24,7 @@ We don't accept issues or PRs for:
 
 ## Opening a pull request
 
-PRs should address an accepted issue. Before you start coding, check that a maintainer has agreed to the proposed change in the issue.
+Open community PRs against `main` and link an issue a maintainer has accepted (e.g. `Closes #123` in the description). If the bot closes your PR because the link is missing, open a new PR with the link.
 
 ## Using AI
 

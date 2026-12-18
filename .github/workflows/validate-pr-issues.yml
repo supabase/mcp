@@ -1,0 +1,107 @@
+name: Close community PRs without a linked issue
+
+on:
+  pull_request_target:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview only. Uncheck to comment on and close all matching PRs."
+        type: boolean
+        default: true
+        required: true
+
+permissions:
+  pull-requests: write
+  issues: read
+
+jobs:
+  check:
+    if: github.repository == 'supabase/mcp' && (github.event_name == 'pull_request_target' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Never check out or run contributor code with this token.
+      - name: Check GitHub issue links
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          COMMENT: |
+            We automatically closed this PR because it isn’t linked to a GitHub issue.
+
+            Please open a new PR that links to [an issue a maintainer has accepted](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md).
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          dry_run=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request_target ]]; then
+            numbers="${PR_NUMBER:?}"
+          else
+            if [[ "$DRY_RUN" != false ]]; then
+              dry_run=true
+            fi
+            # Collect all pages before closing PRs so page boundaries don't shift.
+            numbers=$(gh api --paginate "$repo/pulls?state=open&per_page=100" --jq '.[].number')
+          fi
+
+          heading="Closed community PRs without a linked issue"
+          if [[ "$dry_run" == true ]]; then
+            heading="Community PRs that would be closed"
+          fi
+          matches=0
+          failures=()
+
+          check_pr() {
+            local number=$1 pr author association permission current
+            pr=$(gh api "$repo/pulls/$number") || return 1
+            association=$(jq -er '.author_association' <<< "$pr") || return 1
+            author=$(jq -er '.user.login' <<< "$pr") || return 1
+            case "$association" in
+              MEMBER|OWNER) echo "#$number is from the team"; return 0 ;;
+            esac
+            case "$author" in
+              'dependabot[bot]'|'supabase-releaser[bot]'|'github-actions[bot]')
+                echo "#$number is from a trusted bot"
+                return 0 ;;
+            esac
+            permission=$(gh api "$repo/collaborators/$author/permission" --jq .permission) || return 1
+            case "$permission" in
+              admin|write) echo "#$number author has write access"; return 0 ;;
+              none|read) ;;
+              *) return 1 ;;
+            esac
+
+            # A PR may have changed since the sweep started.
+            current=$(gh pr view "$number" -R "$GITHUB_REPOSITORY" --json state,closingIssuesReferences) || return 1
+            jq -e '.state and (.closingIssuesReferences | type == "array")' <<< "$current" >/dev/null || return 1
+            if ! jq -e '.state == "OPEN" and .closingIssuesReferences == []' <<< "$current" >/dev/null; then
+              echo "Skipping #$number (closed or already linked)"
+              return 0
+            fi
+            if [[ "$dry_run" == false ]]; then
+              gh pr close "$number" -R "$GITHUB_REPOSITORY" --comment "$COMMENT" || return 1
+            fi
+            if (( matches == 0 )); then
+              echo "## $heading" >> "$GITHUB_STEP_SUMMARY" || return 1
+            fi
+            echo "- $link" >> "$GITHUB_STEP_SUMMARY" || return 1
+            matches=$((matches + 1))
+          }
+
+          while read -r number; do
+            [[ -n "$number" ]] || continue
+            link="[#$number]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$number)"
+            if ! check_pr "$number"; then
+              echo "::error::Could not process #$number"
+              failures+=("$link")
+            fi
+          done <<< "$numbers"
+          if (( matches == 0 && ${#failures[@]} == 0 )); then
+            echo "No matching PRs found." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if (( ${#failures[@]} )); then
+            echo "## Failed to process" >> "$GITHUB_STEP_SUMMARY"
+            printf -- '- %s\n' "${failures[@]}" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
