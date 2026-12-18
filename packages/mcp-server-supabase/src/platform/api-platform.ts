@@ -656,6 +656,31 @@ export function createSupabaseApiPlatform(
         existingEdgeFunction = await functions.getEdgeFunction(projectId, name);
       } catch (error) {}
 
+      // If not provided, keep the current setting. New functions default to true.
+      if (verify_jwt === undefined) {
+        const currentResponse = await managementApiClient.GET(
+          '/v1/projects/{ref}/functions/{function_slug}',
+          {
+            params: {
+              path: {
+                ref: projectId,
+                function_slug: name,
+              },
+            },
+          }
+        );
+
+        if (currentResponse.response.status === 404) {
+          verify_jwt = true;
+        } else {
+          assertSuccess(
+            currentResponse,
+            'Failed to read the current Edge Function settings'
+          );
+          verify_jwt = currentResponse.data.verify_jwt ?? true;
+        }
+      }
+
       // If not provided, keep the existing import map path while its file is
       // still part of the upload. Otherwise fall back to the file name heuristic.
       const existingImportMapPath = existingEdgeFunction?.import_map_path;
