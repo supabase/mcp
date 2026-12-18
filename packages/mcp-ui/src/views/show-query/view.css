@@ -15,21 +15,59 @@
        (16px), and spaced as the icon is from the title, so the query lines up
        with the title. Room for two digits. */
     --sb-view-show-query-line-number-width: 16px;
+    /* The display options panel's width, beside the results. */
+    --sb-view-show-query-options-width: 14rem;
     /* The widest a cell grows before it is cut off with an ellipsis. */
     --sb-view-show-query-cell-max-width: 24rem;
 
     /* No bottom padding: whatever ends the card carries its own, so the
        footer's text sits as far from the table's rule as from the edge. */
+    /* The parts follow the view's width, not the window's: a host may frame
+       the view narrower than its iframe. */
+    container: show-query / inline-size;
     padding-block-start: var(--sb-space-3);
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     border: var(--border-width-regular) solid var(--sb-color-border);
     border-radius: var(--border-radius-lg);
     background: var(--sb-color-card);
 
+    /* Fills the card, so the footer sits at the bottom of a short result. */
+    /* A container query sees its container's ancestors, never the container
+       itself, so the view's width is measured here and passed down as a flag:
+       the parts read it with `@container style(…)`. Narrow is the width too
+       small for the options beside the results. */
     :where([data-slot="content"]) {
+      flex: 1;
       display: flex;
       flex-direction: column;
       gap: var(--sb-space-2);
+
+      @container show-query (width < 32rem) {
+        --sb-view-show-query-narrow: true;
+      }
+    }
+
+    /* The results, with the options beside them: below them when narrow. */
+    :where([data-slot="workspace"]) {
+      display: flex;
+      flex: 1;
+      align-items: stretch;
+
+      /* biome-ignore format: Biome writes "style (", a container name */
+      @container style(--sb-view-show-query-narrow: true) {
+        flex-direction: column;
+      }
+    }
+
+    /* The query, the results and the footer, in a column of their own. */
+    :where([data-slot="workspace"] > [data-slot="main"]) {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: var(--sb-space-2);
+      min-inline-size: 0;
     }
 
     /* The icon, the title and the actions at the end, on one line. */
@@ -54,9 +92,119 @@
     }
 
     /* Icon-only and square, as tall as Run. */
-    :where([data-slot="actions"] [data-slot="toggle-query"]) {
+    :where(
+        [data-slot="actions"]
+          :is([data-slot="toggle-query"], [data-slot="toggle-options"])
+      ) {
       justify-content: center;
       padding: var(--sb-control-compact-padding-block);
+
+      /* Pressed while what it shows is open: raised, as the chosen option in
+         the display options is. */
+      &:where([aria-expanded="true"]) {
+        border-color: var(--sb-color-border);
+        background: var(--sb-color-background);
+        color: var(--sb-color-foreground);
+      }
+    }
+
+    /* How the rows are shown: a panel beside the results, in the flow, so it
+       never clips; below them when narrow. A rule above it, as the query has,
+       and one between it and the results. Labels over their controls. */
+    :where([data-slot="options"]) {
+      display: grid;
+      flex: none;
+      align-content: start;
+      gap: var(--sb-space-1);
+      inline-size: var(--sb-view-show-query-options-width);
+      padding: var(--sb-space-2) var(--sb-view-show-query-padding-inline);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
+      border-inline-start: var(--border-width-regular) solid
+        var(--sb-color-border);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+
+      /* biome-ignore format: Biome writes "style (", a container name */
+      @container style(--sb-view-show-query-narrow: true) {
+        inline-size: auto;
+        border-inline-start: 0;
+      }
+    }
+
+    :where([data-slot="options"] [data-slot="field-label"]) {
+      color: var(--sb-color-muted-foreground);
+    }
+
+    /* Equal buttons side by side. */
+    :where([data-slot="options"] [data-slot="choices"]) {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: var(--sb-space-1);
+    }
+
+    :where([data-slot="options"] [data-slot="options-title"]) {
+      margin: 0 0 var(--sb-space-1);
+      font-size: var(--font-text-sm-size);
+      font-weight: var(--font-weight-medium);
+      line-height: var(--font-text-sm-line-height);
+    }
+
+    /* Each control stands apart from the next label; a label stays close to
+       its own control. */
+    :where(
+        [data-slot="options"]
+          > :is([data-slot="choices"], [data-slot="select-field"]):not(
+            :last-child
+          )
+      ) {
+      margin-block-end: var(--sb-space-2);
+    }
+
+    /* The border and the gap after the browser's own chevron sit on a wrapper:
+       padding on the select itself doesn't move its chevron. */
+    :where([data-slot="options"] [data-slot="select-field"]) {
+      display: block;
+      min-inline-size: 0;
+      padding-inline-end: var(--sb-space-2);
+      border: var(--border-width-regular) solid var(--sb-color-input);
+      border-radius: var(--border-radius-md);
+
+      &:where(:focus-within) {
+        outline: 2px solid var(--sb-color-ring);
+        outline-offset: 1px;
+      }
+    }
+
+    :where([data-slot="select-field"] [data-slot="select"]) {
+      inline-size: 100%;
+      min-inline-size: 0;
+      padding: var(--sb-control-compact-padding-block)
+        var(--sb-control-compact-padding-inline);
+      border: 0;
+      background: transparent;
+      color: var(--sb-color-foreground);
+      font: inherit;
+
+      &:where(:focus-visible) {
+        outline: none;
+      }
+    }
+
+    /* The chosen option is raised: the page background, lighter than the
+       panel's, and a rule. The others stay quiet. */
+    :where([data-slot="options"] [data-slot="option"]) {
+      justify-content: center;
+      padding-inline: var(--sb-space-3);
+      border-color: transparent;
+      color: var(--sb-color-muted-foreground);
+
+      &:where([aria-pressed="true"]) {
+        border-color: var(--sb-color-border);
+        background: var(--sb-color-background);
+        color: var(--sb-color-foreground);
+      }
     }
 
     :where([data-slot="header"] [data-slot="title"]) {
@@ -72,7 +220,10 @@
     }
 
     :where([data-slot="status"]) {
-      padding-block-end: var(--sb-space-3);
+      flex: 1;
+      padding-block: var(--sb-space-3);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
       padding-inline: var(--sb-view-show-query-padding-inline);
     }
 
@@ -81,10 +232,91 @@
     :where([data-slot="scroll"]) {
       max-block-size: var(--sb-view-show-query-table-max-height);
       overflow: auto;
-      border-block: var(--border-width-regular) solid var(--sb-color-border);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
 
       &:where(:focus-visible) {
         outline-offset: -2px;
+      }
+    }
+
+    /* The chart: SVG that scales to the view's width. Colors come from the
+       view tokens, so it follows the host's theme. */
+    :where([data-slot="chart"]) {
+      padding: var(--sb-space-3) var(--sb-view-show-query-padding-inline);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
+
+      :where(svg) {
+        display: block;
+        inline-size: 100%;
+        block-size: auto;
+      }
+
+      :where([data-slot="gridline"]) {
+        stroke: var(--sb-color-border);
+        stroke-width: 1;
+
+        &:where([data-zero]) {
+          stroke: var(--sb-color-muted-foreground);
+        }
+      }
+
+      :where([data-slot="tick"]) {
+        fill: var(--sb-color-muted-foreground);
+        font-size: 11px;
+      }
+
+      :where([data-slot="bar"]) {
+        fill: var(--sb-color-primary);
+      }
+
+      :where([data-slot="line"]) {
+        fill: none;
+        stroke: var(--sb-color-primary);
+        stroke-width: 2;
+        stroke-linejoin: round;
+      }
+
+      :where([data-slot="dot"]) {
+        fill: var(--sb-color-primary);
+      }
+
+      :where([data-slot="hit"]) {
+        fill: transparent;
+      }
+
+      :where([data-slot="guide"]) {
+        stroke: var(--sb-color-muted-foreground);
+        stroke-dasharray: 3 3;
+        stroke-width: 1;
+      }
+
+      :where([data-slot="bar"][data-active]) {
+        opacity: 0.8;
+      }
+
+      :where([data-slot="tooltip-box"]) {
+        fill: var(--sb-color-background);
+        stroke: var(--sb-color-border);
+      }
+
+      :where([data-slot="tooltip-label"]) {
+        fill: var(--sb-color-muted-foreground);
+        font-size: 11px;
+      }
+
+      :where([data-slot="tooltip-value"]) {
+        fill: var(--sb-color-foreground);
+        font-size: 11px;
+        font-weight: var(--font-weight-medium);
+      }
+
+      :where([data-slot="chart-note"]) {
+        margin: var(--sb-space-1) 0 0;
+        color: var(--sb-color-muted-foreground);
+        font-size: var(--font-text-xs-size);
+        line-height: var(--font-text-xs-line-height);
       }
     }
 
@@ -92,7 +324,10 @@
       display: flex;
       flex-wrap: wrap;
       gap: var(--sb-space-1) var(--sb-space-3);
-      padding-block-end: var(--sb-space-2);
+      margin-block-start: auto;
+      padding-block: var(--sb-space-2);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
       padding-inline: var(--sb-view-show-query-padding-inline);
       color: var(--sb-color-muted-foreground);
       font-size: var(--font-text-xs-size);
@@ -101,7 +336,7 @@
 
     /* A rule under the header, full width, then the query. */
     :where([data-slot="sql"]) {
-      padding-block-start: var(--sb-space-2);
+      padding-block: var(--sb-space-2);
       padding-inline: var(--sb-view-show-query-padding-inline);
       border-block-start: var(--border-width-regular) solid
         var(--sb-color-border);
