@@ -57,3 +57,30 @@ export function resolveAxes(
 
   return { columns, numericColumns, x, y };
 }
+
+/** An ISO date or timestamp, which is how Postgres dates reach JSON. */
+const ISO_DATE =
+  /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)?)?$/;
+
+function isDate(value: unknown) {
+  return (
+    typeof value === 'string' &&
+    ISO_DATE.test(value.trim()) &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+
+/**
+ * The chart type that suits the X column: a line for dates, which run in
+ * order, and bars for categories.
+ */
+export function defaultChartType(
+  rows: readonly Record<string, unknown>[],
+  x: string | undefined
+): 'bar' | 'line' {
+  if (x === undefined) return 'bar';
+  const values = rows
+    .map((row) => row[x])
+    .filter((value) => value !== null && value !== undefined);
+  return values.length > 0 && values.every(isDate) ? 'line' : 'bar';
+}

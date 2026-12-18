@@ -13,7 +13,7 @@ import { Message } from '../../shared/Message';
 import { readViewData } from '../../shared/tool-result';
 import { useMcpView } from '../../shared/use-mcp-view';
 import { Chart } from './Chart';
-import { resolveAxes } from './chart-columns';
+import { defaultChartType, resolveAxes } from './chart-columns';
 import {
   type ChartSettings,
   type Display,
@@ -67,7 +67,7 @@ export function ShowQuery() {
   const [isQueryShown, setIsQueryShown] = useState(false);
   const [isOptionsShown, setIsOptionsShown] = useState(false);
   const [display, setDisplay] = useState<Display>('table');
-  const [chartPick, setChartPick] = useState<ChartSettings>({ type: 'bar' });
+  const [chartPick, setChartPick] = useState<Partial<ChartSettings>>({});
   const [rerun, setRerun] = useState<Rerun>();
 
   const data = toolCall.status === 'ready' ? toolCall.data : undefined;
@@ -84,7 +84,19 @@ export function ShowQuery() {
   const rows = shown.status === 'done' ? shown.result.rows : undefined;
   const hasRows = rows !== undefined && rows.length > 0;
   const axes = resolveAxes(rows ?? [], chartPick);
-  const chart: ChartSettings = { type: chartPick.type, x: axes.x, y: axes.y };
+  // The type follows the X column until the user picks one.
+  const chart: ChartSettings = {
+    type: chartPick.type ?? defaultChartType(rows ?? [], axes.x),
+    x: axes.x,
+    y: axes.y,
+  };
+
+  function handleChartChange(next: ChartSettings) {
+    setChartPick((prev) => ({
+      ...next,
+      type: next.type === chart.type ? prev.type : next.type,
+    }));
+  }
 
   async function handleRun() {
     if (!callToolForResult || !sql || isRunning) return;
@@ -179,7 +191,7 @@ export function ShowQuery() {
               chart={chart}
               columns={axes.columns}
               numericColumns={axes.numericColumns}
-              onChartChange={setChartPick}
+              onChartChange={handleChartChange}
             />
           )}
         </div>
