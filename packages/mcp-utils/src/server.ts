@@ -636,7 +636,11 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
       try {
         const tools = await getTools(ctx);
         const rawArgs = request.params.arguments ?? {};
-        const tool = tools[toolName];
+        // Own properties only: names inherited from Object.prototype
+        // (constructor, toString, __proto__, ...) are not registered tools.
+        const tool = Object.hasOwn(tools, toolName)
+          ? tools[toolName]
+          : undefined;
 
         // The client still sees the original error; the hook gets a caller error.
         if (!tool) {
