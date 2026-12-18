@@ -1,9 +1,27 @@
 import { describe, expect, test } from 'vitest';
 import {
   applyRowLimit,
+  withoutComments,
   getLogCellRows,
   resolveLogCellWindow,
 } from './notebook-cells.js';
+
+describe('withoutComments', () => {
+  test.each([
+    ['select 1 -- newest first', 'select 1  '],
+    ['select /* c */ 1', 'select   1'],
+    ['select \'a--b\', "c/*d*/"', 'select \'a--b\', "c/*d*/"'],
+    ['select 1 /* open', 'select 1 /* open'],
+  ])('%s', (sql, expected) => {
+    expect(withoutComments(sql)).toBe(expected);
+  });
+
+  test('lets applyRowLimit limit a query that ends in a comment', () => {
+    expect(
+      applyRowLimit(withoutComments('select * from users -- newest first'), 10)
+    ).toBe('select * from users limit 10;');
+  });
+});
 
 describe('applyRowLimit', () => {
   test.each([

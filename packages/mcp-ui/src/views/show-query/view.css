@@ -1,0 +1,197 @@
+@layer view {
+  /*
+   * The query view: a header, the rows in a table that scrolls inside the
+   * view (hosts clip inline views rather than scroll them, and a result can
+   * be wide and long), and a footer with the row count and run time, then the
+   * query itself behind a disclosure.
+   */
+  :where(.show-query) {
+    /* The inline padding every part shares, so the header, status text,
+       footer and SQL line up on both edges. */
+    --sb-view-show-query-padding-inline: var(--sb-space-3);
+    /* The table's height: it scrolls past this. */
+    --sb-view-show-query-table-max-height: 20rem;
+    /* The gutter of the query's line numbers: as wide as the header's icon
+       (16px), and spaced as the icon is from the title, so the query lines up
+       with the title. Room for two digits. */
+    --sb-view-show-query-line-number-width: 16px;
+    /* The widest a cell grows before it is cut off with an ellipsis. */
+    --sb-view-show-query-cell-max-width: 24rem;
+
+    /* No bottom padding: whatever ends the card carries its own, so the
+       footer's text sits as far from the table's rule as from the edge. */
+    padding-block-start: var(--sb-space-3);
+    overflow: hidden;
+    border: var(--border-width-regular) solid var(--sb-color-border);
+    border-radius: var(--border-radius-lg);
+    background: var(--sb-color-card);
+
+    :where([data-slot="content"]) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sb-space-2);
+    }
+
+    /* The icon, the title and the actions at the end, on one line. */
+    :where([data-slot="header"]) {
+      display: flex;
+      align-items: center;
+      gap: var(--sb-space-2);
+      padding-inline: var(--sb-view-show-query-padding-inline);
+    }
+
+    :where([data-slot="header"] [data-slot="header-icon"]) {
+      flex: none;
+      color: var(--sb-color-tertiary-foreground);
+    }
+
+    :where([data-slot="header"] [data-slot="actions"]) {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: var(--sb-space-1);
+      margin-inline-start: auto;
+    }
+
+    /* Icon-only and square, as tall as Run. */
+    :where([data-slot="actions"] [data-slot="toggle-query"]) {
+      justify-content: center;
+      padding: var(--sb-control-compact-padding-block);
+    }
+
+    :where([data-slot="header"] [data-slot="title"]) {
+      flex: 1;
+      min-inline-size: 0;
+      margin: 0;
+      overflow: hidden;
+      font-size: var(--font-text-md-size);
+      font-weight: var(--font-weight-medium);
+      line-height: var(--font-text-md-line-height);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    :where([data-slot="status"]) {
+      padding-block-end: var(--sb-space-3);
+      padding-inline: var(--sb-view-show-query-padding-inline);
+    }
+
+    /* The result, scrolling both ways. Focusable for the keyboard, so it
+       takes the global focus ring inside its own edge. */
+    :where([data-slot="scroll"]) {
+      max-block-size: var(--sb-view-show-query-table-max-height);
+      overflow: auto;
+      border-block: var(--border-width-regular) solid var(--sb-color-border);
+
+      &:where(:focus-visible) {
+        outline-offset: -2px;
+      }
+    }
+
+    :where([data-slot="footer"]) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sb-space-1) var(--sb-space-3);
+      padding-block-end: var(--sb-space-2);
+      padding-inline: var(--sb-view-show-query-padding-inline);
+      color: var(--sb-color-muted-foreground);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+    }
+
+    /* A rule under the header, full width, then the query. */
+    :where([data-slot="sql"]) {
+      padding-block-start: var(--sb-space-2);
+      padding-inline: var(--sb-view-show-query-padding-inline);
+      border-block-start: var(--border-width-regular) solid
+        var(--sb-color-border);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-xs-line-height);
+    }
+
+    /* Plain text on the card, lined up with the header: no box of its own.
+       Each line carries its number, drawn by the browser, so a selection
+       copies the SQL alone. A long line wraps under its own number. */
+    :where([data-slot="sql"] [data-slot="code"]) {
+      margin: 0;
+      overflow: auto;
+      counter-reset: sql-line;
+      font-family: var(--font-mono);
+    }
+
+    :where([data-slot="code"] [data-slot="line"]) {
+      display: grid;
+      grid-template-columns: var(--sb-view-show-query-line-number-width) 1fr;
+      gap: var(--sb-space-2);
+      min-block-size: 1lh;
+      counter-increment: sql-line;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+
+      &::before {
+        color: var(--sb-color-tertiary-foreground);
+        content: counter(sql-line);
+        text-align: end;
+        user-select: none;
+      }
+    }
+
+    :where([data-slot="loading"]) {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sb-space-2);
+      padding-block-end: var(--sb-space-3);
+      padding-inline: var(--sb-view-show-query-padding-inline);
+    }
+
+    :where([data-slot="loading"] [data-slot="skeleton"]) {
+      display: block;
+      block-size: 1.2em;
+      border-radius: var(--border-radius-md);
+      background: var(--sb-skeleton-background);
+      animation: var(--sb-skeleton-animation);
+    }
+  }
+
+  /* The rows of a result. */
+  :where(.results-table) {
+    min-inline-size: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--font-text-sm-size);
+    line-height: var(--font-text-sm-line-height);
+
+    :where([data-slot="column"]) {
+      position: sticky;
+      inset-block-start: 0;
+      padding: var(--sb-space-1) var(--sb-space-3);
+      border-block-end: var(--border-width-regular) solid var(--sb-color-border);
+      background: var(--sb-color-muted);
+      color: var(--sb-color-muted-foreground);
+      font-weight: var(--font-weight-medium);
+      text-align: start;
+      white-space: nowrap;
+    }
+
+    :where([data-slot="cell"]) {
+      max-inline-size: var(--sb-view-show-query-cell-max-width);
+      padding: var(--sb-space-1) var(--sb-space-3);
+      border-block-end: var(--border-width-regular) solid var(--sb-color-border);
+      overflow: hidden;
+      font-family: var(--font-mono);
+      font-size: var(--font-text-xs-size);
+      line-height: var(--font-text-sm-line-height);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      &:where([data-kind="number"]) {
+        font-variant-numeric: tabular-nums;
+        text-align: end;
+      }
+
+      &:where([data-kind="null"]) {
+        color: var(--sb-color-tertiary-foreground);
+      }
+    }
+  }
+}
