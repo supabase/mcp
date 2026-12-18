@@ -5,7 +5,6 @@ import {
   hitStrips,
   labelsThatFit,
   lineRuns,
-  MAX_CHART_POINTS,
   niceScale,
   xPositions,
 } from './chart-layout';
@@ -38,16 +37,6 @@ describe('chartPoints', () => {
       { label: 'c', value: null },
     ]);
   });
-
-  it('keeps the first rows past the cap and reports the total', () => {
-    const rows = Array.from({ length: MAX_CHART_POINTS + 5 }, (_, i) => ({
-      m: i,
-      n: i,
-    }));
-    const result = chartPoints(rows, 'm', 'n');
-    expect(result.points).toHaveLength(MAX_CHART_POINTS);
-    expect(result.total).toBe(MAX_CHART_POINTS + 5);
-  });
 });
 
 describe('chartPoints with dates', () => {
@@ -63,6 +52,23 @@ describe('chartPoints with dates', () => {
       'n'
     );
     expect(points.map((point) => point.value)).toEqual([1, 2, 3, 9]);
+  });
+
+  it('keeps the query order when a date column has a non-date past the first 50 rows', () => {
+    // Descending dates, then a row that makes the column not all dates.
+    const rows = [
+      ...Array.from({ length: 50 }, (_, i) => ({
+        day: `2026-02-${String(28 - (i % 28)).padStart(2, '0')}`,
+        n: i,
+      })),
+      { day: 'Other', n: 50 },
+    ];
+    const { points } = chartPoints(rows, 'day', 'n');
+    expect(points).toHaveLength(51);
+    expect(points.map((point) => point.value)).toEqual(
+      rows.map((row) => row.n)
+    );
+    expect(points.every((point) => point.time === undefined)).toBe(true);
   });
 
   it('keeps the query order for categories', () => {
