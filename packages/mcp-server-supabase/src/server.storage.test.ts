@@ -140,14 +140,15 @@ describe('tools', () => {
     const { tools } = await client.listTools();
     const tool = tools.find((tool) => tool.name === 'update_storage_config');
 
-    const config = tool?.inputSchema.properties?.config as {
-      properties: { fileSizeLimit: Record<string, unknown> };
-    };
-    expect(config.properties.fileSizeLimit).toMatchObject({
-      type: 'integer',
-      minimum: 0,
-      maximum: 536_870_912_000,
-      description: expect.stringContaining('bytes'),
+    expect(tool?.inputSchema.properties?.config).toMatchObject({
+      properties: {
+        fileSizeLimit: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 536_870_912_000,
+          description: expect.stringContaining('bytes'),
+        },
+      },
     });
     expect(tool?.description).toContain('get_storage_config');
   });
