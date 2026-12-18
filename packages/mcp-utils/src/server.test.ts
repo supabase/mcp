@@ -300,6 +300,41 @@ describe('tools', () => {
     }
   });
 
+  test('parameters with defaults are not required in tools/list', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {
+        list_things: tool({
+          description: 'List things',
+          parameters: z.object({
+            query: z.string(),
+            schemas: z.array(z.string()).default(['public']),
+            verbose: z.boolean().default(false),
+          }),
+          outputSchema: z.object({
+            query: z.string(),
+            schemas: z.array(z.string()),
+            verbose: z.boolean(),
+          }),
+          execute: async (args) => {
+            return args;
+          },
+        }),
+      },
+    });
+
+    const { client } = await setup({ server });
+
+    const { tools } = await client.listTools();
+    const [listedTool] = tools;
+
+    expect(listedTool?.inputSchema.required).toEqual(['query']);
+    expect(listedTool?.inputSchema).toMatchObject({
+      additionalProperties: false,
+    });
+  });
+
   test('tool result shaped like ordinary data with a content array is JSON-wrapped, not passed through raw', async () => {
     const server = createMcpServer({
       name: 'test-server',
