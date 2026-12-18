@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   chartPoints,
   formatTicks,
+  hitStrips,
+  labelsThatFit,
   lineRuns,
   MAX_CHART_POINTS,
   niceScale,
+  xPositions,
 } from './chart-layout';
 
 describe('chartPoints', () => {
@@ -72,6 +75,75 @@ describe('chartPoints with dates', () => {
       'n'
     );
     expect(points.map((point) => point.label)).toEqual(['pro', 'free']);
+  });
+});
+
+describe('chartPoints by time', () => {
+  it('carries each date, unless a row has none', () => {
+    const dated = chartPoints(
+      [
+        { day: '2026-01-02', n: 2 },
+        { day: '2026-01-01', n: 1 },
+      ],
+      'day',
+      'n'
+    );
+    expect(dated.points.map((point) => point.time)).toEqual([
+      Date.parse('2026-01-01'),
+      Date.parse('2026-01-02'),
+    ]);
+
+    const gap = chartPoints(
+      [
+        { day: '2026-01-01', n: 1 },
+        { day: null, n: 2 },
+      ],
+      'day',
+      'n'
+    );
+    expect(gap.points.every((point) => point.time === undefined)).toBe(true);
+  });
+});
+
+describe('xPositions', () => {
+  const at = (days: number) => ({
+    label: '',
+    value: 1,
+    time: Date.UTC(2026, 0, 1 + days),
+  });
+
+  it('spaces points by their dates', () => {
+    const [a, b, c] = xPositions([at(0), at(1), at(31)], 0, 300, true);
+    // 30 days apart is 30 times as wide as 1 day apart.
+    expect((c! - b!) / (b! - a!)).toBeCloseTo(30);
+  });
+
+  it('keeps equal slots when not by time, and centres a single date', () => {
+    const points = [at(0), at(1), at(31)];
+    expect(xPositions(points, 0, 300, false)).toEqual([50, 150, 250]);
+    expect(xPositions([at(5), at(5)], 0, 300, true)).toEqual([150, 150]);
+  });
+});
+
+describe('hitStrips', () => {
+  it('tiles the plot, each point owning up to halfway to its neighbours', () => {
+    expect(hitStrips([10, 20, 100], 0, 120)).toEqual([
+      { x: 0, width: 15 },
+      { x: 15, width: 45 },
+      { x: 60, width: 60 },
+    ]);
+  });
+});
+
+describe('labelsThatFit', () => {
+  it('skips a label that would run into the one before it', () => {
+    // Two days apart in a month: the middle label is crowded out.
+    const fits = labelsThatFit(
+      [10, 14, 200],
+      ['2026-01-01', '2026-01-02', '2026-01-31'],
+      () => 60
+    );
+    expect([...fits]).toEqual([0, 2]);
   });
 });
 

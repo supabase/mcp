@@ -3,11 +3,14 @@ import {
   type ChartPoint,
   chartPoints,
   formatTicks,
+  hitStrips,
+  labelsThatFit,
   labelStep,
   lineRuns,
   MAX_CHART_POINTS,
   niceScale,
   truncateLabel,
+  xPositions,
 } from './chart-layout';
 import type { ChartType } from './DisplayOptions';
 
@@ -65,12 +68,24 @@ export function Chart({
   const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
 
   const band = plotWidth / points.length;
-  const centerX = (index: number) => left + (index + 0.5) * band;
+  // A line of dates is spaced by time; everything else by equal slots.
+  const isByTime =
+    type === 'line' && points.every((point) => point.time !== undefined);
+  const xs = xPositions(points, left, plotWidth, isByTime);
+  const centerX = (index: number) => xs[index] ?? left;
+  const strips = hitStrips(xs, left, left + plotWidth);
   const posY = (value: number) =>
     MARGIN.top + (plotHeight * (scale.max - value)) / (scale.max - scale.min);
   const zeroY = posY(0);
 
   const step = labelStep(points.length);
+  const labelled = isByTime
+    ? labelsThatFit(
+        xs,
+        points.map((point) => truncateLabel(point.label)),
+        (label) => CHAR_WIDTH * label.length
+      )
+    : undefined;
   const typeName = type === 'bar' ? 'Bar' : 'Line';
   const title = `${typeName} chart of ${y} by ${x}`;
   const notes = [
@@ -157,7 +172,7 @@ export function Chart({
           ))}
 
         {points.map((point, index) => {
-          if (index % step !== 0) return null;
+          if (labelled ? !labelled.has(index) : index % step !== 0) return null;
           const label = truncateLabel(point.label);
           // Centred under its slot, unless that would run past the canvas
           // (the last slots): then it ends at the edge, and is not clipped.
@@ -192,9 +207,9 @@ export function Chart({
             // biome-ignore lint/suspicious/noArrayIndexKey: points are positional and never reorder
             key={index}
             data-slot="hit"
-            x={left + index * band}
+            x={strips[index]?.x}
             y={MARGIN.top}
-            width={band}
+            width={strips[index]?.width}
             height={plotHeight}
             onPointerEnter={() => setHovered(index)}
             onPointerLeave={() => setHovered(undefined)}
