@@ -7,7 +7,6 @@ import {
   labelsThatFit,
   labelStep,
   lineRuns,
-  MAX_CHART_POINTS,
   niceScale,
   truncateLabel,
   xPositions,
@@ -41,7 +40,7 @@ export function Chart({
 }) {
   const titleId = useId();
   const [hovered, setHovered] = useState<number>();
-  const { points, total } = chartPoints(rows, x, y);
+  const { points } = chartPoints(rows, x, y);
   const values = points.flatMap((point) =>
     point.value === null ? [] : [point.value]
   );
@@ -88,11 +87,6 @@ export function Chart({
     : undefined;
   const typeName = type === 'bar' ? 'Bar' : 'Line';
   const title = `${typeName} chart of ${y} by ${x}`;
-  const notes = [
-    total > MAX_CHART_POINTS
-      ? `Showing the first ${MAX_CHART_POINTS} of ${total} rows.`
-      : undefined,
-  ].filter(Boolean);
 
   return (
     <div data-slot="chart">
@@ -216,7 +210,6 @@ export function Chart({
           />
         ))}
       </svg>
-      {notes.length > 0 && <p data-slot="chart-note">{notes.join(' ')}</p>}
     </div>
   );
 }

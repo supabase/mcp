@@ -1,9 +1,6 @@
 import { isDateColumn } from './chart-columns';
 import { formatCell } from './format-cell';
 
-/** The most points one chart draws: past this, bars are slivers. */
-export const MAX_CHART_POINTS = 50;
-
 /**
  * A null value is a row with no number: an empty slot on the chart. `time` is
  * the X date in ms, when the chart can be spaced by time.
@@ -27,22 +24,21 @@ function toNumber(value: unknown): number | undefined {
 
 /**
  * The points of a chart: one per row, labelled by the X column, valued by the
- * Y column. A row with no number keeps its slot, empty. Past the cap, the
- * first rows are kept.
+ * Y column. A row with no number keeps its slot, empty. Every row is drawn:
+ * a query that returns too many has a LIMIT to add.
  */
 export function chartPoints(
   rows: readonly Record<string, unknown>[],
   x: string,
   y: string
 ) {
-  const shown = rows.slice(0, MAX_CHART_POINTS);
   // Dates run left to right, oldest first, whatever the query's ORDER BY:
   // `ORDER BY created_at DESC` would otherwise draw time backwards. Rows
   // without a date go last.
-  const isDates = isDateColumn(shown, x);
+  const isDates = isDateColumn(rows, x);
   const ordered = isDates
-    ? [...shown].sort((a, b) => timeOf(a[x]) - timeOf(b[x]))
-    : shown;
+    ? [...rows].sort((a, b) => timeOf(a[x]) - timeOf(b[x]))
+    : rows;
   // A row with no date has no place on a time axis, so one makes the chart
   // keep to equal slots.
   const hasEveryDate =
@@ -52,7 +48,7 @@ export function chartPoints(
     value: toNumber(row[y]) ?? null,
     ...(hasEveryDate && { time: timeOf(row[x]) }),
   }));
-  return { points, total: rows.length };
+  return { points };
 }
 
 /** A date's time, or infinity for no date, so such rows sort last. */
