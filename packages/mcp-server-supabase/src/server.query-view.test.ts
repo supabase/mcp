@@ -116,10 +116,15 @@ describe('show_query', () => {
       project_id: project.id,
       sql: 'select * from users limit 5000',
     });
+    await show(client, {
+      project_id: project.id,
+      sql: 'select * from users -- newest first',
+    });
 
     expect(executeSql.mock.calls.map(([, options]) => options.query)).toEqual([
       `select * from users limit ${SHOW_QUERY_ROW_LIMIT + 1};`,
       'select * from users limit 5000',
+      `select * from users limit ${SHOW_QUERY_ROW_LIMIT + 1};`,
     ]);
   });
 
@@ -164,6 +169,10 @@ describe('show_query', () => {
     };
     expect(data.rows).toHaveLength(0);
     expect(data.truncated).toBe(true);
+    // The model must not read this as an empty result.
+    const text = JSON.stringify(result.content);
+    expect(text).toContain('first is too large');
+    expect(text).not.toContain('0 rows');
   });
 
   test.each(['show_query', 'app_run_query'])(

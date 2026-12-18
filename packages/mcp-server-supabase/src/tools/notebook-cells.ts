@@ -19,6 +19,24 @@ export function isQueryCell(cell: NotebookCell): cell is QueryCell {
 }
 
 /**
+ * The SQL with its comments replaced by a space, so `applyRowLimit` can limit
+ * a query that ends in `-- newest first`. Comment markers inside strings and
+ * quoted names are not comments, and stay. Unchanged if the SQL does not lex
+ * cleanly.
+ */
+export function withoutComments(sql: string): string {
+  const { spans, unterminated } = lexSql(sql);
+  if (unterminated) return sql;
+  return spans
+    .map((span) =>
+      span.kind === 'line-comment' || span.kind === 'block-comment'
+        ? ' '
+        : sql.slice(span.start, span.end)
+    )
+    .join('');
+}
+
+/**
  * Appends `limit <n>` to a single `select` (or read-only `with` query) that
  * doesn't already limit its rows. Anything it can't reason about safely
  * (multiple statements, comments, writes, or any LIMIT/FETCH token) is
