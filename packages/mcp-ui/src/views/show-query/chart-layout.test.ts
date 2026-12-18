@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chartPoints,
+  formatTicks,
   lineRuns,
   MAX_CHART_POINTS,
   niceScale,
@@ -83,5 +84,19 @@ describe('lineRuns', () => {
       ],
       [{ index: 3, value: 4 }],
     ]);
+  });
+});
+
+describe('formatTicks', () => {
+  it('keeps the labels of small values apart', () => {
+    const scale = niceScale([0.01, 0.04])!;
+    const labels = formatTicks(scale.ticks);
+
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels).toContain('0.04');
+  });
+
+  it('shortens large values', () => {
+    expect(formatTicks([0, 1500, 3000])).toEqual(['0', '1.5K', '3K']);
   });
 });

@@ -64,13 +64,19 @@ export function niceScale(values: readonly number[], targetTicks = 4) {
   return { min, max, ticks };
 }
 
-const compact = new Intl.NumberFormat('en', {
-  notation: 'compact',
-  maximumFractionDigits: 1,
-});
-
-/** A tick's label: 1.2K, not 1200. */
-export const formatTick = (value: number) => compact.format(value);
+/**
+ * The labels of the ticks: 1.2K, not 1200. Small steps get the decimals they
+ * need to stay apart (0.01, 0.02), as rounding to one would label them all 0.
+ */
+export function formatTicks(ticks: readonly number[]) {
+  const step = ticks.length > 1 ? Math.abs(ticks[1]! - ticks[0]!) : 0;
+  const decimals = step > 0 && step < 1 ? Math.ceil(-Math.log10(step)) : 0;
+  const format = new Intl.NumberFormat('en', {
+    notation: 'compact',
+    maximumFractionDigits: Math.min(Math.max(1, decimals), 20),
+  });
+  return ticks.map((tick) => format.format(tick));
+}
 
 /** A category label cut to fit under its bar. */
 export function truncateLabel(label: string, max = 10) {
