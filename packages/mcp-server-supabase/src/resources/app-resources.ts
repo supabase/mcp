@@ -174,8 +174,7 @@ export function getAppResources({
         SHOW_QUERY_UI_URI,
         'Query view',
         "A SQL query's results for the show_query tool.",
-        showQueryHtml,
-        meta,
+        view(showQueryHtml),
         hidden
       ),
     ],
