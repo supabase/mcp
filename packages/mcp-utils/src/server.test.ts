@@ -287,10 +287,15 @@ describe('tools', () => {
 
     const { callTool } = await setup({ server });
 
-    for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
-      await expect(
-        callTool({ name, arguments: {} })
-      ).rejects.toThrow('tool not found');
+    for (const name of [
+      'constructor',
+      'toString',
+      'hasOwnProperty',
+      '__proto__',
+    ]) {
+      await expect(callTool({ name, arguments: {} })).rejects.toThrow(
+        'tool not found'
+      );
     }
   });
 
