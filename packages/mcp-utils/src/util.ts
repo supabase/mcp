@@ -42,6 +42,36 @@ export function matchUriTemplate<Templates extends string[]>(
 
   for (const resourceUri of uriTemplates) {
     const resourceUrl = new URL(resourceUri);
+
+    if (
+      url.protocol !== resourceUrl.protocol ||
+      url.username !== resourceUrl.username ||
+      url.password !== resourceUrl.password ||
+      url.port !== resourceUrl.port
+    ) {
+      continue;
+    }
+
+    const params: Record<string, string> = {};
+    const resourceHostname = resourceUrl.hostname;
+
+    if (resourceHostname.startsWith('{') && resourceHostname.endsWith('}')) {
+      const paramKey = resourceHostname.slice(1, -1);
+
+      if (
+        !paramKey ||
+        paramKey.includes('{') ||
+        paramKey.includes('}') ||
+        !url.hostname
+      ) {
+        continue;
+      }
+
+      params[paramKey] = url.hostname;
+    } else if (url.hostname !== resourceHostname) {
+      continue;
+    }
+
     const resourceSegments = decodeURIComponent(resourceUrl.pathname)
       .split('/')
       .slice(1);
@@ -50,7 +80,6 @@ export function matchUriTemplate<Templates extends string[]>(
       continue;
     }
 
-    const params: Record<string, string> = {};
     let isMatch = true;
 
     for (let i = 0; i < segments.length; i++) {
