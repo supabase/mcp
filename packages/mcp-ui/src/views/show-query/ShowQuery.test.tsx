@@ -298,6 +298,23 @@ describe('ShowQuery', () => {
       expect(bars[2] - bars[1]).toBeCloseTo(bars[1] - bars[0]);
     });
 
+    it('says how many rows with no date are left off the chart', () => {
+      ready({
+        rows: [
+          { day: null, total: 500 },
+          { day: '2026-01-01', total: 10 },
+          { day: '2026-02-01', total: 20 },
+        ],
+      });
+      render(<ShowQuery />);
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      expect(
+        screen.getByText("1 row with no date isn't charted.")
+      ).toBeDefined();
+    });
+
     describe('tooltip', () => {
       function openChart() {
         ready({

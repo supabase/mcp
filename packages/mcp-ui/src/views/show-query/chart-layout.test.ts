@@ -45,13 +45,28 @@ describe('chartPoints with dates', () => {
       [
         { day: '2026-01-03', n: 3 },
         { day: '2026-01-01', n: 1 },
-        { day: null, n: 9 },
         { day: '2026-01-02', n: 2 },
       ],
       'day',
       'n'
     );
-    expect(points.map((point) => point.value)).toEqual([1, 2, 3, 9]);
+    expect(points.map((point) => point.value)).toEqual([1, 2, 3]);
+  });
+
+  it('leaves a row with no date off the chart, and counts it', () => {
+    // The 500 came first, but when is unknown: drawn last, it would look like
+    // a jump after the newest date.
+    const result = chartPoints(
+      [
+        { day: null, n: 500 },
+        { day: '2026-01-01', n: 10 },
+        { day: '2026-02-01', n: 20 },
+      ],
+      'day',
+      'n'
+    );
+    expect(result.points.map((point) => point.value)).toEqual([10, 20]);
+    expect(result.omitted).toBe(1);
   });
 
   it('keeps the query order when a date column has a non-date past the first 50 rows', () => {
@@ -85,7 +100,7 @@ describe('chartPoints with dates', () => {
 });
 
 describe('chartPoints by time', () => {
-  it('carries each date, unless a row has none', () => {
+  it('carries each date', () => {
     const dated = chartPoints(
       [
         { day: '2026-01-02', n: 2 },
@@ -98,16 +113,6 @@ describe('chartPoints by time', () => {
       Date.parse('2026-01-01'),
       Date.parse('2026-01-02'),
     ]);
-
-    const gap = chartPoints(
-      [
-        { day: '2026-01-01', n: 1 },
-        { day: null, n: 2 },
-      ],
-      'day',
-      'n'
-    );
-    expect(gap.points.every((point) => point.time === undefined)).toBe(true);
   });
 });
 

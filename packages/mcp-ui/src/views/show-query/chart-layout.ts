@@ -24,37 +24,37 @@ function toNumber(value: unknown): number | undefined {
 
 /**
  * The points of a chart: one per row, labelled by the X column, valued by the
- * Y column. A row with no number keeps its slot, empty. Every row is drawn:
- * a query that returns too many has a LIMIT to add.
+ * Y column. A row with no number keeps its slot, empty. Every row is drawn,
+ * but for those with no date when X is dates, which `omitted` counts. A query
+ * that returns too many rows has a LIMIT to add.
  */
 export function chartPoints(
   rows: readonly Record<string, unknown>[],
   x: string,
   y: string
 ) {
-  // Dates run left to right, oldest first, whatever the query's ORDER BY:
-  // `ORDER BY created_at DESC` would otherwise draw time backwards. Rows
-  // without a date go last.
+  // A row with no date has no place on a time axis, and drawing it anywhere
+  // would invent when it happened, so it is left off. It stays in the table.
   const isDates = isDateColumn(rows, x);
-  const ordered = isDates
-    ? [...rows].sort((a, b) => timeOf(a[x]) - timeOf(b[x]))
+  const drawn = isDates
+    ? rows.filter((row) => Number.isFinite(timeOf(row[x])))
     : rows;
-  // A row with no date has no place on a time axis, so one makes the chart
-  // keep to equal slots.
-  const hasEveryDate =
-    isDates && ordered.every((row) => Number.isFinite(timeOf(row[x])));
+  // Dates run left to right, oldest first, whatever the query's ORDER BY:
+  // `ORDER BY created_at DESC` would otherwise draw time backwards.
+  const ordered = isDates
+    ? [...drawn].sort((a, b) => timeOf(a[x]) - timeOf(b[x]))
+    : drawn;
   const points: ChartPoint[] = ordered.map((row) => ({
     label: formatCell(row[x]).text,
     value: toNumber(row[y]) ?? null,
-    ...(hasEveryDate && { time: timeOf(row[x]) }),
+    ...(isDates && { time: timeOf(row[x]) }),
   }));
-  return { points };
+  return { points, omitted: rows.length - drawn.length };
 }
 
-/** A date's time, or infinity for no date, so such rows sort last. */
+/** A date's time in ms, or NaN for no date. */
 function timeOf(value: unknown) {
-  const time = Date.parse(String(value));
-  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
+  return Date.parse(String(value));
 }
 
 /**
