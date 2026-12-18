@@ -1,3 +1,4 @@
+import { isDateColumn } from './chart-columns';
 import { formatCell } from './format-cell';
 
 /** The most points one chart draws: past this, bars are slivers. */
@@ -27,11 +28,24 @@ export function chartPoints(
   x: string,
   y: string
 ) {
-  const points: ChartPoint[] = rows.slice(0, MAX_CHART_POINTS).map((row) => ({
+  const shown = rows.slice(0, MAX_CHART_POINTS);
+  // Dates run left to right, oldest first, whatever the query's ORDER BY:
+  // `ORDER BY created_at DESC` would otherwise draw time backwards. Rows
+  // without a date go last.
+  const ordered = isDateColumn(shown, x)
+    ? [...shown].sort((a, b) => timeOf(a[x]) - timeOf(b[x]))
+    : shown;
+  const points: ChartPoint[] = ordered.map((row) => ({
     label: formatCell(row[x]).text,
     value: toNumber(row[y]) ?? null,
   }));
   return { points, total: rows.length };
+}
+
+/** A date's time, or infinity for no date, so such rows sort last. */
+function timeOf(value: unknown) {
+  const time = Date.parse(String(value));
+  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
 }
 
 /**

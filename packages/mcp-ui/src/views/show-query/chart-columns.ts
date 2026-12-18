@@ -70,6 +70,18 @@ function isDate(value: unknown) {
   );
 }
 
+/** Whether every value of the column is a date or timestamp, ignoring nulls. */
+export function isDateColumn(
+  rows: readonly Record<string, unknown>[],
+  column: string | undefined
+) {
+  if (column === undefined) return false;
+  const values = rows
+    .map((row) => row[column])
+    .filter((value) => value !== null && value !== undefined);
+  return values.length > 0 && values.every(isDate);
+}
+
 /**
  * The chart type that suits the X column: a line for dates, which run in
  * order, and bars for categories.
@@ -78,9 +90,5 @@ export function defaultChartType(
   rows: readonly Record<string, unknown>[],
   x: string | undefined
 ): 'bar' | 'line' {
-  if (x === undefined) return 'bar';
-  const values = rows
-    .map((row) => row[x])
-    .filter((value) => value !== null && value !== undefined);
-  return values.length > 0 && values.every(isDate) ? 'line' : 'bar';
+  return isDateColumn(rows, x) ? 'line' : 'bar';
 }
