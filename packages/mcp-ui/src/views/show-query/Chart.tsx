@@ -40,7 +40,7 @@ export function Chart({
 }) {
   const titleId = useId();
   const [hovered, setHovered] = useState<number>();
-  const { points } = chartPoints(rows, x, y);
+  const { points, omitted } = chartPoints(rows, x, y);
   const values = points.flatMap((point) =>
     point.value === null ? [] : [point.value]
   );
@@ -210,6 +210,13 @@ export function Chart({
           />
         ))}
       </svg>
+      {omitted > 0 && (
+        <p data-slot="chart-note">
+          {omitted === 1
+            ? "1 row with no date isn't charted."
+            : `${omitted} rows with no date aren't charted.`}
+        </p>
+      )}
     </div>
   );
 }
