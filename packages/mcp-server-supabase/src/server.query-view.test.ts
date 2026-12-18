@@ -116,10 +116,15 @@ describe('show_query', () => {
       project_id: project.id,
       sql: 'select * from users limit 5000',
     });
+    await show(client, {
+      project_id: project.id,
+      sql: 'select * from users -- newest first',
+    });
 
     expect(executeSql.mock.calls.map(([, options]) => options.query)).toEqual([
       `select * from users limit ${SHOW_QUERY_ROW_LIMIT + 1};`,
       'select * from users limit 5000',
+      `select * from users limit ${SHOW_QUERY_ROW_LIMIT + 1};`,
     ]);
   });
 
