@@ -274,13 +274,31 @@ async function runQueryForView(
   sql: string
 ): Promise<QueryRunResult> {
   const startedAt = Date.now();
-  const rows = await database.executeSql<Record<string, unknown>>(projectId, {
-    // One row past the cap, so a longer result is known to be cut. A query
-    // with its own LIMIT is left as it is: the slice below still caps it.
-    query: applyRowLimit(sql, SHOW_QUERY_ROW_LIMIT + 1),
-    read_only: true,
-    max_result_bytes: SHOW_QUERY_MAX_RESULT_BYTES,
-  });
+  let rows: Record<string, unknown>[];
+  try {
+    rows = await database.executeSql<Record<string, unknown>>(projectId, {
+      // One row past the cap, so a longer result is known to be cut. A query
+      // with its own LIMIT is left as it is: the slice below still caps it.
+      query: applyRowLimit(sql, SHOW_QUERY_ROW_LIMIT + 1),
+      read_only: true,
+      max_result_bytes: SHOW_QUERY_MAX_RESULT_BYTES,
+    });
+  } catch (error) {
+    // A platform that buffers results stops at the byte limit and throws,
+    // instead of returning the rows it had read (see `max_result_bytes`).
+    // Matched by name, as the platform's class may not be this package's.
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'name' in error &&
+      error.name === 'ResultTooLargeError'
+    ) {
+      throw new Error(
+        'The result is too large to show. Select fewer columns, or add a smaller LIMIT.'
+      );
+    }
+    throw error;
+  }
   const durationMs = Date.now() - startedAt;
   if (!Array.isArray(rows)) {
     throw new Error('The query did not return rows.');
