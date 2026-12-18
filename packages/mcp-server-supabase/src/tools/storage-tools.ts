@@ -28,7 +28,7 @@ const updateStorageConfigInputSchema = z.object({
   project_id: z.string(),
   config: z.object({
     fileSizeLimit: storageConfigSchema.shape.fileSizeLimit.describe(
-      'The maximum file size for uploads, in bytes.'
+      'Global file size limit in bytes.'
     ),
     features: storageConfigSchema.shape.features,
   }),
@@ -65,7 +65,7 @@ export const storageToolDefs = {
   },
   update_storage_config: {
     description:
-      'Update the storage config for a Supabase project. All fields are required. Use `get_storage_config` first and include the current values for settings you want to keep.',
+      'Update a project’s storage settings. Call `get_storage_config` first to preserve settings you aren’t changing.',
     parameters: updateStorageConfigInputSchema,
     outputSchema: updateStorageConfigOutputSchema,
     annotations: {
