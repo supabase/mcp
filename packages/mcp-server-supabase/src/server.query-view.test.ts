@@ -166,6 +166,31 @@ describe('show_query', () => {
     expect(data.truncated).toBe(true);
   });
 
+  test.each(['show_query', 'app_run_query'])(
+    '%s tells the user to select less when the platform refuses a result that is too large',
+    async (name) => {
+      const { project } = await createProjectFixture();
+      const { client, platform } = await setup();
+      // A platform that buffers results throws at `max_result_bytes`, instead
+      // of returning the rows it had read.
+      const tooLarge = new Error('Result exceeds 5000000 bytes.');
+      tooLarge.name = 'ResultTooLargeError';
+      vi.spyOn(platform.database!, 'executeSql').mockRejectedValue(tooLarge);
+
+      const result = await callModernTool(client, {
+        name,
+        arguments: { project_id: project.id, sql: 'select * from wide_table' },
+      });
+      if (isInputRequiredResult(result)) throw new Error('expected a result');
+
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(
+        'Select fewer columns, or add a smaller LIMIT.'
+      );
+      expect(result._meta?.[VIEW_DATA_META_KEY]).toBeUndefined();
+    }
+  );
+
   test('is neither listed nor callable without MCP Apps', async () => {
     const { project } = await createProjectFixture();
     const { client } = await setup({ clientCapabilities: {} });

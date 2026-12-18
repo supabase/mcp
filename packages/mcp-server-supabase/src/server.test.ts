@@ -1,6 +1,7 @@
 import {
   ACCESS_TOKEN,
   API_URL,
+  CONTENT_API_URL,
   contentApiMockSchema,
   createOrganization,
   createProject,
@@ -21,6 +22,7 @@ import {
 } from './tools/tool-schemas.js';
 import { stripIndent } from 'common-tags';
 import gqlmin from 'gqlmin';
+import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { globalRegistry, ZodError } from 'zod/v4';
 
@@ -1120,6 +1122,27 @@ describe('docs tools', () => {
     // Additional "tools/list" requests fetch the schema again
     await client.listTools();
     expect(mockContentApiSchemaLoadCount.value).toBe(2);
+  });
+
+  test.each([
+    ['returns an error', () => new HttpResponse(null, { status: 500 })],
+    ['is unreachable', () => HttpResponse.error()],
+  ])('lists every tool when the Content API %s', async (_, resolver) => {
+    const { client } = await setup();
+    const { tools: expectedTools } = await client.listTools();
+
+    harness.mockServer?.use(http.get(CONTENT_API_URL, resolver));
+
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(
+      expectedTools.map((tool) => tool.name)
+    );
+
+    const searchDocs = tools.find((tool) => tool.name === 'search_docs');
+    expect(searchDocs?.description).toContain(
+      'Search the Supabase documentation'
+    );
+    expect(searchDocs?.description).not.toContain(gqlmin(contentApiMockSchema));
   });
 });
 

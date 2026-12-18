@@ -55,6 +55,18 @@ export function RefreshIcon(props: IconProps) {
   );
 }
 
+/** Two arrows pointing out to opposite corners: open larger. */
+export function ExpandIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M9.5 2.5h4v4" />
+      <path d="m13.5 2.5-4.5 4.5" />
+      <path d="M6.5 13.5h-4v-4" />
+      <path d="m2.5 13.5 4.5-4.5" />
+    </Icon>
+  );
+}
+
 export function XCircleIcon(props: IconProps) {
   return (
     <Icon {...props}>
