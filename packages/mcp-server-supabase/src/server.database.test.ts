@@ -463,6 +463,42 @@ describe('tools', () => {
     ).toEqual([['k', false]]);
   });
 
+  test('list_tables sums partition rows for a partitioned table', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create table events (id int, d date) partition by range (d);
+      create table events_2025 partition of events
+        for values from ('2025-01-01') to ('2026-01-01');
+      create table events_2026 partition of events
+        for values from ('2026-01-01') to ('2027-01-01');
+      insert into events select g, '2025-06-01' from generate_series(1, 600) g;
+      insert into events select g, '2026-06-01' from generate_series(1, 400) g;
+      -- Row estimates come from the stats collector; flush before reading.
+      select pg_stat_force_next_flush();
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    const rowsByName = Object.fromEntries(
+      result.tables.map((t: { name: string; rows: number }) => [t.name, t.rows])
+    );
+    expect(rowsByName['public.events']).toBe(1000);
+    expect(rowsByName['public.events_2025']).toBe(600);
+    expect(rowsByName['public.events_2026']).toBe(400);
+  });
+
   test('composite FK is grouped as one constraint with positionally ordered columns', async () => {
     const { callTool } = await setup();
 

@@ -14,8 +14,28 @@ SELECT
   pg_size_pretty(
     pg_total_relation_size(format('%I.%I', nc.nspname, c.relname))
   ) AS size,
-  pg_stat_get_live_tuples(c.oid) AS live_rows_estimate,
-  pg_stat_get_dead_tuples(c.oid) AS dead_rows_estimate,
+  CASE
+    WHEN c.relkind = 'p' THEN coalesce(
+      (
+        select sum(pg_stat_get_live_tuples(partition.relid)) :: int8
+        from pg_partition_tree(c.oid) as partition
+        where partition.isleaf
+      ),
+      0
+    )
+    ELSE pg_stat_get_live_tuples(c.oid)
+  END AS live_rows_estimate,
+  CASE
+    WHEN c.relkind = 'p' THEN coalesce(
+      (
+        select sum(pg_stat_get_dead_tuples(partition.relid)) :: int8
+        from pg_partition_tree(c.oid) as partition
+        where partition.isleaf
+      ),
+      0
+    )
+    ELSE pg_stat_get_dead_tuples(c.oid)
+  END AS dead_rows_estimate,
   obj_description(c.oid) AS comment,
   (
     select
