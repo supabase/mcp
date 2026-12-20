@@ -101,18 +101,18 @@ describe('tools', () => {
     ])(
     'execute_sql advertises the correct annotations in read-only mode $readOnly',
     async ({ readOnly, readOnlyHint, destructiveHint }) => {
-    const { client } = await setup({ readOnly });
-    const { tools } = await client.listTools();
-    const executeSql = tools.find((tool) => tool.name === 'execute_sql');
-    
-    expect(executeSql?.annotations).toMatchObject({
-      readOnlyHint,
-      destructiveHint,
-    });
-  }
-  );
+      const { client } = await setup({ readOnly });
+      const { tools } = await client.listTools();
+      const executeSql = tools.find((tool) => tool.name === 'execute_sql');
 
-test('all tools are included in supabaseMcpToolSchemas registry, including hidden tools', async () => {
+      expect(executeSql?.annotations).toMatchObject({
+        readOnlyHint,
+        destructiveHint,
+          });
+        }
+    );
+
+  test('all tools are included in supabaseMcpToolSchemas registry, including hidden tools', async () => {
     // Enable all features to ensure we check all possible tools
     const { client } = await setup({
       features: [
