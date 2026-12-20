@@ -600,6 +600,7 @@ export function getDatabaseTools({
       annotations: {
         ...databaseToolDefs.execute_sql.annotations,
         readOnlyHint: readOnly ?? false,
+        destructiveHint: !readOnly,
       },
       inject: { project_id },
       execute: async (
