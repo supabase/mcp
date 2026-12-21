@@ -38,6 +38,7 @@ type SetupOptions = {
   elicitation?: SupabaseMcpServerOptions['elicitation'];
   observer?: SupabaseMcpServerOptions['observer'];
   onToolCall?: SupabaseMcpServerOptions['onToolCall'];
+  executeSqlMaxResultBytes?: SupabaseMcpServerOptions['executeSqlMaxResultBytes'];
   clientCapabilities?: ClientCapabilities;
 };
 
@@ -159,6 +160,7 @@ export function createServerHarness() {
       clientInfo: options.clientInfo,
       observer: options.observer,
       onToolCall: options.onToolCall,
+      executeSqlMaxResultBytes: options.executeSqlMaxResultBytes,
     }));
 
     await server.connect(serverTransport);

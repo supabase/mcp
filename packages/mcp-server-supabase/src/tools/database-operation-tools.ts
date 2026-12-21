@@ -37,6 +37,9 @@ import { isDestructiveSql } from './destructive-sql.js';
 import {
   injectableTool,
   type ToolDefs,
+  DEFAULT_EXECUTE_SQL_MAX_RESULT_BYTES,
+  limitRowsToBytes,
+  sqlResultTruncationNotice,
   wrapWithUntrustedDataBoundary,
 } from './util.js';
 
@@ -48,6 +51,8 @@ type DatabaseOperationToolsOptions = {
     codec: RequestStateCodec<ElicitationState>;
     enabledTools: readonly ('execute_sql' | 'apply_migration')[];
   };
+  /** Largest `execute_sql` result, in bytes of JSON rows, returned to the model. */
+  executeSqlMaxResultBytes?: number;
 };
 
 // Why a SQL call needs confirmation, as shown in the prompt. `reconfirm` is a
@@ -325,6 +330,7 @@ export function getDatabaseTools({
   projectId,
   readOnly,
   confirmation,
+  executeSqlMaxResultBytes = DEFAULT_EXECUTE_SQL_MAX_RESULT_BYTES,
 }: DatabaseOperationToolsOptions) {
   const project_id = projectId;
 
@@ -685,8 +691,17 @@ export function getDatabaseTools({
           })
         );
 
+        const limited = limitRowsToBytes(result, executeSqlMaxResultBytes);
+        if (!limited.truncated) {
+          return { result: wrapWithUntrustedDataBoundary(result) };
+        }
+        // The notice goes outside the untrusted boundary, so the model reads
+        // it as the server's words rather than as row data.
         return {
-          result: wrapWithUntrustedDataBoundary(result),
+          result: `${sqlResultTruncationNotice({
+            ...limited,
+            maxBytes: executeSqlMaxResultBytes,
+          })}\n\n${wrapWithUntrustedDataBoundary(limited.rows)}`,
         };
       },
     }),

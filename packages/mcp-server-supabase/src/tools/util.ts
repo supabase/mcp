@@ -110,6 +110,66 @@ export function injectableTool<
   });
 }
 
+/**
+ * Largest size, in bytes of JSON, of the rows `execute_sql` returns by
+ * default. For a wide table the whole tool result is then about 17,000
+ * tokens, so one `select *` without a `limit` cannot fill a model's context.
+ */
+export const DEFAULT_EXECUTE_SQL_MAX_RESULT_BYTES = 50_000;
+
+export type LimitedRows =
+  | { truncated: false; rows: unknown }
+  | { truncated: true; rows: unknown[]; shownRows: number; totalRows: number };
+
+/**
+ * Keeps the longest leading run of `rows` whose JSON fits in `maxBytes`.
+ * Rows are serialized one at a time and the loop stops at the first row that
+ * does not fit, so the work is bounded by the limit, not by the result.
+ * Anything other than an array, and any array that fits, is returned as is.
+ */
+export function limitRowsToBytes(rows: unknown, maxBytes: number): LimitedRows {
+  if (!Array.isArray(rows) || maxBytes === Number.POSITIVE_INFINITY) {
+    return { truncated: false, rows };
+  }
+  const encoder = new TextEncoder();
+  // `[` and `]`, plus one `,` before every row after the first.
+  let bytes = 2;
+  for (let index = 0; index < rows.length; index++) {
+    // Inside an array, JSON.stringify writes `undefined` as `null`.
+    const row = JSON.stringify(rows[index]) ?? 'null';
+    bytes += encoder.encode(row).byteLength + (index > 0 ? 1 : 0);
+    if (bytes > maxBytes) {
+      return {
+        truncated: true,
+        rows: rows.slice(0, index),
+        shownRows: index,
+        totalRows: rows.length,
+      };
+    }
+  }
+  return { truncated: false, rows };
+}
+
+/**
+ * Tells the model that `execute_sql` dropped rows, and how to get the rest
+ * without repeating a statement that changed data.
+ */
+export function sqlResultTruncationNotice({
+  shownRows,
+  totalRows,
+  maxBytes,
+}: {
+  shownRows: number;
+  totalRows: number;
+  maxBytes: number;
+}) {
+  const shown =
+    shownRows === 0
+      ? `No rows are shown, because the first of the ${totalRows} rows alone is larger than the ${maxBytes}-byte result limit. Select fewer columns or shorten large values.`
+      : `Only the first ${shownRows} of ${totalRows} rows are shown, because the full result is larger than the ${maxBytes}-byte result limit. Select fewer columns, or get the rest in pages with LIMIT and OFFSET after an ORDER BY.`;
+  return `${shown} The statement itself ran in full: if it changed data, do not run it again to see more rows.`;
+}
+
 export function wrapWithUntrustedDataBoundary(
   result: unknown,
   description = 'the result of the SQL query'

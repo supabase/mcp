@@ -1402,6 +1402,157 @@ describe('tools', () => {
     );
   });
 
+  describe('execute_sql result limit', () => {
+    // Rows of about 230 bytes of JSON each.
+    const createItems = `
+      create table items (id integer primary key, body text not null);
+      insert into items select g, repeat('x', 200) from generate_series(1, 500) g;
+    `;
+
+    function boundedRows(result: string): unknown[] {
+      const match = result.match(
+        /<untrusted-data-([\w-]+)>\n\s*([\s\S]*?)\s*<\/untrusted-data-\1>/
+      );
+      if (!match) throw new Error('result has no untrusted data boundary');
+      return JSON.parse(match[2]!);
+    }
+
+    async function setupItems(options: Parameters<typeof setup>[0] = {}) {
+      const { project } = await createProjectFixture();
+      const { callTool } = await setup(options);
+      await callTool({
+        name: 'execute_sql',
+        arguments: { project_id: project.id, query: createItems },
+      });
+      const run = async (query: string): Promise<string> =>
+        (
+          await callTool({
+            name: 'execute_sql',
+            arguments: { project_id: project.id, query },
+          })
+        ).result;
+      return { run };
+    }
+
+    test('returns a result under the limit unchanged, with no notice', async () => {
+      const { run } = await setupItems();
+      const result = await run('select id from items order by id limit 3');
+      expect(boundedRows(result)).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+      expect(result).not.toContain('rows are shown');
+    });
+
+    test('keeps the first rows that fit under the default limit', async () => {
+      const { run } = await setupItems();
+      const result = await run('select * from items order by id');
+      const rows = boundedRows(result) as { id: number }[];
+
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.length).toBeLessThan(500);
+      expect(rows.map((row) => row.id)).toEqual(
+        Array.from({ length: rows.length }, (_, index) => index + 1)
+      );
+      expect(
+        new TextEncoder().encode(JSON.stringify(rows)).byteLength
+      ).toBeLessThanOrEqual(50_000);
+      // One more row would not have fit.
+      expect(
+        new TextEncoder().encode(
+          JSON.stringify([
+            ...rows,
+            { id: rows.length + 1, body: 'x'.repeat(200) },
+          ])
+        ).byteLength
+      ).toBeGreaterThan(50_000);
+
+      // The notice comes before, and outside, the untrusted rows.
+      const notice = result.slice(0, result.indexOf('<untrusted-data-'));
+      expect(notice).toContain(
+        `Only the first ${rows.length} of 500 rows are shown`
+      );
+      expect(notice).toContain('50000-byte result limit');
+    });
+
+    test('honors a custom limit', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+      const cut = await run('select * from items order by id');
+      expect(boundedRows(cut)).toHaveLength(4);
+      expect(cut).toContain('Only the first 4 of 500 rows are shown');
+    });
+
+    test('returns every row when the limit is Infinity', async () => {
+      const { run } = await setupItems({
+        executeSqlMaxResultBytes: Number.POSITIVE_INFINITY,
+      });
+      const all = await run('select * from items order by id');
+      expect(boundedRows(all)).toHaveLength(500);
+      expect(all).not.toContain('rows are shown');
+    });
+
+    test('does not rewrite the SQL: existing limits, CTEs and multiple statements run as written', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+
+      // An existing LIMIT under the cap is kept, so no notice.
+      expect(
+        boundedRows(await run('select id from items order by id limit 2'))
+      ).toEqual([{ id: 1 }, { id: 2 }]);
+
+      // A read-only CTE is capped like any other read.
+      const cte = await run(
+        'with picked as (select * from items where id <= 10) select * from picked order by id'
+      );
+      expect(cte).toContain('Only the first 4 of 10 rows are shown');
+
+      // With several statements, the cap applies to the rows returned.
+      const multi = await run(
+        'select 1; select * from items where id <= 6 order by id'
+      );
+      expect(multi).toContain('of 6 rows are shown');
+    });
+
+    test('a write with RETURNING still changes every row when its output is cut', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+
+      const result = await run(
+        "with changed as (update items set body = 'y' returning *) select * from changed order by id"
+      );
+      expect(result).toContain('Only the first');
+      expect(result).toContain('of 500 rows are shown');
+      expect(result).toContain('do not run it again');
+
+      expect(
+        boundedRows(
+          await run("select count(*)::int as n from items where body = 'y'")
+        )
+      ).toEqual([{ n: 500 }]);
+
+      // A plain DELETE ... RETURNING is cut the same way and still deletes
+      // every matching row.
+      const deleted = await run(
+        'delete from items where id > 100 returning id'
+      );
+      expect(deleted).toContain('of 400 rows are shown');
+      expect(
+        boundedRows(await run('select count(*)::int as n from items'))
+      ).toEqual([{ n: 100 }]);
+    });
+
+    test('says why no rows are shown when one row is larger than the limit', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 100 });
+      const result = await run("select repeat('z', 500) as big");
+      expect(boundedRows(result)).toEqual([]);
+      expect(result).toContain('No rows are shown');
+    });
+
+    test.each([0, -1, 1.5, Number.NaN])(
+      'rejects executeSqlMaxResultBytes %s',
+      async (executeSqlMaxResultBytes) => {
+        await expect(setup({ executeSqlMaxResultBytes })).rejects.toThrow(
+          'executeSqlMaxResultBytes must be a positive integer or Infinity'
+        );
+      }
+    );
+  });
+
   test('invalid sql for execute_sql', async () => {
     const { callTool } = await setup();
 

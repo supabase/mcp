@@ -125,6 +125,14 @@ export type SupabaseMcpServerOptions = {
   appsTelemetry?: McpAppsTelemetry.Config;
 
   /**
+   * Largest `execute_sql` result, in bytes of JSON rows, returned to the
+   * model. Rows past the limit are left out and the result says how many were
+   * shown and how to page through the rest. Defaults to 50,000. Pass
+   * `Infinity` to return every row.
+   */
+  executeSqlMaxResultBytes?: number;
+
+  /**
    * Features to enable.
    * Options: 'account', 'branching', 'database', 'debugging', 'development', 'docs', 'feedback', 'functions', 'notebooks', 'storage'
    */
@@ -255,9 +263,23 @@ function buildSupabaseMcpServer(
     onToolCall,
     observer,
     elicitation,
+    executeSqlMaxResultBytes,
   } = options;
   const dashboardUrl = rawDashboardUrl.replace(/\/+$/, '');
   const appsTelemetry = normalizeAppsTelemetry(options.appsTelemetry);
+
+  if (
+    executeSqlMaxResultBytes !== undefined &&
+    executeSqlMaxResultBytes !== Number.POSITIVE_INFINITY &&
+    !(
+      Number.isSafeInteger(executeSqlMaxResultBytes) &&
+      executeSqlMaxResultBytes > 0
+    )
+  ) {
+    throw new Error(
+      'executeSqlMaxResultBytes must be a positive integer or Infinity'
+    );
+  }
 
   if (elicitation?.secretCollection) {
     assertValidConnectUrlTemplate(
@@ -421,6 +443,7 @@ function buildSupabaseMcpServer(
             database,
             projectId,
             readOnly,
+            executeSqlMaxResultBytes,
             confirmation:
               confirmationCodec &&
               (enabledConfirmationTools.includes('execute_sql') ||
