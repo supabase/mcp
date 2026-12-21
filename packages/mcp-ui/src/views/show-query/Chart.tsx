@@ -3,7 +3,7 @@ import {
   type ChartPoint,
   chartPoints,
   formatTicks,
-  hitStrips,
+  hitAreas,
   labelsThatFit,
   labelStep,
   lineRuns,
@@ -74,10 +74,19 @@ export function Chart({
     type === 'line' && points.every((point) => point.time !== undefined);
   const xs = xPositions(points, left, plotWidth, isByTime);
   const centerX = (index: number) => xs[index] ?? left;
-  const strips = hitStrips(xs, left, left + plotWidth);
   const posY = (value: number) =>
     MARGIN.top + (plotHeight * (scale.max - value)) / (scale.max - scale.min);
   const zeroY = posY(0);
+  const areas = hitAreas(
+    xs,
+    points.map((point) => posY(point.value ?? 0)),
+    {
+      left,
+      right: left + plotWidth,
+      top: MARGIN.top,
+      bottom: MARGIN.top + plotHeight,
+    }
+  );
 
   // Bars label every nth slot: as many as fit side by side, at most 8.
   const widest = Math.max(...points.map((point) => tickText(point).length));
@@ -212,10 +221,10 @@ export function Chart({
             // biome-ignore lint/suspicious/noArrayIndexKey: points are positional and never reorder
             key={index}
             data-slot="hit"
-            x={strips[index]?.x}
-            y={MARGIN.top}
-            width={strips[index]?.width}
-            height={plotHeight}
+            x={areas[index]?.x}
+            y={areas[index]?.y}
+            width={areas[index]?.width}
+            height={areas[index]?.height}
             onPointerEnter={() => setHovered(index)}
             onPointerLeave={() => setHovered(undefined)}
           />

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   chartPoints,
   formatTicks,
-  hitStrips,
+  hitAreas,
   labelsThatFit,
   tickPlacement,
   lineRuns,
@@ -207,13 +207,49 @@ describe('xPositions', () => {
   });
 });
 
-describe('hitStrips', () => {
+describe('hitAreas', () => {
+  const bounds = { left: 0, right: 120, top: 0, bottom: 100 };
+
   it('tiles the plot, each point owning up to halfway to its neighbours', () => {
-    expect(hitStrips([10, 20, 100], 0, 120)).toEqual([
-      { x: 0, width: 15 },
-      { x: 15, width: 45 },
-      { x: 60, width: 60 },
+    expect(hitAreas([10, 20, 100], [50, 50, 50], bounds)).toEqual([
+      { x: 0, width: 15, y: 0, height: 100 },
+      { x: 15, width: 45, y: 0, height: 100 },
+      { x: 60, width: 60, y: 0, height: 100 },
     ]);
+  });
+
+  it('gives points on one date a slice each, split by height between their values', () => {
+    // Three points at x=20, at heights 70, 20 and 50 from the top of 100.
+    const areas = hitAreas([10, 20, 20, 20, 100], [50, 70, 20, 50, 50], bounds);
+    // They share the strip from 15 to 60...
+    expect(areas.slice(1, 4).map(({ x, width }) => [x, width])).toEqual([
+      [15, 45],
+      [15, 45],
+      [15, 45],
+    ]);
+    // ...and split it at 35 and 60: the highest value (y=20) owns the top.
+    expect(areas.slice(1, 4).map(({ y, height }) => [y, height])).toEqual([
+      [60, 40],
+      [0, 35],
+      [35, 25],
+    ]);
+  });
+
+  it('lets every point be reached by hovering where it is drawn', () => {
+    const xs = [10, 20, 20, 20, 100];
+    const ys = [90, 70, 10, 50, 60];
+    const areas = hitAreas(xs, ys, bounds);
+    const ownerAt = (x: number, y: number) =>
+      areas.findIndex(
+        (area) =>
+          x >= area.x &&
+          x < area.x + area.width &&
+          y >= area.y &&
+          y < area.y + area.height
+      );
+    xs.forEach((x, index) => {
+      expect(ownerAt(x, ys[index] ?? 0)).toBe(index);
+    });
   });
 });
 

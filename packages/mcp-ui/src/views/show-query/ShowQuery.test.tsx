@@ -346,6 +346,34 @@ describe('ShowQuery', () => {
       expect(first?.getAttribute('x')).toBe('0');
     });
 
+    it('reaches every point of a date that has several, peak included', () => {
+      ready({
+        rows: [
+          { day: '2026-01-01', total: 10 },
+          { day: '2026-01-02', total: 15 },
+          { day: '2026-01-02', total: 50 },
+          { day: '2026-01-02', total: 25 },
+          { day: '2026-02-01', total: 20 },
+        ],
+      });
+      const { container } = render(<ShowQuery />);
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      const shown = [...container.querySelectorAll('[data-slot="hit"]')].map(
+        (hit) => {
+          fireEvent.pointerEnter(hit);
+          return container.querySelector('[data-slot="tooltip-value"]')
+            ?.textContent;
+        }
+      );
+      expect(shown).toEqual(['10', '15', '50', '25', '20']);
+      for (const hit of container.querySelectorAll('[data-slot="hit"]')) {
+        expect(Number(hit.getAttribute('width'))).toBeGreaterThan(0);
+        expect(Number(hit.getAttribute('height'))).toBeGreaterThan(0);
+      }
+    });
+
     it('says how many rows with no date are left off the chart', () => {
       ready({
         rows: [

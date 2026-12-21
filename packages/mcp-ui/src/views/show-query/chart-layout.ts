@@ -123,17 +123,58 @@ export function xPositions(
   );
 }
 
-/**
- * The strip each point answers to: from halfway to its left neighbour to
- * halfway to its right one, so the strips tile the plot without gaps.
- */
-export function hitStrips(xs: readonly number[], left: number, right: number) {
+/** The strip each x answers to: halfway to its left neighbour, to halfway to its right one. */
+function hitStrips(xs: readonly number[], left: number, right: number) {
   return xs.map((x, index) => {
     const start = index === 0 ? left : ((xs[index - 1] ?? x) + x) / 2;
     const end =
       index === xs.length - 1 ? right : (x + (xs[index + 1] ?? x)) / 2;
     return { x: start, width: end - start };
   });
+}
+
+/**
+ * The area each point answers to when hovered. The areas tile the plot
+ * (`left`..`right`, `top`..`bottom`): each date gets a strip, from halfway to
+ * its neighbours on either side. Points that share a date share that strip,
+ * split by height at the midpoints between their values (`ys`), so each of
+ * them can be reached.
+ */
+export function hitAreas(
+  xs: readonly number[],
+  ys: readonly number[],
+  bounds: { left: number; right: number; top: number; bottom: number }
+) {
+  // Points on the same x are next to each other, as dates run in order.
+  const columns: number[][] = [];
+  xs.forEach((x, index) => {
+    const last = columns.at(-1);
+    if (last && xs[last[0] ?? 0] === x) last.push(index);
+    else columns.push([index]);
+  });
+  const strips = hitStrips(
+    columns.map((column) => xs[column[0] ?? 0] ?? 0),
+    bounds.left,
+    bounds.right
+  );
+
+  const areas: { x: number; width: number; y: number; height: number }[] = [];
+  columns.forEach((column, columnIndex) => {
+    const strip = strips[columnIndex] ?? { x: bounds.left, width: 0 };
+    // Highest on the chart first.
+    const byHeight = [...column].sort((a, b) => (ys[a] ?? 0) - (ys[b] ?? 0));
+    byHeight.forEach((index, rank) => {
+      const y = ys[index] ?? 0;
+      const above = byHeight[rank - 1];
+      const below = byHeight[rank + 1];
+      const start =
+        above === undefined ? bounds.top : ((ys[above] ?? 0) + y) / 2;
+      const end =
+        below === undefined ? bounds.bottom : (y + (ys[below] ?? 0)) / 2;
+      areas[index] = { ...strip, y: start, height: end - start };
+    });
+  });
+  return areas;
 }
 
 /**
