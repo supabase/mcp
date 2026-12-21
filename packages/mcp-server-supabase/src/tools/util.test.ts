@@ -5,8 +5,10 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod/v4';
 import { MCP_CLIENT_NAME, MCP_CLIENT_VERSION } from '../../test/mocks.js';
 import {
+  describeSqlPaging,
   injectableTool,
   limitRowsToBytes,
+  nextSqlPageOffset,
   sqlResultTruncationNotice,
 } from './util.js';
 
@@ -198,17 +200,124 @@ describe('limitRowsToBytes', () => {
   });
 });
 
-describe('sqlResultTruncationNotice', () => {
-  test('says how many rows are shown and warns against re-running writes', () => {
-    const notice = sqlResultTruncationNotice({
-      shownRows: 70,
-      totalRows: 1000,
-      maxBytes: 50_000,
+describe('describeSqlPaging', () => {
+  test.each([
+    ['select * from items', false, false],
+    ['SELECT * FROM items ORDER BY id;', false, true],
+    ['select * from items order by id limit 10 offset 20', true, true],
+    ['select * from items fetch first 5 rows only', true, false],
+    [
+      'with x as (select * from items) select * from x order by id',
+      false,
+      true,
+    ],
+    ['values (1), (2)', false, false],
+    ['table items', false, false],
+    // An ORDER BY inside a subquery or a window does not order the result.
+    ['select * from (select * from items order by id) s', false, false],
+    ['select id, row_number() over (order by id) from items', false, false],
+    // Keywords in comments, strings and quoted names are not code.
+    [
+      "select 'limit 5; delete' as note -- order by x\n from items",
+      false,
+      false,
+    ],
+    ['select "limit", "update" from items', false, false],
+  ])('%s is a plain read', (sql, hasLimit, hasOrderBy) => {
+    expect(describeSqlPaging(sql)).toEqual({
+      plainRead: true,
+      hasLimit,
+      hasOrderBy,
     });
-    expect(notice).toContain('Only the first 70 of 1000 rows are shown');
-    expect(notice).toContain('50000-byte result limit');
-    expect(notice).toContain('LIMIT and OFFSET');
+  });
+
+  test.each([
+    'update items set body = 1 returning *',
+    'with changed as (update items set body = 1 returning *) select * from changed',
+    'insert into items values (1) returning id',
+    'delete from items returning id',
+    'select * into copy_of_items from items',
+    'select * from items for update',
+    "select nextval('items_id_seq')",
+    'select 1; select * from items',
+    'explain select * from items',
+    'show search_path',
+    "select 'unterminated",
+  ])('%s is not a plain read', (sql) => {
+    expect(describeSqlPaging(sql)).toEqual({ plainRead: false });
+  });
+});
+
+describe('nextSqlPageOffset', () => {
+  const read = { plainRead: true, hasLimit: false, hasOrderBy: true } as const;
+
+  test('is the number of rows shown for an ordered plain read without a limit', () => {
+    expect(nextSqlPageOffset(read, 80)).toBe(80);
+  });
+
+  test('is undefined when the query cannot be paged as written', () => {
+    expect(nextSqlPageOffset({ ...read, hasLimit: true }, 80)).toBeUndefined();
+    expect(nextSqlPageOffset({ plainRead: false }, 80)).toBeUndefined();
+    expect(nextSqlPageOffset(read, 0)).toBeUndefined();
+    expect(
+      nextSqlPageOffset({ ...read, hasOrderBy: false }, 80)
+    ).toBeUndefined();
+  });
+});
+
+describe('sqlResultTruncationNotice', () => {
+  const base = { shownRows: 80, totalRows: 1000, maxBytes: 50_000 };
+
+  test('opens with a truncation flag and the row counts', () => {
+    const notice = sqlResultTruncationNotice({
+      ...base,
+      paging: { plainRead: true, hasLimit: false, hasOrderBy: true },
+    });
+    expect(notice).toMatch(
+      /^Result truncated: 80 of 1000 rows shown, because the full result is larger than the 50000-byte limit\./
+    );
+  });
+
+  test('gives the exact next page for a plain read', () => {
+    const notice = sqlResultTruncationNotice({
+      ...base,
+      paging: { plainRead: true, hasLimit: false, hasOrderBy: true },
+    });
+    expect(notice).toContain('LIMIT 80 OFFSET 80 at the end');
+    expect(notice).not.toContain('ORDER BY');
+    expect(notice).not.toContain('do not run it again');
+  });
+
+  test('warns that pages can skip or repeat rows without an ORDER BY', () => {
+    const notice = sqlResultTruncationNotice({
+      ...base,
+      paging: { plainRead: true, hasLimit: false, hasOrderBy: false },
+    });
+    expect(notice).toContain('no ORDER BY');
+    expect(notice).toContain('skip or repeat rows');
+    expect(notice).toContain('Add an ORDER BY on a unique column');
+    expect(notice).toContain('LIMIT 80 OFFSET 80');
+    expect(notice).not.toContain('run the same query');
+  });
+
+  test('asks to raise an existing OFFSET instead of appending one', () => {
+    const notice = sqlResultTruncationNotice({
+      ...base,
+      paging: { plainRead: true, hasLimit: true, hasOrderBy: true },
+    });
+    expect(notice).toContain('raise the outermost OFFSET by 80');
+    expect(notice).not.toContain('at the end');
+  });
+
+  test('never suggests running a statement that may change data again', () => {
+    const notice = sqlResultTruncationNotice({
+      ...base,
+      paging: { plainRead: false },
+    });
     expect(notice).toContain('do not run it again');
+    expect(notice).toContain('run a separate SELECT');
+    expect(notice).not.toContain('run the same query');
+    expect(notice).not.toContain('OFFSET 80');
   });
 
   test('explains an empty result caused by one oversized row', () => {
@@ -216,10 +325,10 @@ describe('sqlResultTruncationNotice', () => {
       shownRows: 0,
       totalRows: 3,
       maxBytes: 100,
+      paging: { plainRead: true, hasLimit: false, hasOrderBy: false },
     });
-    expect(notice).toContain('No rows are shown');
-    expect(notice).toContain('the first of the 3 rows');
-    expect(notice).toContain('rows alone is larger');
-    expect(notice).toContain('do not run it again');
+    expect(notice).toContain('Result truncated: 0 of 3 rows shown');
+    expect(notice).toContain('first row alone is over the limit');
+    expect(notice).not.toContain('OFFSET');
   });
 });

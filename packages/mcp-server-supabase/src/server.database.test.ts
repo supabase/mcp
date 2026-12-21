@@ -1419,11 +1419,18 @@ describe('tools', () => {
 
     async function setupItems(options: Parameters<typeof setup>[0] = {}) {
       const { project } = await createProjectFixture();
-      const { callTool } = await setup(options);
+      const { client, callTool } = await setup(options);
       await callTool({
         name: 'execute_sql',
         arguments: { project_id: project.id, query: createItems },
       });
+      const meta = async (query: string) =>
+        (
+          await client.callTool({
+            name: 'execute_sql',
+            arguments: { project_id: project.id, query },
+          })
+        )._meta?.['supabase.com/sqlResult'];
       const run = async (query: string): Promise<string> =>
         (
           await callTool({
@@ -1431,14 +1438,115 @@ describe('tools', () => {
             arguments: { project_id: project.id, query },
           })
         ).result;
-      return { run };
+      return { run, meta };
     }
 
     test('returns a result under the limit unchanged, with no notice', async () => {
       const { run } = await setupItems();
       const result = await run('select id from items order by id limit 3');
       expect(boundedRows(result)).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
-      expect(result).not.toContain('rows are shown');
+      expect(result).not.toContain('Result truncated');
+    });
+
+    test('flags every array result in _meta, truncated or not', async () => {
+      const { meta } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+      expect(await meta('select id from items order by id limit 3')).toEqual({
+        truncated: false,
+        returned_rows: 3,
+        total_rows: 3,
+      });
+      expect(await meta('select * from items order by id')).toEqual({
+        truncated: true,
+        returned_rows: 4,
+        total_rows: 500,
+        max_result_bytes: 1_000,
+        next_offset: 4,
+      });
+      // No next_offset where the query cannot be paged as written.
+      expect(
+        await meta('select * from items order by id limit 100 offset 10')
+      ).toEqual({
+        truncated: true,
+        returned_rows: 4,
+        total_rows: 100,
+        max_result_bytes: 1_000,
+      });
+      expect(await meta('update items set body = body returning *')).toEqual({
+        truncated: true,
+        returned_rows: 4,
+        total_rows: 500,
+        max_result_bytes: 1_000,
+      });
+    });
+
+    test('a project-scoped server sets the _meta flag too', async () => {
+      const { project } = await createProjectFixture();
+      const { client, callTool } = await setup({
+        projectId: project.id,
+        executeSqlMaxResultBytes: 1_000,
+      });
+      await callTool({
+        name: 'execute_sql',
+        arguments: { query: createItems },
+      });
+      const result = await client.callTool({
+        name: 'execute_sql',
+        arguments: { query: 'select * from items order by id' },
+      });
+      expect(result._meta?.['supabase.com/sqlResult']).toEqual({
+        truncated: true,
+        returned_rows: 4,
+        total_rows: 500,
+        max_result_bytes: 1_000,
+        next_offset: 4,
+      });
+    });
+
+    test('the next-page hint returns the rows that come next', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+      const first = await run('select * from items order by id');
+      const hint = first.match(/LIMIT (\d+) OFFSET (\d+) at the end/);
+      expect(hint).not.toBeNull();
+      const [, limit, offset] = hint!;
+      const second = boundedRows(
+        await run(
+          `select * from items order by id LIMIT ${limit} OFFSET ${offset}`
+        )
+      ) as { id: number }[];
+      const shown = (boundedRows(first) as { id: number }[]).map((r) => r.id);
+      expect(second.map((r) => r.id)).toEqual(
+        shown.map((id) => id + shown.length)
+      );
+    });
+
+    test('modern clients get the same notice and _meta flag', async () => {
+      const { project } = await createProjectFixture();
+      const { client } = await setupModern();
+      const call = (query: string) =>
+        callModernTool(client, {
+          name: 'execute_sql',
+          arguments: { project_id: project.id, query },
+        }) as Promise<CallToolResult>;
+      await call(createItems);
+
+      const result = await call('select * from items order by id');
+      const [content] = result.content;
+      expect(content?.type === 'text' && content.text).toContain(
+        'Result truncated:'
+      );
+      expect(result._meta?.['supabase.com/sqlResult']).toMatchObject({
+        truncated: true,
+        total_rows: 500,
+        max_result_bytes: 50_000,
+      });
+    });
+
+    test('warns about pages without an ORDER BY', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+      const result = await run('select * from items');
+      expect(result).toContain('no ORDER BY');
+      expect(result).toContain('Add an ORDER BY on a unique column');
+      expect(result).not.toContain('run the same query');
     });
 
     test('keeps the first rows that fit under the default limit', async () => {
@@ -1467,16 +1575,16 @@ describe('tools', () => {
       // The notice comes before, and outside, the untrusted rows.
       const notice = result.slice(0, result.indexOf('<untrusted-data-'));
       expect(notice).toContain(
-        `Only the first ${rows.length} of 500 rows are shown`
+        `Result truncated: ${rows.length} of 500 rows shown`
       );
-      expect(notice).toContain('50000-byte result limit');
+      expect(notice).toContain('50000-byte limit');
     });
 
     test('honors a custom limit', async () => {
       const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
       const cut = await run('select * from items order by id');
       expect(boundedRows(cut)).toHaveLength(4);
-      expect(cut).toContain('Only the first 4 of 500 rows are shown');
+      expect(cut).toContain('Result truncated: 4 of 500 rows shown');
     });
 
     test('returns every row when the limit is Infinity', async () => {
@@ -1485,7 +1593,7 @@ describe('tools', () => {
       });
       const all = await run('select * from items order by id');
       expect(boundedRows(all)).toHaveLength(500);
-      expect(all).not.toContain('rows are shown');
+      expect(all).not.toContain('Result truncated');
     });
 
     test('does not rewrite the SQL: existing limits, CTEs and multiple statements run as written', async () => {
@@ -1500,13 +1608,22 @@ describe('tools', () => {
       const cte = await run(
         'with picked as (select * from items where id <= 10) select * from picked order by id'
       );
-      expect(cte).toContain('Only the first 4 of 10 rows are shown');
+      expect(cte).toContain('Result truncated: 4 of 10 rows shown');
+      expect(cte).toContain('LIMIT 4 OFFSET 4');
+
+      // An existing LIMIT over the cap is cut, and the hint raises its OFFSET.
+      const limited = await run(
+        'select * from items order by id limit 100 offset 10'
+      );
+      expect(limited).toContain('Result truncated: 4 of 100 rows shown');
+      expect(limited).toContain('raise the outermost OFFSET by 4');
 
       // With several statements, the cap applies to the rows returned.
       const multi = await run(
         'select 1; select * from items where id <= 6 order by id'
       );
-      expect(multi).toContain('of 6 rows are shown');
+      expect(multi).toContain('Result truncated: 4 of 6 rows shown');
+      expect(multi).toContain('do not run it again');
     });
 
     test('a write with RETURNING still changes every row when its output is cut', async () => {
@@ -1515,9 +1632,9 @@ describe('tools', () => {
       const result = await run(
         "with changed as (update items set body = 'y' returning *) select * from changed order by id"
       );
-      expect(result).toContain('Only the first');
-      expect(result).toContain('of 500 rows are shown');
+      expect(result).toMatch(/Result truncated: \d+ of 500 rows shown/);
       expect(result).toContain('do not run it again');
+      expect(result).not.toContain('run the same query');
 
       expect(
         boundedRows(
@@ -1530,7 +1647,8 @@ describe('tools', () => {
       const deleted = await run(
         'delete from items where id > 100 returning id'
       );
-      expect(deleted).toContain('of 400 rows are shown');
+      expect(deleted).toContain('of 400 rows shown');
+      expect(deleted).toContain('do not run it again');
       expect(
         boundedRows(await run('select count(*)::int as n from items'))
       ).toEqual([{ n: 100 }]);
@@ -1540,7 +1658,8 @@ describe('tools', () => {
       const { run } = await setupItems({ executeSqlMaxResultBytes: 100 });
       const result = await run("select repeat('z', 500) as big");
       expect(boundedRows(result)).toEqual([]);
-      expect(result).toContain('No rows are shown');
+      expect(result).toContain('Result truncated: 0 of 1 rows shown');
+      expect(result).toContain('first row alone is over the limit');
     });
 
     test.each([0, -1, 1.5, Number.NaN])(
