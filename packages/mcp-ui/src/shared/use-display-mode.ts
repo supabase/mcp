@@ -126,11 +126,11 @@ export type ViewDisplayModeOptions = {
  * last `expand`, or the mode in its host context, whichever came last.
  *
  * Telemetry records the mode, which events with a `display_mode` carry, and
- * each change of it (`mcp_app_display_mode_changed`): from the host context,
+ * each change of it (`mcp_app_display_mode_updated`): from the host context,
  * or from the answer to `expand`, whichever comes first, as made by the
  * expand button while a request is in flight and by the host otherwise. The
  * first mode the host reports is where the view opened, not a change. An
- * answer with the mode unchanged is `mcp_app_display_mode_declined`.
+ * answer with the mode unchanged is `mcp_app_display_mode_update_failed`.
  */
 export function useViewDisplayMode({
   app,
@@ -159,7 +159,7 @@ export function useViewDisplayMode({
     const from = current().displayMode;
     update({ displayMode: hostMode });
     if (!from || from === hostMode) return;
-    trackGeneral('mcp_app_display_mode_changed', {
+    trackGeneral('mcp_app_display_mode_updated', {
       from,
       to: hostMode,
       // The host may report the change before it answers the request.
@@ -191,13 +191,13 @@ export function useViewDisplayMode({
       requesting.current -= 1;
     }
     if (answered === before) {
-      trackRequest('mcp_app_display_mode_declined', {});
+      trackRequest('mcp_app_display_mode_update_failed', {});
       return;
     }
     // Recorded once: here, or by the host context if it reported it first.
     const recorded = current().displayMode;
     if (answered !== recorded) {
-      trackRequest('mcp_app_display_mode_changed', {
+      trackRequest('mcp_app_display_mode_updated', {
         from: recorded ?? before,
         to: answered,
         source: 'expand_button',

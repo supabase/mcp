@@ -6,60 +6,20 @@
  * table or schema name, title, project ref or URL can be sent.
  * Fire-and-forget: nothing waits on it and no failure reaches the view.
  *
- * Each view declares its own events next to its code and passes them to
+ * Every event is declared in `telemetry-constants.ts`; a view passes its own to
  * `useMcpView`, which adds the general ones (`generalEvents`).
  */
 import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
-import { z } from 'zod';
-
-/**
- * A view's events, each with the schema of its own properties. Only the
- * properties a schema declares are sent, each only when its schema parses the
- * value (as the schema's output); a value it doesn't parse (a host's or
- * server's that the types don't know) is left out, so it can't carry free
- * text. The same property name can mean something else in another event.
- */
-export type EventSchemas = Readonly<Record<string, z.ZodObject>>;
-
-export const displayModeSchema = z.enum(['inline', 'fullscreen', 'pip']);
-/**
- * What changed a view's display mode: its expand button (the only request a
- * view makes), or the host by itself, on load (Claude's
- * `preferredDisplayMode`, ChatGPT's `openai/ui` list) or from its own controls.
- */
-const displayModeSourceSchema = z.enum(['expand_button', 'host']);
-export type DisplayModeSource = z.output<typeof displayModeSourceSchema>;
-const linkDestinationSchema = z.enum(['studio', 'docs', 'other']);
-
-/** The events every view has, all sent by `useMcpView`. */
-export const generalEvents = {
-  mcp_app_view_mounted: z.object({
-    display_mode: displayModeSchema.optional(),
-  }),
-  /**
-   * The host shows the view in a new mode. Not sent for the mode the view
-   * opens in, which `mcp_app_view_mounted` carries.
-   */
-  mcp_app_display_mode_changed: z.object({
-    from: displayModeSchema,
-    to: displayModeSchema,
-    source: displayModeSourceSchema,
-  }),
-  /** The expand button's request came back with the mode unchanged. */
-  mcp_app_display_mode_declined: z.object({}),
-  /** The user asked to open a link; not confirmation that the host did. */
-  mcp_app_link_requested: z.object({
-    destination: linkDestinationSchema,
-    display_mode: displayModeSchema.optional(),
-  }),
-} satisfies EventSchemas;
-
-export type GeneralEvents = typeof generalEvents;
-
-/** A view's own events: any but the general ones, which it always has. */
-export type OwnEvents = EventSchemas &
-  Partial<Record<keyof GeneralEvents, never>>;
+import type { z } from 'zod';
+import {
+  type displayModeSchema,
+  type EventSchemas,
+  type GeneralEvents,
+  generalEvents,
+  type LinkDestination,
+  type OwnEvents,
+} from './telemetry-constants';
 
 /** Every event a view with `Own` events sends. */
 export type ViewEvents<Own extends OwnEvents = Record<never, never>> =
@@ -96,8 +56,6 @@ export function normalizeHost(name: string | undefined): HostKind {
   if (lower.includes('chatgpt') || lower.includes('openai')) return 'chatgpt';
   return 'other';
 }
-
-export type LinkDestination = z.output<typeof linkDestinationSchema>;
 
 /**
  * Where a link the view opens goes, without the link itself: under the
@@ -182,8 +140,11 @@ export function capture<
         host: normalizeHost(context.host?.name),
         host_name: context.host?.name,
         host_version: context.host?.version,
+        platform: 'mcp',
         $process_person_profile: false,
         $geoip_disable: true,
+        // PostHog stores the request's IP unless the event carries its own.
+        $ip: '0.0.0.0',
       },
     });
     fetchImpl(`${context.config.posthogHost}/i/v0/e/`, {

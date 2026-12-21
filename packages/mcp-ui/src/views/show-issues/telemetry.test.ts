@@ -7,7 +7,11 @@ import {
   viewEvents,
 } from '../../shared/telemetry';
 import type { IssueSummary } from './issues-schema';
-import { type IssuesEvents, issuesEvents, trackEffect } from './telemetry';
+import {
+  type IssuesEvents,
+  issuesEvents,
+} from '../../shared/telemetry-constants';
+import { trackEffect } from './telemetry';
 
 const CONTEXT: TelemetryContext<ViewEvents<IssuesEvents>> = {
   events: viewEvents(issuesEvents),
@@ -41,8 +45,10 @@ function sentOwn<E extends Event>(
     host,
     host_name,
     host_version,
+    platform,
     $process_person_profile,
     $geoip_disable,
+    $ip,
     ...own
   } = sentBody(fetch).properties;
   return own;
@@ -66,7 +72,7 @@ describe('issues events', () => {
       project_ref: 'abcdefghijklmnopqrst',
       url: 'https://supabase.com/dashboard/project/abcdefghijklmnopqrst',
     };
-    capture(CONTEXT, 'mcp_app_issue_selected', properties, {
+    capture(CONTEXT, 'mcp_app_issue_clicked', properties, {
       fetch,
       now: NOW,
     });
@@ -92,8 +98,10 @@ describe('issues events', () => {
         'host',
         'host_name',
         'host_version',
+        'platform',
         '$process_person_profile',
         '$geoip_disable',
+        '$ip',
       ].sort()
     );
     expect(JSON.stringify(body)).not.toMatch(/secret_table|abcdefghij|https:/);
@@ -101,7 +109,7 @@ describe('issues events', () => {
 
   it('sends a known lint name', () => {
     expect(
-      sentOwn('mcp_app_issue_selected', {
+      sentOwn('mcp_app_issue_clicked', {
         lint_name: 'unindexed_foreign_keys',
         category: 'performance',
         severity: 'warning',
@@ -113,7 +121,7 @@ describe('issues events', () => {
   });
 
   it('redacts an unknown lint name, which may name a table', () => {
-    const properties = sentOwn('mcp_app_issue_selected', {
+    const properties = sentOwn('mcp_app_issue_clicked', {
       lint_name: 'custom_check_public.secret_table',
       category: 'security',
       severity: 'critical',
@@ -127,7 +135,7 @@ describe('issues events', () => {
   });
 
   it('redacts the unknown lint names of a review, once', () => {
-    const properties = sentOwn('mcp_app_followup_sent', {
+    const properties = sentOwn('mcp_app_followup_submitted', {
       action: 'review_selected',
       outcome: 'sent',
       selected_count: 4,
@@ -153,7 +161,7 @@ describe('issues events', () => {
       lint_names: ['pitr_not_enabled'],
     };
     expect(
-      sentOwn('mcp_app_followup_sent', {
+      sentOwn('mcp_app_followup_submitted', {
         ...review,
         action: 'review_selected',
         display_mode: 'fullscreen',
@@ -164,7 +172,7 @@ describe('issues events', () => {
       display_mode: 'fullscreen',
     });
     expect(
-      sentOwn('mcp_app_followup_sent', {
+      sentOwn('mcp_app_followup_submitted', {
         ...review,
         action: unknown('review_everything'),
         display_mode: unknown('sidebar'),
@@ -173,9 +181,9 @@ describe('issues events', () => {
   });
 
   it.each([
-    ['mcp_app_view_refreshed', { trigger: 'user', outcome: 'success' }],
+    ['mcp_app_view_refresh_completed', { trigger: 'user', outcome: 'success' }],
     [
-      'mcp_app_issue_selected',
+      'mcp_app_issue_clicked',
       {
         lint_name: 'unindexed_foreign_keys',
         category: 'performance',
@@ -205,7 +213,7 @@ describe('issues events', () => {
   });
 
   it('drops an unknown category, severity or selected on a selection', () => {
-    const sent = sentOwn('mcp_app_issue_selected', {
+    const sent = sentOwn('mcp_app_issue_clicked', {
       lint_name: 'unindexed_foreign_keys',
       category: unknown('public'),
       severity: unknown('secret_table'),
@@ -245,7 +253,7 @@ describe('trackEffect', () => {
       })
     ).toEqual([
       [
-        'mcp_app_issue_selected',
+        'mcp_app_issue_clicked',
         {
           lint_name: 'rls_disabled_in_public',
           category: 'security',

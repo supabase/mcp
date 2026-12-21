@@ -6,3 +6,7 @@
 # generated-types PRs via auto-approve-management-api-types.yml.
 /packages/mcp-server-supabase/src/management-api/types.ts @supabase/ai @supabase-oss
 /packages/mcp-server-supabase/src/management-api-v2/types.ts @supabase/ai @supabase-oss
+
+# Growth Eng owns the product events the views send and the code that sends them.
+/packages/mcp-ui/src/shared/telemetry-constants.ts @supabase/growth-eng
+/packages/mcp-ui/src/**/telemetry.ts @supabase/growth-eng

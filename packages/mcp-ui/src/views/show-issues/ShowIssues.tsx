@@ -21,7 +21,10 @@ import { LoadMore } from './LoadMore';
 import { Pager } from './Pager';
 import { refreshTool } from './refresh-tool';
 import { SelectionBar } from './SelectionBar';
-import { type IssuesEvents, issuesEvents } from './telemetry';
+import {
+  type IssuesEvents,
+  issuesEvents,
+} from '../../shared/telemetry-constants';
 import { type ActiveIssuesView, useIssues } from './use-issues';
 import { usePaneFocus } from './use-pane-focus';
 

@@ -74,7 +74,7 @@ export async function mockUseMcpView() {
   const { useEffect, useState } = await import('react');
   const { useViewDisplayMode } = await import('../../shared/use-display-mode');
   const { viewEvents } = await import('../../shared/telemetry');
-  const { issuesEvents } = await import('./telemetry');
+  const { issuesEvents } = await import('../../shared/telemetry-constants');
   const events: Record<string, { shape: object }> = viewEvents(issuesEvents);
   // As the real `track`: an event that declares `display_mode` gets the
   // host context's.

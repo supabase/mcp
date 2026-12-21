@@ -10,12 +10,8 @@ import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-teleme
 import { useEffect, useRef, useState } from 'react';
 import { callTool as callServerTool, type CallTool } from './call-tool';
 import { type SendMessage, sendMessage } from './send-message';
-import {
-  linkDestination,
-  type OwnEvents,
-  type Track,
-  type ViewEvents,
-} from './telemetry';
+import { linkDestination, type Track, type ViewEvents } from './telemetry';
+import type { OwnEvents } from './telemetry-constants';
 import {
   parseToolResult,
   readTelemetryConfig,
@@ -213,7 +209,7 @@ export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
         setToolCall({ status: 'ready', data });
         if (config && instanceId && mountedInstance.current !== instanceId) {
           mountedInstance.current = instanceId;
-          trackGeneral('mcp_app_view_mounted', {});
+          trackGeneral('mcp_app_view_exposed', {});
         }
       });
       // Without this, a cancelled call (by the user or host) would leave the
@@ -288,7 +284,7 @@ export function useMcpView<T, Own extends OwnEvents = NoOwnEvents>(
       app && hostCapabilities.openLinks
         ? (url) => {
             // Records the click (intent), not that the host opened the link.
-            trackGeneral('mcp_app_link_requested', {
+            trackGeneral('mcp_app_link_clicked', {
               destination: linkDestination(url, dashboardUrl),
             });
             void app.openLink({ url });
