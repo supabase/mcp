@@ -9,6 +9,8 @@ export type ChartPoint = {
   label: string;
   value: number | null;
   time?: number;
+  /** The axis text of a date: its day, and its time when the data has times. */
+  tick?: string;
 };
 
 function toNumber(value: unknown): number | undefined {
@@ -21,6 +23,12 @@ function toNumber(value: unknown): number | undefined {
   }
   return undefined;
 }
+
+/**
+ * Beyond this span, ticks are further apart than a day, so each reads as a
+ * different day without its time.
+ */
+const MAX_TIMED_SPAN_MS = 10 * 24 * 60 * 60 * 1000;
 
 /**
  * The points of a chart: one per row, labelled by the X column, valued by the
@@ -44,12 +52,44 @@ export function chartPoints(
   const ordered = isDates
     ? [...drawn].sort((a, b) => timeOf(a[x]) - timeOf(b[x]))
     : drawn;
-  const points: ChartPoint[] = ordered.map((row) => ({
-    label: formatCell(row[x]).text,
-    value: toNumber(row[y]) ?? null,
-    ...(isDates && { time: timeOf(row[x]) }),
-  }));
+  const parts = isDates ? ordered.map((row) => dateParts(row[x])) : [];
+  // A day alone reads best. Only within a short span, where ticks fall on the
+  // same day, is the time of day worth its width.
+  const first = ordered[0] ? timeOf(ordered[0][x]) : 0;
+  const last = ordered.at(-1) ? timeOf(ordered.at(-1)?.[x]) : 0;
+  const hasTimes =
+    last - first < MAX_TIMED_SPAN_MS &&
+    parts.some((part) => part.time !== '00:00');
+  const points: ChartPoint[] = ordered.map((row, index) => {
+    const part = parts[index];
+    return {
+      label: formatCell(row[x]).text,
+      value: toNumber(row[y]) ?? null,
+      ...(isDates && {
+        time: timeOf(row[x]),
+        tick: hasTimes ? `${part?.day} ${part?.time}` : part?.day,
+      }),
+    };
+  });
   return { points, omitted: rows.length - drawn.length };
+}
+
+/**
+ * The day (`2024-03-01`) and time (`13:05`) of a date, in UTC. A timestamp with
+ * no offset has no zone to convert from, so it keeps the clock it was written
+ * with, rather than shifting by the viewer's time zone.
+ */
+function dateParts(value: unknown) {
+  const text = String(value).trim();
+  const clock = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(text);
+  const hasOffset = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(
+    text.slice(clock?.[0].length ?? text.length)
+  );
+  if (clock?.[1] && clock[2] && !hasOffset) {
+    return { day: clock[1], time: clock[2] };
+  }
+  const iso = new Date(timeOf(value)).toISOString();
+  return { day: iso.slice(0, 10), time: iso.slice(11, 16) };
 }
 
 /** A date's time in ms, or NaN for no date. */
@@ -166,6 +206,24 @@ export function formatTicks(ticks: readonly number[]) {
 /** A category label cut to fit under its bar. */
 export function truncateLabel(label: string, max = 10) {
   return label.length > max ? `${label.slice(0, max - 1)}…` : label;
+}
+
+/**
+ * Where a tick of `width` goes under a point at `center`, on a canvas `canvas`
+ * wide: centred, unless that would run past an edge, and then it starts or
+ * ends at the edge instead of being clipped.
+ */
+export function tickPlacement(center: number, width: number, canvas: number) {
+  if (center - width / 2 < 0) return { x: 0, anchor: 'start' as const };
+  if (center + width / 2 > canvas) {
+    return { x: canvas, anchor: 'end' as const };
+  }
+  return { x: center, anchor: 'middle' as const };
+}
+
+/** What is written under a point: a date's tick, else its label cut to fit. */
+export function tickText(point: ChartPoint) {
+  return point.tick ?? truncateLabel(point.label);
 }
 
 /** Every nth label, so no more than `max` are drawn and they do not overlap. */

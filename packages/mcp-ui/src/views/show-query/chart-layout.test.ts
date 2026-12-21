@@ -4,6 +4,7 @@ import {
   formatTicks,
   hitStrips,
   labelsThatFit,
+  tickPlacement,
   lineRuns,
   niceScale,
   xPositions,
@@ -113,6 +114,76 @@ describe('chartPoints by time', () => {
       Date.parse('2026-01-01'),
       Date.parse('2026-01-02'),
     ]);
+  });
+});
+
+describe('date ticks', () => {
+  const ticksOf = (days: string[]) =>
+    chartPoints(
+      days.map((day, n) => ({ day, n })),
+      'day',
+      'n'
+    ).points.map((point) => point.tick);
+  const march = (format: (day: string) => string) =>
+    Array.from({ length: 30 }, (_, i) =>
+      format(String(i + 1).padStart(2, '0'))
+    );
+
+  it('tells 30 daily timestamps apart, whatever their type', () => {
+    for (const format of [
+      (d: string) => `2024-03-${d}T00:00:00+00:00`,
+      (d: string) => `2024-03-${d}T00:00:00`,
+      (d: string) => `2024-03-${d}`,
+    ]) {
+      const ticks = ticksOf(march(format));
+      expect(new Set(ticks).size).toBe(30);
+      expect(ticks[0]).toBe('2024-03-01');
+    }
+  });
+
+  it('adds the time once any point has one, and reads offsets in UTC', () => {
+    expect(
+      ticksOf([
+        '2024-03-01T00:00:00+00:00',
+        '2024-03-01T09:30:00+00:00',
+        '2024-03-01T23:00:00-05:00',
+      ])
+    ).toEqual(['2024-03-01 00:00', '2024-03-01 09:30', '2024-03-02 04:00']);
+  });
+
+  it('keeps the clock of a timestamp with no offset, not the viewer’s zone', () => {
+    expect(ticksOf(['2024-03-01T09:30:00', '2024-03-01 18:45:10'])).toEqual([
+      '2024-03-01 09:30',
+      '2024-03-01 18:45',
+    ]);
+  });
+
+  it('drops the time once the span is long enough for days to tell ticks apart', () => {
+    const days = Array.from({ length: 90 }, (_, i) => {
+      const date = new Date(
+        Date.UTC(2026, 8, 19 + i, (i * 7) % 24, (i * 13) % 60)
+      );
+      return date.toISOString();
+    });
+    const ticks = ticksOf(days);
+    expect(ticks.every((tick) => /^\d{4}-\d{2}-\d{2}$/.test(tick ?? ''))).toBe(
+      true
+    );
+    // ...and within a couple of days, keeps it.
+    expect(ticksOf(days.slice(0, 3))[1]).toMatch(/\d{2}:\d{2}$/);
+  });
+
+  it('leaves other columns without ticks', () => {
+    const { points } = chartPoints([{ k: 'a', n: 1 }], 'k', 'n');
+    expect(points[0]?.tick).toBeUndefined();
+  });
+});
+
+describe('tickPlacement', () => {
+  it('centres a tick, and keeps one near an edge inside the canvas', () => {
+    expect(tickPlacement(300, 100, 640)).toEqual({ x: 300, anchor: 'middle' });
+    expect(tickPlacement(40, 104, 640)).toEqual({ x: 0, anchor: 'start' });
+    expect(tickPlacement(620, 104, 640)).toEqual({ x: 640, anchor: 'end' });
   });
 });
 

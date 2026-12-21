@@ -298,6 +298,54 @@ describe('ShowQuery', () => {
       expect(bars[2] - bars[1]).toBeCloseTo(bars[1] - bars[0]);
     });
 
+    it('labels a timestamp axis with distinct days, and keeps the full time in the tooltip', () => {
+      const rows = Array.from({ length: 30 }, (_, i) => ({
+        day: `2024-03-${String(i + 1).padStart(2, '0')}T00:00:00+00:00`,
+        total: i,
+      }));
+      const ticks = (container: HTMLElement) =>
+        [...container.querySelectorAll('svg [data-slot="tick"]')]
+          .map((tick) => tick.textContent ?? '')
+          .filter((text) => text.startsWith('2024'));
+      ready({ rows });
+      const { container } = render(<ShowQuery />);
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      for (const type of ['Line', 'Bar']) {
+        fireEvent.click(screen.getByRole('button', { name: type }));
+        const shown = ticks(container);
+        expect(shown.length).toBeGreaterThan(3);
+        expect(new Set(shown).size).toBe(shown.length);
+        expect(shown.every((text) => /^2024-03-\d{2}$/.test(text))).toBe(true);
+      }
+
+      const strip = container.querySelectorAll('[data-slot="hit"]')[0];
+      fireEvent.pointerEnter(strip as Element);
+      expect(
+        container.querySelector('[data-slot="tooltip-label"]')?.textContent
+      ).toBe('2024-03-01T00:00:00+00:00');
+    });
+
+    it('keeps the first and last ticks of an hourly axis inside the chart', () => {
+      const rows = Array.from({ length: 30 }, (_, i) => ({
+        at: new Date(Date.UTC(2024, 2, 1, i)).toISOString(),
+        total: i,
+      }));
+      ready({ rows });
+      const { container } = render(<ShowQuery />);
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+
+      const ticks = [
+        ...container.querySelectorAll('svg [data-slot="tick"]'),
+      ].filter((tick) => tick.textContent?.startsWith('2024'));
+      const first = ticks[0];
+      expect(first?.textContent).toBe('2024-03-01 00:00');
+      expect(first?.getAttribute('text-anchor')).toBe('start');
+      expect(first?.getAttribute('x')).toBe('0');
+    });
+
     it('says how many rows with no date are left off the chart', () => {
       ready({
         rows: [

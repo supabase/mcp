@@ -8,6 +8,8 @@ import {
   labelStep,
   lineRuns,
   niceScale,
+  tickPlacement,
+  tickText,
   truncateLabel,
   xPositions,
 } from './chart-layout';
@@ -77,11 +79,16 @@ export function Chart({
     MARGIN.top + (plotHeight * (scale.max - value)) / (scale.max - scale.min);
   const zeroY = posY(0);
 
-  const step = labelStep(points.length);
+  // Bars label every nth slot: as many as fit side by side, at most 8.
+  const widest = Math.max(...points.map((point) => tickText(point).length));
+  const step = labelStep(
+    points.length,
+    Math.min(8, Math.floor(plotWidth / (CHAR_WIDTH * widest + 8)))
+  );
   const labelled = isByTime
     ? labelsThatFit(
         xs,
-        points.map((point) => truncateLabel(point.label)),
+        points.map(tickText),
         (label) => CHAR_WIDTH * label.length
       )
     : undefined;
@@ -167,19 +174,23 @@ export function Chart({
 
         {points.map((point, index) => {
           if (labelled ? !labelled.has(index) : index % step !== 0) return null;
-          const label = truncateLabel(point.label);
+          const label = tickText(point);
           // Centred under its slot, unless that would run past the canvas
-          // (the last slots): then it ends at the edge, and is not clipped.
-          const isClipped =
-            centerX(index) + (CHAR_WIDTH * label.length) / 2 > WIDTH;
+          // (the first or last slots): then it starts or ends at the edge, and
+          // is not clipped.
+          const { x, anchor } = tickPlacement(
+            centerX(index),
+            CHAR_WIDTH * label.length,
+            WIDTH
+          );
           return (
             <text
               // biome-ignore lint/suspicious/noArrayIndexKey: points are positional and never reorder
               key={index}
               data-slot="tick"
-              x={isClipped ? WIDTH : centerX(index)}
+              x={x}
               y={HEIGHT - MARGIN.bottom + 14}
-              textAnchor={isClipped ? 'end' : 'middle'}
+              textAnchor={anchor}
             >
               {label}
             </text>
@@ -240,7 +251,9 @@ function Tooltip({
   showDot: boolean;
 }) {
   if (!point) return null;
-  const label = truncateLabel(point.label, 24);
+  // A date's full text is kept: it is what tells two ticks apart.
+  const label =
+    point.time === undefined ? truncateLabel(point.label, 24) : point.label;
   const value =
     point.value === null
       ? 'No value'
