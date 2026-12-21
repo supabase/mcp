@@ -182,8 +182,11 @@ export function capture<
         host: normalizeHost(context.host?.name),
         host_name: context.host?.name,
         host_version: context.host?.version,
+        platform: 'mcp',
         $process_person_profile: false,
         $geoip_disable: true,
+        // PostHog stores the request's IP unless the event carries its own.
+        $ip: '0.0.0.0',
       },
     });
     fetchImpl(`${context.config.posthogHost}/i/v0/e/`, {

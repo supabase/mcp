@@ -41,8 +41,10 @@ function sentOwn<Events extends EventSchemas, E extends keyof Events & string>(
     host,
     host_name,
     host_version,
+    platform,
     $process_person_profile,
     $geoip_disable,
+    $ip,
     ...own
   } = sentBody(fetch).properties;
   return own;
@@ -81,8 +83,10 @@ describe('capture', () => {
         host: 'claude',
         host_name: 'Claude',
         host_version: '1.2.3',
+        platform: 'mcp',
         $process_person_profile: false,
         $geoip_disable: true,
+        $ip: '0.0.0.0',
       },
     });
   });
@@ -116,8 +120,10 @@ describe('capture', () => {
         'host',
         'host_name',
         'host_version',
+        'platform',
         '$process_person_profile',
         '$geoip_disable',
+        '$ip',
       ].sort()
     );
     expect(JSON.stringify(body)).not.toMatch(/abcdefghij|https:/);

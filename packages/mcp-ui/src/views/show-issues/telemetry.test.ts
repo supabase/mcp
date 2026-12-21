@@ -41,8 +41,10 @@ function sentOwn<E extends Event>(
     host,
     host_name,
     host_version,
+    platform,
     $process_person_profile,
     $geoip_disable,
+    $ip,
     ...own
   } = sentBody(fetch).properties;
   return own;
@@ -92,8 +94,10 @@ describe('issues events', () => {
         'host',
         'host_name',
         'host_version',
+        'platform',
         '$process_person_profile',
         '$geoip_disable',
+        '$ip',
       ].sort()
     );
     expect(JSON.stringify(body)).not.toMatch(/secret_table|abcdefghij|https:/);
