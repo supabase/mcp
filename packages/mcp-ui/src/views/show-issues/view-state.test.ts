@@ -179,6 +179,41 @@ describe('view state', () => {
       ).toBe(1);
     });
 
+    it('keeps the selection that was sent until the handoff settles', () => {
+      const original = { issues: [issue], checks: [], next_cursor: null };
+      const updated = { ...issue, affected_count: 1 };
+      const reviewing = run(initialViewState, deliver(original), toggle, {
+        type: 'review',
+      });
+      const refreshed = run(
+        reviewing.state,
+        { type: 'list', event: { type: 'refresh' } },
+        {
+          type: 'list',
+          event: {
+            type: 'pageLoaded',
+            id: 1,
+            page: { ...original, issues: [updated] },
+            dropped: 0,
+          },
+        }
+      );
+      expect(active(refreshed.state).selection).toBe(
+        active(reviewing.state).selection
+      );
+      expect(refreshed.effects).toEqual([]);
+
+      const sent = run(refreshed.state, { type: 'sent' });
+      expect(active(sent.state).selection).toBe(emptySelection);
+      const failed = run(refreshed.state, {
+        type: 'sendFailed',
+        message: 'Refused',
+      });
+      expect(active(failed.state).selection.get(issueKey(issue))).toEqual(
+        updated
+      );
+    });
+
     it('keeps the selection when the send fails', () => {
       const { state, effects } = run(sending, {
         type: 'sendFailed',

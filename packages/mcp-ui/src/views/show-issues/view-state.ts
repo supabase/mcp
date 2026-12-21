@@ -23,6 +23,7 @@ import {
 import { type IssueSummary, issueKey } from './issues-schema';
 import {
   emptySelection,
+  refreshSelection,
   type Selection,
   type SelectionEvent,
   selectionReducer,
@@ -160,11 +161,28 @@ const activeTransition: Transition<
       if (!next) return null;
       // A reload starts at the first view page.
       const restarted = event.event.type === 'refresh';
+      const { listing } = next.state;
       const entered: ActiveState = {
         ...state,
         list: next.state,
         page: restarted ? 0 : state.page,
       };
+      if (event.event.type === 'pageLoaded' && listing.status === 'ready') {
+        const { handoff, selection } = state;
+        if (handoff.status === 'sending') {
+          // Keep the shared selection in sync with the message in flight.
+          // Later pages can update other summaries before it settles.
+          entered.handoff = {
+            ...handoff,
+            pendingSelection: refreshSelection(
+              handoff.pendingSelection ?? selection,
+              listing.items
+            ),
+          };
+        } else {
+          entered.selection = refreshSelection(selection, listing.items);
+        }
+      }
       return { state: entered, effects: next.effects };
     }
     case 'reframed': {
@@ -230,6 +248,7 @@ const activeTransition: Transition<
       return {
         state: {
           ...state,
+          selection: state.handoff.pendingSelection ?? state.selection,
           handoff: { status: 'failed', message: event.message },
         },
       };

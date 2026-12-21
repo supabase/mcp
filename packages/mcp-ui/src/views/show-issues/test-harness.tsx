@@ -133,8 +133,9 @@ export function renderView({
       </AnnouncerProvider>
     </Profiler>
   );
-  const { container, rerender } = render(view());
+  const { container, rerender, unmount } = render(view());
   return {
+    unmount,
     /** Renders again, as when the host sends the view something new. */
     rerender: () => rerender(view()),
     /**
@@ -191,8 +192,12 @@ export const retry = () =>
 /** A promise the test settles itself, for an answer that comes late. */
 export function deferred<T = unknown>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => (resolve = done));
-  return { promise, resolve };
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
 }
 
 /** For `beforeEach`: a host that is loading, with nothing recorded. */
