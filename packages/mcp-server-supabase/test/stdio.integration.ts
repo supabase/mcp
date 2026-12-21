@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import gqlmin from 'gqlmin';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
@@ -362,6 +363,21 @@ describe('stdio', () => {
 
     await expect(setupPromise).rejects.toThrow('Connection closed');
   });
+
+  test('accepts --project-ref and --read-only', async () => {
+    const { client } = await setup({
+      projectId: 'abc',
+      readOnly: true,
+      features: 'account,database',
+    });
+
+    const { tools } = await client.listTools();
+    const names = tools.map((tool) => tool.name);
+
+    expect(names).toContain('execute_sql');
+    expect(names).not.toContain('apply_migration');
+    expect(names).not.toContain('list_projects');
+  });
 });
 
 describe('stdio content-api-url', () => {
@@ -414,5 +430,41 @@ describe('stdio content-api-url', () => {
 
     expect(flagStub.hits.length).toBeGreaterThan(0);
     expect(envStub.hits.length).toBe(0);
+  });
+});
+
+describe('--http', () => {
+  const httpArgs = ['dist/cli.js', '--http', '--port', '0'];
+
+  test.each([
+    { args: ['--project-ref', 'abc'], param: 'project_ref=' },
+    { args: ['--project-ref', ''], param: 'project_ref=' },
+    { args: ['--read-only'], param: 'read_only=' },
+  ])('rejects $args at startup', ({ args, param }) => {
+    // Without the check the server starts and never exits, so the timeout
+    // kills it and leaves a null status.
+    const { status, stderr } = spawnSync('node', [...httpArgs, ...args], {
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+
+    expect(stderr).toContain(`${args[0]} is not supported with --http`);
+    expect(stderr).toContain(param);
+    expect(status).toBe(1);
+  });
+
+  test('starts without them', async () => {
+    const server = spawn('node', httpArgs, { timeout: 10_000 });
+
+    try {
+      let stderr = '';
+      for await (const chunk of server.stderr) {
+        stderr += chunk;
+        if (stderr.includes('listening on')) break;
+      }
+      expect(stderr).toContain('listening on http://127.0.0.1:');
+    } finally {
+      server.kill();
+    }
   });
 });
