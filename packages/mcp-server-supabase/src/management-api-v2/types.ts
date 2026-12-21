@@ -1181,6 +1181,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/organizations/{slug}/billing/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the invoices of an organization
+         * @description Returns the invoices of an organization, newest first, optionally restricted to an invoice date range. Drafts are not listed.
+         *
+         *     Use `page[offset]` and `page[limit]` to navigate pages.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-list-organization-invoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/organizations/{slug}/usage/meters/{meter}": {
         parameters: {
             query?: never;
@@ -5288,6 +5312,103 @@ export interface components {
                         effective_to: string | null;
                     }[];
                 };
+            };
+        };
+        V2ListOrganizationInvoicesResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "invoice";
+                /** @description Invoice ID. */
+                id: string;
+                attributes: {
+                    /** @example D3A8F1B2-0001 */
+                    invoice_number: string;
+                    /** @enum {string} */
+                    status: "open" | "issued" | "paid" | "uncollectible" | "void";
+                    /** Format: date-time */
+                    invoice_date: string;
+                    /** Format: date-time */
+                    due_date: string | null;
+                    /**
+                     * @description Amount before discounts and taxes. Decimal string in USD.
+                     * @example 25.00
+                     */
+                    subtotal: string;
+                    /**
+                     * @description Amount after discounts and taxes. Decimal string in USD.
+                     * @example 27.50
+                     */
+                    total: string;
+                    /**
+                     * @description Amount left to pay after credits and the customer balance. Decimal string in USD.
+                     * @example 27.50
+                     */
+                    amount_due: string;
+                    /**
+                     * @description Prepaid credits applied to the invoice. Decimal string in USD.
+                     * @example 0.00
+                     */
+                    prepaid_credits_applied: string;
+                    /**
+                     * @description Amount refunded. Decimal string in USD.
+                     * @example 0.00
+                     */
+                    amount_refunded: string;
+                    /**
+                     * @description Credit notes applied to the invoice. Decimal string in USD.
+                     * @example 0.00
+                     */
+                    credit_notes_applied: string;
+                    /** @description Whether a payment of the invoice was attempted, successfully or not. */
+                    payment_attempted: boolean;
+                    /** @description Whether a payment of the invoice was started and has not completed or failed yet. */
+                    payment_is_processing: boolean;
+                    /** @description Card of the latest succeeded payment of the invoice, or null when it was not paid by card. */
+                    payment_details: {
+                        /** @enum {string} */
+                        type: "card";
+                        card: {
+                            /** @example visa */
+                            brand: string;
+                            /** @example 12 */
+                            exp_month: number;
+                            /** @example 2028 */
+                            exp_year: number;
+                            /** @example 4242 */
+                            last4: string;
+                            /** @example credit */
+                            funding: string;
+                            fingerprint: string | null;
+                            /** @example US */
+                            country: string | null;
+                        };
+                    } | null;
+                };
+            }[];
+            links: {
+                /**
+                 * @description URL path to the first page if available.
+                 * @example /v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=0
+                 */
+                first?: string | null;
+                /**
+                 * @description URL path to the previous page.
+                 * @example /v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=0
+                 */
+                prev: string | null;
+                /**
+                 * @description URL path to the next page.
+                 * @example /v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=20
+                 */
+                next: string | null;
+                /**
+                 * @description URL path to the last page if available.
+                 * @example /v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=30
+                 */
+                last?: string | null;
             };
         };
         V2GetOrganizationUsageMeterResponse_Output: {
@@ -10173,6 +10294,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["V2GetBillingSubscriptionResponse_Output"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-list-organization-invoices": {
+        parameters: {
+            query?: {
+                page?: {
+                    /**
+                     * @description Offset for offset-based pagination.
+                     *
+                     *     Offset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend.
+                     * @default 0
+                     */
+                    offset?: string;
+                    /**
+                     * @description Up to how many records to return.
+                     * @default 20
+                     */
+                    limit?: string;
+                };
+                /** @description Only invoices with an invoice date at or after this ISO 8601 timestamp with offset. */
+                start_at?: string;
+                /** @description Only invoices with an invoice date before this ISO 8601 timestamp with offset. */
+                end_at?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ListOrganizationInvoicesResponse_Output"];
                 };
             };
             /** @description Unauthorized */

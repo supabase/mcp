@@ -4805,6 +4805,7 @@ export interface components {
             entrypoint_path?: string;
             import_map_path?: string;
             ezbr_sha256?: string;
+            source_sha256?: string;
         }[];
         BulkUpdateFunctionResponse_Output: {
             functions: {
