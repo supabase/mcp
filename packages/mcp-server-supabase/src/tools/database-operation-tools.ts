@@ -278,15 +278,20 @@ async function runQueryForView(
   projectId: string,
   sql: string
 ): Promise<QueryRunResult> {
+  // One row past the cap, so a longer result is known to be cut. A query with
+  // its own LIMIT is left as it is: the slice below still caps it. Comments go
+  // first, as a trailing `-- comment` would stop the limit being added (and
+  // would swallow it if it were).
+  const query = applyRowLimit(withoutComments(sql), SHOW_QUERY_ROW_LIMIT + 1);
   // The view shows one result, and read-only is enforced per statement by
   // the platform, so a second statement is never run.
-  if (hasMultipleSqlStatements(sql)) {
+  if (hasMultipleSqlStatements(query)) {
     throw new Error(
       'Only one SQL statement can be shown at a time. Remove the extra statements.'
     );
   }
   // A single `do` or `call` is one statement too, and can run anything.
-  if (!startsLikeReadQuery(sql)) {
+  if (!startsLikeReadQuery(query)) {
     throw new Error(
       'Only a read query can be shown. It must start with select, with, values, table, show or explain.'
     );
@@ -295,11 +300,7 @@ async function runQueryForView(
   let rows: Record<string, unknown>[];
   try {
     rows = await database.executeSql<Record<string, unknown>>(projectId, {
-      // One row past the cap, so a longer result is known to be cut. A query
-      // with its own LIMIT is left as it is: the slice below still caps it.
-      // Comments go first, as a trailing `-- comment` would stop the limit
-      // being added (and would swallow it if it were).
-      query: applyRowLimit(withoutComments(sql), SHOW_QUERY_ROW_LIMIT + 1),
+      query,
       read_only: true,
       max_result_bytes: SHOW_QUERY_MAX_RESULT_BYTES,
     });
