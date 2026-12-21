@@ -54,6 +54,18 @@ export function hasMultipleSqlStatements(sql: string): boolean {
 }
 
 /**
+ * Whether the SQL starts like a read query: `select`, `with`, `values`,
+ * `table`, `show` or `explain` (after comments and any opening parentheses,
+ * as in `(select 1) union (select 2)`). A `do` or `call` is a single
+ * statement that can still run anything, so it is not one.
+ */
+export function startsLikeReadQuery(sql: string): boolean {
+  return /^[\s(]*(?:select|with|values|table|show|explain)\b/i.test(
+    withoutComments(sql)
+  );
+}
+
+/**
  * Appends `limit <n>` to a single `select` (or read-only `with` query) that
  * doesn't already limit its rows. Anything it can't reason about safely
  * (multiple statements, comments, writes, or any LIMIT/FETCH token) is

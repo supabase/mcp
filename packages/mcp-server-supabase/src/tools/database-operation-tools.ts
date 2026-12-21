@@ -44,6 +44,7 @@ import { isDestructiveSql } from './destructive-sql.js';
 import {
   applyRowLimit,
   hasMultipleSqlStatements,
+  startsLikeReadQuery,
   withoutComments,
 } from './notebook-cells.js';
 import {
@@ -282,6 +283,12 @@ async function runQueryForView(
   if (hasMultipleSqlStatements(sql)) {
     throw new Error(
       'Only one SQL statement can be shown at a time. Remove the extra statements.'
+    );
+  }
+  // A single `do` or `call` is one statement too, and can run anything.
+  if (!startsLikeReadQuery(sql)) {
+    throw new Error(
+      'Only a read query can be shown. It must start with select, with, values, table, show or explain.'
     );
   }
   const startedAt = Date.now();

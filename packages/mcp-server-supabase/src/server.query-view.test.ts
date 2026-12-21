@@ -82,7 +82,10 @@ describe('show_query', () => {
       .spyOn(platform.database!, 'executeSql')
       .mockResolvedValue([]);
 
-    await show(client, { project_id: project.id, sql: 'delete from users' });
+    await show(client, {
+      project_id: project.id,
+      sql: 'with d as (delete from users returning *) select * from d',
+    });
 
     expect(executeSql.mock.calls[0]?.[1]).toMatchObject({ read_only: true });
   });
@@ -112,6 +115,43 @@ describe('show_query', () => {
     // semicolons inside a string are not statement breaks.
     await show(client, { project_id: project.id, sql: "select ';' as x;" });
     expect(executeSql).toHaveBeenCalledTimes(1);
+  });
+
+  test('only shows read queries, in both tools, before running any SQL', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    const executeSql = vi
+      .spyOn(platform.database!, 'executeSql')
+      .mockResolvedValue([{ x: 1 }]);
+
+    for (const name of ['show_query', 'app_run_query']) {
+      for (const sql of [
+        'do $$ begin perform 1; end $$',
+        'call refresh_orders()',
+        'insert into users default values',
+        'create table t (id int)',
+      ]) {
+        const result = await callModernTool(client, {
+          name,
+          arguments: { project_id: project.id, sql },
+        });
+        expect(result, `${name}: ${sql}`).toMatchObject({ isError: true });
+      }
+    }
+    expect(executeSql).not.toHaveBeenCalled();
+
+    for (const sql of [
+      'select 1',
+      '  -- note\n  WITH t AS (select 1) select * from t',
+      'values (1), (2)',
+      'table users',
+      'show search_path',
+      'explain select 1',
+      '(select 1) union (select 2)',
+    ]) {
+      await show(client, { project_id: project.id, sql });
+    }
+    expect(executeSql).toHaveBeenCalledTimes(7);
   });
 
   test('sends at most the row limit and says the rest were dropped', async () => {
@@ -256,7 +296,10 @@ describe('show_query', () => {
 
     const result = await callModernTool(client, {
       name: 'app_run_query',
-      arguments: { project_id: project.id, sql: 'delete from users' },
+      arguments: {
+        project_id: project.id,
+        sql: 'with d as (delete from users returning *) select * from d',
+      },
     });
     if (isInputRequiredResult(result)) throw new Error('expected a result');
     expect(result._meta?.[VIEW_DATA_META_KEY]).toMatchObject({
