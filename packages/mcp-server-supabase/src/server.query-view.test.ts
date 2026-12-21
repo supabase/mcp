@@ -107,6 +107,8 @@ describe('show_query', () => {
           arguments: { project_id: project.id, sql },
         });
         expect(result, `${name}: ${sql}`).toMatchObject({ isError: true });
+        // The caller sent it, so hosts must not read it as a server fault.
+        expect(JSON.stringify(result.content)).toContain('ToolCallerError');
       }
     }
     expect(executeSql).not.toHaveBeenCalled();
@@ -136,6 +138,8 @@ describe('show_query', () => {
           arguments: { project_id: project.id, sql },
         });
         expect(result, `${name}: ${sql}`).toMatchObject({ isError: true });
+        // The caller sent it, so hosts must not read it as a server fault.
+        expect(JSON.stringify(result.content)).toContain('ToolCallerError');
       }
     }
     expect(executeSql).not.toHaveBeenCalled();
@@ -263,6 +267,7 @@ describe('show_query', () => {
       expect(JSON.stringify(result.content)).toContain(
         'Select fewer columns, or add a smaller LIMIT.'
       );
+      expect(JSON.stringify(result.content)).toContain('ToolCallerError');
       expect(result._meta?.[VIEW_DATA_META_KEY]).toBeUndefined();
     }
   );

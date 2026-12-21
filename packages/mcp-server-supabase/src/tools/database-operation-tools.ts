@@ -286,13 +286,13 @@ async function runQueryForView(
   // The view shows one result, and read-only is enforced per statement by
   // the platform, so a second statement is never run.
   if (hasMultipleSqlStatements(query)) {
-    throw new Error(
+    throw new ToolCallerError(
       'Only one SQL statement can be shown at a time. Remove the extra statements.'
     );
   }
   // A single `do` or `call` is one statement too, and can run anything.
   if (!startsLikeReadQuery(query)) {
-    throw new Error(
+    throw new ToolCallerError(
       'Only a read query can be shown. It must start with select, with, values, table, show or explain.'
     );
   }
@@ -314,8 +314,9 @@ async function runQueryForView(
       'name' in error &&
       error.name === 'ResultTooLargeError'
     ) {
-      throw new Error(
-        'The result is too large to show. Select fewer columns, or add a smaller LIMIT.'
+      throw new ToolCallerError(
+        'The result is too large to show. Select fewer columns, or add a smaller LIMIT.',
+        { cause: error }
       );
     }
     throw error;
