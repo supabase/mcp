@@ -98,7 +98,7 @@ const refreshTriggerSchema = z.enum(['user', 'agent']);
 export type RefreshTrigger = z.output<typeof refreshTriggerSchema>;
 
 export const issuesEvents = {
-  mcp_app_followup_sent: z.object({
+  mcp_app_followup_submitted: z.object({
     action: z.literal('review_selected'),
     outcome: z.enum(['sent', 'refused', 'invalid']),
     /** The number of issues sent: the selection. */
@@ -113,13 +113,13 @@ export const issuesEvents = {
     /** The display mode when the review was sent. */
     display_mode: displayModeSchema.optional(),
   }),
-  mcp_app_view_refreshed: z.object({
+  mcp_app_view_refresh_completed: z.object({
     trigger: refreshTriggerSchema,
     outcome: z.enum(['success', 'error']),
     /** The display mode when the refresh started. */
     display_mode: displayModeSchema.optional(),
   }),
-  mcp_app_issue_selected: z.object({
+  mcp_app_issue_clicked: z.object({
     lint_name: lintNameSchema,
     category: categorySchema,
     severity: severitySchema,
@@ -146,7 +146,7 @@ export function trackEffect(track: Track<IssuesEvents>, effect: TrackedEffect) {
   switch (effect.type) {
     case 'trackIssueToggle': {
       const { issue } = effect;
-      track('mcp_app_issue_selected', {
+      track('mcp_app_issue_clicked', {
         lint_name: issue.id,
         category: issue.category,
         severity: issue.severity,

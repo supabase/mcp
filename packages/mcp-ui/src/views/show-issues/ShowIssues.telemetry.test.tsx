@@ -55,7 +55,7 @@ describe('ShowIssues', () => {
       click('Review selected (3)');
       await settle();
 
-      expect(tracked('mcp_app_followup_sent')).toEqual([
+      expect(tracked('mcp_app_followup_submitted')).toEqual([
         {
           action: 'review_selected',
           outcome: 'sent',
@@ -78,7 +78,7 @@ describe('ShowIssues', () => {
       click('Review selected (1)');
       await settle();
 
-      expect(tracked('mcp_app_followup_sent')).toEqual([
+      expect(tracked('mcp_app_followup_submitted')).toEqual([
         {
           action: 'review_selected',
           outcome,
@@ -95,7 +95,7 @@ describe('ShowIssues', () => {
 
       fireEvent.click(view.checkbox('Issue 1'));
       expect(screen.queryByRole('button', { name: /^Review/ })).toBeNull();
-      expect(tracked('mcp_app_followup_sent')).toEqual([]);
+      expect(tracked('mcp_app_followup_submitted')).toEqual([]);
     });
 
     it('tracks the Refresh button as a user refresh once it settles', async () => {
@@ -108,10 +108,10 @@ describe('ShowIssues', () => {
       click('Refresh');
       // A second press while the first page loads starts nothing.
       click('Refresh');
-      expect(tracked('mcp_app_view_refreshed')).toEqual([]);
+      expect(tracked('mcp_app_view_refresh_completed')).toEqual([]);
       await settle();
 
-      expect(tracked('mcp_app_view_refreshed')).toEqual([
+      expect(tracked('mcp_app_view_refresh_completed')).toEqual([
         { trigger: 'user', outcome: 'success' },
       ]);
     });
@@ -124,7 +124,7 @@ describe('ShowIssues', () => {
       click('Refresh');
       await settle();
 
-      expect(tracked('mcp_app_view_refreshed')).toEqual([
+      expect(tracked('mcp_app_view_refresh_completed')).toEqual([
         { trigger: 'user', outcome: 'error' },
       ]);
     });
@@ -137,7 +137,7 @@ describe('ShowIssues', () => {
       await callViewTool();
       await settle();
 
-      expect(tracked('mcp_app_view_refreshed')).toEqual([
+      expect(tracked('mcp_app_view_refresh_completed')).toEqual([
         { trigger: 'agent', outcome: 'success' },
       ]);
     });
@@ -165,7 +165,7 @@ describe('ShowIssues', () => {
         await refresh();
         await settle();
 
-        expect(tracked('mcp_app_view_refreshed')).toEqual([
+        expect(tracked('mcp_app_view_refresh_completed')).toEqual([
           { trigger, outcome: 'error' },
         ]);
       }
@@ -188,7 +188,7 @@ describe('ShowIssues', () => {
       click('Refresh');
       await settle();
 
-      expect(tracked('mcp_app_view_refreshed')).toEqual([
+      expect(tracked('mcp_app_view_refresh_completed')).toEqual([
         { trigger: 'user', outcome: 'success' },
       ]);
     });
@@ -207,7 +207,7 @@ describe('ShowIssues', () => {
 
       expect(
         host.tracked
-          .filter((entry) => entry.event === 'mcp_app_view_refreshed')
+          .filter((entry) => entry.event === 'mcp_app_view_refresh_completed')
           .map((entry) => entry.viewInstanceId)
       ).toEqual(['inst-1']);
     });
@@ -227,7 +227,7 @@ describe('ShowIssues', () => {
 
       expect(
         host.tracked
-          .filter((entry) => entry.event === 'mcp_app_followup_sent')
+          .filter((entry) => entry.event === 'mcp_app_followup_submitted')
           .map((entry) => entry.viewInstanceId)
       ).toEqual(['inst-1']);
     });
@@ -266,7 +266,7 @@ describe('ShowIssues', () => {
       fireEvent.click(view.checkbox('Issue 1'));
       click('Clear');
 
-      expect(tracked('mcp_app_issue_selected')).toEqual([
+      expect(tracked('mcp_app_issue_clicked')).toEqual([
         {
           lint_name: 'check_01',
           category: 'performance',
@@ -293,9 +293,9 @@ describe('ShowIssues', () => {
         },
       ]);
       expect(host.tracked.map((entry) => entry.event)).toEqual([
-        'mcp_app_issue_selected',
-        'mcp_app_issue_selected',
-        'mcp_app_issue_selected',
+        'mcp_app_issue_clicked',
+        'mcp_app_issue_clicked',
+        'mcp_app_issue_clicked',
       ]);
     });
 
@@ -308,7 +308,7 @@ describe('ShowIssues', () => {
       click('Review selected (1)');
       fireEvent.click(view.checkbox('Issue 2'));
 
-      expect(tracked('mcp_app_issue_selected')).toHaveLength(1);
+      expect(tracked('mcp_app_issue_clicked')).toHaveLength(1);
     });
 
     describe('display mode', () => {
@@ -335,10 +335,10 @@ describe('ShowIssues', () => {
             (properties as { display_mode?: string }).display_mode,
           ])
         ).toEqual([
-          ['mcp_app_issue_selected', 'inline'],
-          ['mcp_app_view_refreshed', 'inline'],
-          ['mcp_app_issue_selected', 'fullscreen'],
-          ['mcp_app_followup_sent', 'fullscreen'],
+          ['mcp_app_issue_clicked', 'inline'],
+          ['mcp_app_view_refresh_completed', 'inline'],
+          ['mcp_app_issue_clicked', 'fullscreen'],
+          ['mcp_app_followup_submitted', 'fullscreen'],
         ]);
       });
 
@@ -361,10 +361,10 @@ describe('ShowIssues', () => {
         );
         await settle();
 
-        expect(tracked('mcp_app_followup_sent')).toEqual([
+        expect(tracked('mcp_app_followup_submitted')).toEqual([
           expect.objectContaining({ display_mode: 'inline' }),
         ]);
-        expect(tracked('mcp_app_view_refreshed')).toEqual([
+        expect(tracked('mcp_app_view_refresh_completed')).toEqual([
           expect.objectContaining({ display_mode: 'inline' }),
         ]);
       });

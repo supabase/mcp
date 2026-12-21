@@ -34,22 +34,22 @@ const linkDestinationSchema = z.enum(['studio', 'docs', 'other']);
 
 /** The events every view has, all sent by `useMcpView`. */
 export const generalEvents = {
-  mcp_app_view_mounted: z.object({
+  mcp_app_view_exposed: z.object({
     display_mode: displayModeSchema.optional(),
   }),
   /**
    * The host shows the view in a new mode. Not sent for the mode the view
-   * opens in, which `mcp_app_view_mounted` carries.
+   * opens in, which `mcp_app_view_exposed` carries.
    */
-  mcp_app_display_mode_changed: z.object({
+  mcp_app_display_mode_updated: z.object({
     from: displayModeSchema,
     to: displayModeSchema,
     source: displayModeSourceSchema,
   }),
   /** The expand button's request came back with the mode unchanged. */
-  mcp_app_display_mode_declined: z.object({}),
+  mcp_app_display_mode_update_failed: z.object({}),
   /** The user asked to open a link; not confirmation that the host did. */
-  mcp_app_link_requested: z.object({
+  mcp_app_link_clicked: z.object({
     destination: linkDestinationSchema,
     display_mode: displayModeSchema.optional(),
   }),

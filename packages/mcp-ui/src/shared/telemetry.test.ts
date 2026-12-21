@@ -58,7 +58,7 @@ describe('capture', () => {
     const fetch = vi.fn().mockResolvedValue(new Response());
     capture(
       CONTEXT,
-      'mcp_app_link_requested',
+      'mcp_app_link_clicked',
       { destination: 'docs', display_mode: 'inline' },
       { fetch, now: NOW }
     );
@@ -72,7 +72,7 @@ describe('capture', () => {
     });
     expect(sentBody(fetch)).toStrictEqual({
       api_key: 'phc_key',
-      event: 'mcp_app_link_requested',
+      event: 'mcp_app_link_clicked',
       distinct_id: 'inst-1',
       timestamp: '2026-01-02T03:04:05.000Z',
       properties: {
@@ -99,7 +99,7 @@ describe('capture', () => {
       url: 'https://supabase.com/dashboard/project/abcdefghijklmnopqrst',
       project_ref: 'abcdefghijklmnopqrst',
     };
-    capture(CONTEXT, 'mcp_app_link_requested', properties, {
+    capture(CONTEXT, 'mcp_app_link_clicked', properties, {
       fetch,
       now: NOW,
     });
@@ -133,13 +133,13 @@ describe('capture', () => {
     const fetch = vi.fn().mockResolvedValue(new Response());
     capture(
       CONTEXT,
-      'mcp_app_other_view_event' as 'mcp_app_link_requested',
+      'mcp_app_other_view_event' as 'mcp_app_link_clicked',
       { destination: 'docs' },
       { fetch, now: NOW }
     );
     capture(
       CONTEXT,
-      'toString' as 'mcp_app_link_requested',
+      'toString' as 'mcp_app_link_clicked',
       { destination: 'docs' },
       { fetch, now: NOW }
     );
@@ -196,13 +196,13 @@ describe('capture', () => {
       [...Object.keys(generalEvents), 'test_event'].sort()
     );
     // @ts-expect-error A view can't redeclare a general event.
-    viewEvents({ mcp_app_view_mounted: z.object({}) });
+    viewEvents({ mcp_app_view_exposed: z.object({}) });
   });
 
   describe('general events', () => {
     it('sends a display mode change, and drops a mode or source it does not know', () => {
       expect(
-        sentOwn(CONTEXT, 'mcp_app_display_mode_changed', {
+        sentOwn(CONTEXT, 'mcp_app_display_mode_updated', {
           from: 'inline',
           to: 'fullscreen',
           source: 'expand_button',
@@ -213,7 +213,7 @@ describe('capture', () => {
         source: 'expand_button',
       });
       expect(
-        sentOwn(CONTEXT, 'mcp_app_display_mode_changed', {
+        sentOwn(CONTEXT, 'mcp_app_display_mode_updated', {
           from: unknown('sidebar'),
           to: 'pip',
           source: unknown('auto_request'),
@@ -223,7 +223,7 @@ describe('capture', () => {
 
     it('sends a declined expand with no properties of its own', () => {
       expect(
-        sentOwn(CONTEXT, 'mcp_app_display_mode_declined', {
+        sentOwn(CONTEXT, 'mcp_app_display_mode_update_failed', {
           // Structural typing could let one through a variable.
           ...({ mode: 'inline' } as unknown as Record<string, never>),
         })
@@ -232,15 +232,15 @@ describe('capture', () => {
 
     it('drops a link destination it does not know', () => {
       expect(
-        sentOwn(CONTEXT, 'mcp_app_link_requested', {
+        sentOwn(CONTEXT, 'mcp_app_link_clicked', {
           destination: unknown('https://example.com/secret'),
         })
       ).toStrictEqual({});
     });
 
     it.each([
-      ['mcp_app_view_mounted', {}],
-      ['mcp_app_link_requested', { destination: 'docs' }],
+      ['mcp_app_view_exposed', {}],
+      ['mcp_app_link_clicked', { destination: 'docs' }],
     ] as const)('%s sends a known display mode only', (event, properties) => {
       const send = (display_mode: string) =>
         sentOwn(
@@ -266,7 +266,7 @@ describe('capture', () => {
     const fetch = vi.fn().mockResolvedValue(new Response());
     capture(
       { ...CONTEXT, host: undefined },
-      'mcp_app_view_mounted',
+      'mcp_app_view_exposed',
       {},
       { fetch, now: NOW }
     );
@@ -283,7 +283,7 @@ describe('capture', () => {
     expect(() =>
       capture(
         CONTEXT,
-        'mcp_app_link_requested',
+        'mcp_app_link_clicked',
         { destination: 'docs' },
         { fetch }
       )
@@ -299,7 +299,7 @@ describe('capture', () => {
     expect(() =>
       capture(
         CONTEXT,
-        'mcp_app_link_requested',
+        'mcp_app_link_clicked',
         { destination: 'docs' },
         { fetch: fetch as unknown as typeof globalThis.fetch }
       )

@@ -75,7 +75,7 @@ export type ViewEffect =
   | { type: 'shareSelection'; selection: Selection }
   /**
    * The user ticked or unticked `issue`, which is now `selected`, leaving
-   * `selectedCount` selected. Where `mcp_app_issue_selected` is tracked.
+   * `selectedCount` selected. Where `mcp_app_issue_clicked` is tracked.
    */
   | {
       type: 'trackIssueToggle';

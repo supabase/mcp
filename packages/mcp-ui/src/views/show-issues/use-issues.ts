@@ -216,7 +216,7 @@ export function useIssues(
     // by the time it settles.
     const trackReview = snapshotTrack();
     const followup = (outcome: 'sent' | 'refused' | 'invalid') =>
-      trackReview('mcp_app_followup_sent', {
+      trackReview('mcp_app_followup_submitted', {
         action: 'review_selected',
         outcome,
         selected_count: issues.length,
@@ -360,7 +360,7 @@ export function useIssues(
       // A page none of whose checks could be read fails the reload too.
       const loaded =
         outcome.type === 'pageLoaded' && !noChecksRead(outcome.page.checks);
-      trackRefresh('mcp_app_view_refreshed', {
+      trackRefresh('mcp_app_view_refresh_completed', {
         trigger,
         outcome: loaded ? 'success' : 'error',
       });

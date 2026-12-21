@@ -56,7 +56,7 @@ describe('useMcpView', () => {
       const fetch = stubFetch();
       const { result } = view({ openLinks: {} });
       deliver(opened('inst-1', null));
-      result.current.track('mcp_app_link_requested', { destination: 'docs' });
+      result.current.track('mcp_app_link_clicked', { destination: 'docs' });
       result.current.openLink?.('https://supabase.com/docs');
       expect(fetch).not.toHaveBeenCalled();
     });
@@ -65,7 +65,7 @@ describe('useMcpView', () => {
       const fetch = stubFetch();
       const { result } = view();
       deliver(opened(undefined));
-      result.current.track('mcp_app_link_requested', { destination: 'docs' });
+      result.current.track('mcp_app_link_clicked', { destination: 'docs' });
       expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -91,7 +91,7 @@ describe('useMcpView', () => {
       rerender();
       expect(bodies(fetch)).toEqual([
         expect.objectContaining({
-          event: 'mcp_app_view_mounted',
+          event: 'mcp_app_view_exposed',
           distinct_id: 'inst-1',
           properties: expect.objectContaining({
             display_mode: 'inline',
@@ -122,7 +122,7 @@ describe('useMcpView', () => {
 
       expect(bodies(fetch)).toEqual([
         expect.objectContaining({
-          event: 'mcp_app_view_mounted',
+          event: 'mcp_app_view_exposed',
           properties: expect.objectContaining({ display_mode: 'inline' }),
         }),
       ]);
@@ -153,8 +153,8 @@ describe('useMcpView', () => {
       deliver(opened('inst-2'));
       expect(result.current.snapshotTrack).toBe(snapshotTrack);
       fetch.mockClear();
-      snapshot('mcp_app_link_requested', { destination: 'docs' });
-      result.current.track('mcp_app_link_requested', { destination: 'docs' });
+      snapshot('mcp_app_link_clicked', { destination: 'docs' });
+      result.current.track('mcp_app_link_clicked', { destination: 'docs' });
 
       expect(bodies(fetch).map((body) => body.distinct_id)).toEqual([
         'inst-1',
@@ -177,7 +177,7 @@ describe('useMcpView', () => {
         kind: 'a';
       });
       result.current.track('test_picked', { kind: 'b' as 'a' });
-      result.current.track('mcp_app_link_requested', { destination: 'docs' });
+      result.current.track('mcp_app_link_clicked', { destination: 'docs' });
       // @ts-expect-error Not a value of the event's schema.
       result.current.track('test_picked', { kind: 'c' });
 
@@ -190,7 +190,7 @@ describe('useMcpView', () => {
       ).toEqual([
         { event: 'test_picked', kind: 'a' },
         { event: 'test_picked' },
-        { event: 'mcp_app_link_requested', destination: 'docs' },
+        { event: 'mcp_app_link_clicked', destination: 'docs' },
         { event: 'test_picked' },
       ]);
       expect(bodies(fetch)[0]!.properties).not.toHaveProperty('note');
@@ -210,7 +210,7 @@ describe('useMcpView', () => {
         cached: false,
       });
       // @ts-expect-error Likewise, through a snapshot.
-      result.current.snapshotTrack()('mcp_app_issue_selected', {});
+      result.current.snapshotTrack()('mcp_app_issue_clicked', {});
       expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -237,9 +237,9 @@ describe('useMcpView', () => {
       expect(sdk.app.openLink).toHaveBeenCalledTimes(3);
       const sent = bodies(fetch);
       expect(sent.map((body) => body.event)).toEqual([
-        'mcp_app_link_requested',
-        'mcp_app_link_requested',
-        'mcp_app_link_requested',
+        'mcp_app_link_clicked',
+        'mcp_app_link_clicked',
+        'mcp_app_link_clicked',
       ]);
       expect(sent.map((body) => body.properties.destination)).toEqual([
         'studio',
@@ -259,7 +259,7 @@ describe('useMcpView', () => {
       /** The events after the mount, with their own properties. */
       const events = (fetch: ReturnType<typeof vi.fn>) =>
         bodies(fetch)
-          .filter((body) => body.event !== 'mcp_app_view_mounted')
+          .filter((body) => body.event !== 'mcp_app_view_exposed')
           .map(({ event, properties }) => {
             const { from, to, source } = properties;
             return { event, from, to, source };
@@ -280,13 +280,13 @@ describe('useMcpView', () => {
         hostChanges({ displayMode: 'inline' });
         expect(events(fetch)).toEqual([
           {
-            event: 'mcp_app_display_mode_changed',
+            event: 'mcp_app_display_mode_updated',
             from: 'inline',
             to: 'fullscreen',
             source: 'host',
           },
           {
-            event: 'mcp_app_display_mode_changed',
+            event: 'mcp_app_display_mode_updated',
             from: 'fullscreen',
             to: 'inline',
             source: 'host',
@@ -303,7 +303,7 @@ describe('useMcpView', () => {
 
         expect(bodies(fetch)).toEqual([
           expect.objectContaining({
-            event: 'mcp_app_view_mounted',
+            event: 'mcp_app_view_exposed',
             properties: expect.objectContaining({
               display_mode: 'fullscreen',
             }),
@@ -324,7 +324,7 @@ describe('useMcpView', () => {
         });
         expect(events(fetch)).toEqual([
           {
-            event: 'mcp_app_display_mode_changed',
+            event: 'mcp_app_display_mode_updated',
             from: 'inline',
             to: 'fullscreen',
             source: 'expand_button',
@@ -342,10 +342,10 @@ describe('useMcpView', () => {
 
         await expand(result);
         const sent = bodies(fetch).filter(
-          (body) => body.event !== 'mcp_app_view_mounted'
+          (body) => body.event !== 'mcp_app_view_exposed'
         );
         expect(sent.map((body) => body.event)).toEqual([
-          'mcp_app_display_mode_declined',
+          'mcp_app_display_mode_update_failed',
         ]);
       });
 
@@ -381,7 +381,7 @@ describe('useMcpView', () => {
 
         expect(
           bodies(fetch)
-            .filter((body) => body.event === 'mcp_app_link_requested')
+            .filter((body) => body.event === 'mcp_app_link_clicked')
             .map((body) => body.properties.display_mode)
         ).toEqual(['inline', 'fullscreen', 'inline']);
       });

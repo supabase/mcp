@@ -46,7 +46,7 @@ export const SEND_FAILED_MESSAGE = 'Could not send message to chat.';
 
 /**
  * How a hand-off that failed with `err` ended: `invalid` when the message
- * itself couldn't be sent (`mcp_app_followup_sent`'s outcome), and what the
+ * itself couldn't be sent (`mcp_app_followup_submitted`'s outcome), and what the
  * view says.
  */
 export function handoffFailure(err: unknown): {
