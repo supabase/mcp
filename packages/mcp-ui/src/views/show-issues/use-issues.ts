@@ -38,11 +38,11 @@ import {
   type Reload,
 } from './refresh-tool';
 import { type Selection, selectionContext } from './selection';
-import {
-  type IssuesEvents,
-  type RefreshTrigger,
-  trackEffect,
-} from './telemetry';
+import type {
+  IssuesEvents,
+  RefreshTrigger,
+} from '../../shared/telemetry-constants';
+import { trackEffect } from './telemetry';
 import {
   type Frame,
   initialViewState,

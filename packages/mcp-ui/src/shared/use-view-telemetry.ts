@@ -1,14 +1,8 @@
 import type { App, McpUiDisplayMode } from '@modelcontextprotocol/ext-apps';
 import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-telemetry';
 import { useCallback, useRef, useState } from 'react';
-import {
-  capture,
-  type GeneralEvents,
-  type OwnEvents,
-  type Track,
-  type ViewEvents,
-  viewEvents,
-} from './telemetry';
+import { capture, type Track, type ViewEvents, viewEvents } from './telemetry';
+import type { GeneralEvents, OwnEvents } from './telemetry-constants';
 
 /**
  * What `track` sends with: the telemetry config and view instance from the

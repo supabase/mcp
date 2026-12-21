@@ -7,7 +7,11 @@ import {
   viewEvents,
 } from '../../shared/telemetry';
 import type { IssueSummary } from './issues-schema';
-import { type IssuesEvents, issuesEvents, trackEffect } from './telemetry';
+import {
+  type IssuesEvents,
+  issuesEvents,
+} from '../../shared/telemetry-constants';
+import { trackEffect } from './telemetry';
 
 const CONTEXT: TelemetryContext<ViewEvents<IssuesEvents>> = {
   events: viewEvents(issuesEvents),

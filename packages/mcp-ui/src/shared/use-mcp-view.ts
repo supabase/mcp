@@ -10,12 +10,8 @@ import type { McpAppsTelemetry } from '@supabase/mcp-server-supabase/apps-teleme
 import { useEffect, useRef, useState } from 'react';
 import { callTool as callServerTool, type CallTool } from './call-tool';
 import { type SendMessage, sendMessage } from './send-message';
-import {
-  linkDestination,
-  type OwnEvents,
-  type Track,
-  type ViewEvents,
-} from './telemetry';
+import { linkDestination, type Track, type ViewEvents } from './telemetry';
+import type { OwnEvents } from './telemetry-constants';
 import {
   parseToolResult,
   readTelemetryConfig,

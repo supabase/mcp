@@ -2,13 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
   capture,
-  type EventSchemas,
-  generalEvents,
   linkDestination,
   normalizeHost,
   type TelemetryContext,
   viewEvents,
 } from './telemetry';
+import { type EventSchemas, generalEvents } from './telemetry-constants';
 
 const CONTEXT: TelemetryContext = {
   events: generalEvents,

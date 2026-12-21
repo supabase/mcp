@@ -1,16 +1,12 @@
 /**
- * The issues view's own product events, which `useMcpView` sends with the
- * general ones (see `shared/telemetry.ts`). Never a title, description or
- * affected object: an issue goes out only as its lint name (when known),
- * category and severity.
+ * What the issues view's product events (see
+ * `shared/telemetry-constants.ts`) need: the lint-name allowlist and the
+ * effect that sends them. Never a title, description or affected object: an
+ * issue goes out only as its lint name (when known), category and severity.
  */
 import { z } from 'zod';
-import {
-  displayModeSchema,
-  type OwnEvents,
-  type Track,
-} from '../../shared/telemetry';
-import { categorySchema, count, severitySchema } from './issues-schema';
+import type { Track } from '../../shared/telemetry';
+import type { IssuesEvents } from '../../shared/telemetry-constants';
 import type { ViewEffect } from './view-state';
 
 /**
@@ -86,53 +82,12 @@ export const KNOWN_LINT_NAMES: ReadonlySet<string> = new Set([
 export const REDACTED_LINT_NAME = '<redacted>';
 
 /** A lint name as sent: `REDACTED_LINT_NAME` unless in `KNOWN_LINT_NAMES`. */
-const lintNameSchema = z
+export const lintNameSchema = z
   .string()
   .catch(REDACTED_LINT_NAME)
   .transform((name) =>
     KNOWN_LINT_NAMES.has(name) ? name : REDACTED_LINT_NAME
   );
-
-/** Who asked the issues view to refresh: the user's button or the model. */
-const refreshTriggerSchema = z.enum(['user', 'agent']);
-export type RefreshTrigger = z.output<typeof refreshTriggerSchema>;
-
-export const issuesEvents = {
-  mcp_app_followup_submitted: z.object({
-    action: z.literal('review_selected'),
-    outcome: z.enum(['sent', 'refused', 'invalid']),
-    /** The number of issues sent: the selection. */
-    selected_count: count,
-    /**
-     * The advisor lint names (e.g. `rls_disabled_in_public`), de-duplicated
-     * once unknown ones are each sent as `REDACTED_LINT_NAME`.
-     */
-    lint_names: z
-      .array(lintNameSchema)
-      .transform((names) => [...new Set(names)]),
-    /** The display mode when the review was sent. */
-    display_mode: displayModeSchema.optional(),
-  }),
-  mcp_app_view_refresh_completed: z.object({
-    trigger: refreshTriggerSchema,
-    outcome: z.enum(['success', 'error']),
-    /** The display mode when the refresh started. */
-    display_mode: displayModeSchema.optional(),
-  }),
-  mcp_app_issue_clicked: z.object({
-    lint_name: lintNameSchema,
-    category: categorySchema,
-    severity: severitySchema,
-    affected_count: count,
-    /** Selection size after the toggle. */
-    selected_count: count,
-    /** Whether the issue is selected now. */
-    selected: z.boolean(),
-    display_mode: displayModeSchema.optional(),
-  }),
-} satisfies OwnEvents;
-
-export type IssuesEvents = typeof issuesEvents;
 
 /** The view machine's effects that are product events. */
 export type TrackedEffect = Extract<ViewEffect, { type: 'trackIssueToggle' }>;
