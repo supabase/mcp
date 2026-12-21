@@ -4,7 +4,11 @@
  * layout, `presentAppending`), so no component reads the machine's states.
  * Pure.
  */
-import type { IssueCheck, IssueSummary } from './issues-schema';
+import {
+  type IssueCheck,
+  type IssueSummary,
+  OUT_OF_STEP_MESSAGE,
+} from './issues-schema';
 import {
   type Listing,
   pageWindow,
@@ -154,6 +158,30 @@ function noticesOf(listing: Ready): ListModel['notices'] {
   };
 }
 
+/** The same empty state is shown in the list and announced to screen readers. */
+export const emptyMessage = (incompleteChecks: boolean) =>
+  incompleteChecks
+    ? 'No issues found in the checks that could be read.'
+    : 'No issues found';
+
+/** No readable rows left, in either layout. Dropped rows still mean issues exist. */
+function emptyRows({
+  dropped,
+  unreadChecks,
+}: ListModel['notices']): Pick<ListModel, 'content' | 'announce' | 'alert'> {
+  if (dropped) {
+    return {
+      content: { status: 'failed', message: OUT_OF_STEP_MESSAGE },
+      alert: OUT_OF_STEP_MESSAGE,
+    };
+  }
+  const incompleteChecks = unreadChecks.length > 0;
+  return {
+    content: { status: 'empty', incompleteChecks },
+    announce: emptyMessage(incompleteChecks),
+  };
+}
+
 function presentReady(
   listing: Ready,
   page: number,
@@ -163,7 +191,6 @@ function presentReady(
   const visible = pageWindow(listing, page, pageSize);
   const { rows } = visible;
   const notices = noticesOf(listing);
-  const { unreadChecks } = notices;
   const range =
     rows.status === 'ready' && rows.items.length > 0
       ? rangeLabel(visible.start, rows.items.length, total)
@@ -198,14 +225,7 @@ function presentReady(
       };
     case 'ready':
       return rows.items.length === 0
-        ? {
-            ...base,
-            content: {
-              status: 'empty',
-              incompleteChecks: unreadChecks.length > 0,
-            },
-            announce: 'No issues found',
-          }
+        ? { ...base, ...emptyRows(notices) }
         : {
             ...base,
             content: { status: 'ready', items: rows.items },
@@ -265,14 +285,7 @@ export function presentAppending(
     alert: loadMore?.status === 'failed' ? loadMore.message : undefined,
   };
   if (items.length === 0 && !loadMore) {
-    return {
-      ...base,
-      content: {
-        status: 'empty',
-        incompleteChecks: notices.unreadChecks.length > 0,
-      },
-      announce: 'No issues found',
-    };
+    return { ...base, ...emptyRows(notices) };
   }
   return {
     ...base,
