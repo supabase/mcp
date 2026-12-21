@@ -158,7 +158,7 @@ describe('show_query', () => {
   test('keeps the rows that fit in the size budget and marks the result truncated', async () => {
     const { project } = await createProjectFixture();
     const { client, platform } = await setup();
-    const row = { blob: 'x'.repeat(1_000_000) };
+    const row = { blob: 'x'.repeat(30_000) };
     vi.spyOn(platform.database!, 'executeSql').mockResolvedValue(
       Array.from({ length: 8 }, () => row)
     );
@@ -173,16 +173,16 @@ describe('show_query', () => {
       truncated: boolean;
     };
     expect(result.isError).toBeFalsy();
-    expect(data.rows).toHaveLength(4);
+    expect(data.rows).toHaveLength(3);
     expect(data.truncated).toBe(true);
-    expect(JSON.stringify(result.content)).toContain('first 4');
+    expect(JSON.stringify(result.content)).toContain('first 3');
   });
 
   test('sends no rows, marked truncated, when the first row is over the budget', async () => {
     const { project } = await createProjectFixture();
     const { client, platform } = await setup();
     vi.spyOn(platform.database!, 'executeSql').mockResolvedValue([
-      { blob: 'x'.repeat(5_100_000) },
+      { blob: 'x'.repeat(100_100) },
     ]);
 
     const result = await show(client, {
@@ -209,7 +209,7 @@ describe('show_query', () => {
       const { client, platform } = await setup();
       // A platform that buffers results throws at `max_result_bytes`, instead
       // of returning the rows it had read.
-      const tooLarge = new Error('Result exceeds 5000000 bytes.');
+      const tooLarge = new Error('Result exceeds 100000 bytes.');
       tooLarge.name = 'ResultTooLargeError';
       vi.spyOn(platform.database!, 'executeSql').mockRejectedValue(tooLarge);
 

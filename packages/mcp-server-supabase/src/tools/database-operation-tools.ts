@@ -264,7 +264,7 @@ const executeSqlOutputSchema = z.object({
 const showQueryOutputSchema = z.object({});
 
 /** Most bytes of JSON rows `show_query` sends to its view. */
-const SHOW_QUERY_MAX_RESULT_BYTES = 5_000_000;
+const SHOW_QUERY_MAX_RESULT_BYTES = 100_000;
 
 /**
  * Runs SQL for a query view, read-only whatever the server's mode: the view
