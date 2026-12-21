@@ -7,5 +7,6 @@
 /packages/mcp-server-supabase/src/management-api/types.ts @supabase/ai @supabase-oss
 /packages/mcp-server-supabase/src/management-api-v2/types.ts @supabase/ai @supabase-oss
 
-# Growth Eng owns the product event names and properties the views send.
+# Growth Eng owns the product event names, properties and view names the views send.
 /packages/mcp-ui/src/**/telemetry.ts @supabase/growth-eng
+/packages/mcp-server-supabase/src/apps/telemetry.ts @supabase/growth-eng
