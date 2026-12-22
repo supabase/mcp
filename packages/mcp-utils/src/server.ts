@@ -587,8 +587,11 @@ export function createMcpServer<Bucket extends string = never, Fact = never>(
                     name,
                     { description, annotations, parameters, _meta },
                   ]) => {
-                    const inputSchema = z.toJSONSchema(parameters, {
+                    // Input mode keeps defaulted parameters optional; .strict() keeps
+                    // the top-level additionalProperties: false that tools/call enforces.
+                    const inputSchema = z.toJSONSchema(parameters.strict(), {
                       target: 'draft-7',
+                      io: 'input',
                     });
 
                     return {

@@ -330,6 +330,43 @@ describe('tools', () => {
     }
   });
 
+  test('tool parameters with defaults are optional in the input schema', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {
+        tool: tool({
+          description: 'A tool with defaulted parameters',
+          annotations: {
+            title: 'Defaults tool',
+            readOnlyHint: true,
+          },
+          parameters: z.object({
+            query: z.string(),
+            schemas: z.array(z.string()).default(['public']),
+            verbose: z.boolean().default(false),
+          }),
+          outputSchema: z.object({ message: z.string() }),
+          execute: async () => {
+            return { message: 'ok' };
+          },
+        }),
+      },
+    });
+
+    const { client } = await setup({ server });
+
+    const { tools } = await client.listTools();
+    const inputSchema = tools[0]!.inputSchema;
+
+    expect(inputSchema.required).toEqual(['query']);
+    expect(inputSchema.additionalProperties).toBe(false);
+    expect(inputSchema.properties).toMatchObject({
+      schemas: { default: ['public'] },
+      verbose: { default: false },
+    });
+  });
+
   test('tool result shaped like ordinary data with a content array is JSON-wrapped, not passed through raw', async () => {
     const server = createMcpServer({
       name: 'test-server',
