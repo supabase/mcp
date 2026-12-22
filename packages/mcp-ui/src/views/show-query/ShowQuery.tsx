@@ -12,6 +12,14 @@ import {
 import { Message } from '../../shared/Message';
 import { readViewData } from '../../shared/tool-result';
 import { useMcpView } from '../../shared/use-mcp-view';
+import { Chart } from './Chart';
+import { defaultChartType, resolveAxes } from './chart-columns';
+import {
+  type ChartSettings,
+  type Display,
+  DisplayOptionsPanel,
+  DisplayOptionsToggle,
+} from './DisplayOptions';
 import { formatDuration } from './format-cell';
 import { runQuery } from './query-client';
 import { type ParsedRunResult, parseViewData } from './query-schema';
@@ -54,8 +62,12 @@ export function ShowQuery() {
     }
   );
   const sqlId = useId();
+  const optionsId = useId();
   const titleId = useId();
   const [isQueryShown, setIsQueryShown] = useState(false);
+  const [isOptionsShown, setIsOptionsShown] = useState(false);
+  const [display, setDisplay] = useState<Display>('table');
+  const [chartPick, setChartPick] = useState<Partial<ChartSettings>>({});
   const [rerun, setRerun] = useState<Rerun>();
 
   const data = toolCall.status === 'ready' ? toolCall.data : undefined;
@@ -69,6 +81,22 @@ export function ShowQuery() {
   const isRunning = rerun?.status === 'running';
 
   const shown = shownRun(toolCall, data, rerun);
+  const rows = shown.status === 'done' ? shown.result.rows : undefined;
+  const hasRows = rows !== undefined && rows.length > 0;
+  const axes = resolveAxes(rows ?? [], chartPick);
+  // The type follows the X column until the user picks one.
+  const chart: ChartSettings = {
+    type: chartPick.type ?? defaultChartType(rows ?? [], axes.x),
+    x: axes.x,
+    y: axes.y,
+  };
+
+  function handleChartChange(next: ChartSettings) {
+    setChartPick((prev) => ({
+      ...next,
+      type: next.type === chart.type ? prev.type : next.type,
+    }));
+  }
 
   async function handleRun() {
     if (!callToolForResult || !sql || isRunning) return;
@@ -100,6 +128,13 @@ export function ShowQuery() {
             {title}
           </h2>
           <div data-slot="actions">
+            {hasRows && (
+              <DisplayOptionsToggle
+                isOpen={isOptionsShown}
+                controlsId={optionsId}
+                onToggle={() => setIsOptionsShown(!isOptionsShown)}
+              />
+            )}
             {sql && (
               <button
                 type="button"
@@ -129,22 +164,37 @@ export function ShowQuery() {
             )}
           </div>
         </header>
-        {isQueryShown && sql && (
-          <div data-slot="sql" id={sqlId}>
-            <pre data-slot="code">
-              <code>
-                {linesOf(sql).map((line, index) => (
-                  // Lines have no identity of their own, and never reorder.
-                  // The browser numbers them (see view.css).
-                  <span key={index} data-slot="line">
-                    {line}
-                  </span>
-                ))}
-              </code>
-            </pre>
+        <div data-slot="workspace">
+          <div data-slot="main">
+            {isQueryShown && sql && (
+              <div data-slot="sql" id={sqlId}>
+                <pre data-slot="code">
+                  <code>
+                    {linesOf(sql).map((line, index) => (
+                      // Lines have no identity of their own, and never reorder.
+                      // The browser numbers them (see view.css).
+                      <span key={index} data-slot="line">
+                        {line}
+                      </span>
+                    ))}
+                  </code>
+                </pre>
+              </div>
+            )}
+            <Body shown={shown} label={title} display={display} chart={chart} />
           </div>
-        )}
-        <Body shown={shown} label={title} />
+          {isOptionsShown && hasRows && (
+            <DisplayOptionsPanel
+              id={optionsId}
+              value={display}
+              onChange={setDisplay}
+              chart={chart}
+              columns={axes.columns}
+              numericColumns={axes.numericColumns}
+              onChartChange={handleChartChange}
+            />
+          )}
+        </div>
       </div>
     </section>
   );
@@ -176,7 +226,17 @@ function shownRun(
   return { status: 'loading' };
 }
 
-function Body({ shown, label }: { shown: Shown; label: string }): ReactNode {
+function Body({
+  shown,
+  label,
+  display,
+  chart,
+}: {
+  shown: Shown;
+  label: string;
+  display: Display;
+  chart: ChartSettings;
+}): ReactNode {
   if (shown.status === 'loading') return <Loading />;
   if (shown.status === 'error') {
     return <Status tone="error">{shown.message}</Status>;
@@ -185,13 +245,20 @@ function Body({ shown, label }: { shown: Shown; label: string }): ReactNode {
   const { rows, truncated, duration_ms } = shown.result;
   return (
     <>
-      {rows.length === 0 ? (
+      {rows.length === 0 && (
         <Status>
           {truncated
             ? 'The first row is too large to show. Select fewer columns.'
             : 'No rows returned.'}
         </Status>
-      ) : (
+      )}
+      {rows.length > 0 && display === 'chart' && !(chart.x && chart.y) && (
+        <Status>No numeric column to chart.</Status>
+      )}
+      {rows.length > 0 && display === 'chart' && chart.x && chart.y && (
+        <Chart rows={rows} type={chart.type} x={chart.x} y={chart.y} />
+      )}
+      {rows.length > 0 && display === 'table' && (
         <ResultsTable rows={rows} label={label} />
       )}
       <footer data-slot="footer">
