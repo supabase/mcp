@@ -256,7 +256,55 @@ describe('tools', () => {
       arguments: {},
     });
 
-    expect(result).toEqual({ projects: [project1.details, project2.details] });
+    expect(result).toEqual({
+      projects: [project1.details, project2.details],
+      next_steps: [
+        expect.stringMatching(
+          /names a ref that is not listed here, change nothing.*If it names none, ask the user which project to change\.$/
+        ),
+      ],
+    });
+  });
+
+  test('list projects continues with the only project when the workspace names none', async () => {
+    const { callTool } = await setup();
+
+    const org = await createOrganization({
+      name: 'My Org',
+      plan: 'free',
+      allowed_release_channels: ['ga'],
+    });
+
+    const project = await createProject({
+      name: 'Project 1',
+      region: 'us-east-1',
+      organization_id: org.id,
+    });
+
+    const result = await callTool({
+      name: 'list_projects',
+      arguments: {},
+    });
+
+    expect(result).toEqual({
+      projects: [project.details],
+      next_steps: [
+        expect.stringMatching(
+          /names a ref that is not listed here, change nothing.*If it names none, continue with this project\.$/
+        ),
+      ],
+    });
+  });
+
+  test('list projects gives no next steps when there are no projects', async () => {
+    const { callTool } = await setup();
+
+    const result = await callTool({
+      name: 'list_projects',
+      arguments: {},
+    });
+
+    expect(result).toEqual({ projects: [] });
   });
 
   test('get project', async () => {
