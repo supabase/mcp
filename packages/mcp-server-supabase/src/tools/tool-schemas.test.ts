@@ -51,12 +51,14 @@ describe('createToolSchemas', () => {
     test('only includes tools for specified features', () => {
       const schemas = createToolSchemas({ features: ['database', 'docs'] });
       expect(Object.keys(schemas).sort()).toEqual([
+        'app_run_query',
         'apply_migration',
         'execute_sql',
         'list_extensions',
         'list_migrations',
         'list_tables',
         'search_docs',
+        'show_query',
       ]);
     });
 
@@ -226,11 +228,13 @@ describe('createToolSchemas', () => {
 
       // Only database read tools + docs
       expect(keys).toEqual([
+        'app_run_query',
         'execute_sql',
         'list_extensions',
         'list_migrations',
         'list_tables',
         'search_docs',
+        'show_query',
       ]);
     });
 

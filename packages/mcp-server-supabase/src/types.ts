@@ -30,6 +30,8 @@ export const CURRENT_VIEW_TOOLS = [
   'show_issues',
   'app_paginate_issues',
   'app_get_issue',
+  'show_query',
+  'app_run_query',
 ] as const satisfies readonly (keyof typeof supabaseMcpToolSchemas)[];
 
 export type ViewToolName = (typeof CURRENT_VIEW_TOOLS)[number];
