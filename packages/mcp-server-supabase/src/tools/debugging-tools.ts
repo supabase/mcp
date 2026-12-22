@@ -239,7 +239,13 @@ export function groupAdvisorLints(lints: AdvisorLint[]): GroupedAdvisorLint[] {
       }
     }
 
-    const key = JSON.stringify(shared);
+    const key = JSON.stringify(
+      Object.fromEntries(
+        SHARED_LINT_FIELDS.filter((field) => Object.hasOwn(shared, field)).map(
+          (field) => [field, shared[field]]
+        )
+      )
+    );
 
     const group = groups.get(key);
     if (group) {

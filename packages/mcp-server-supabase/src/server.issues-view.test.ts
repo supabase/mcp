@@ -678,6 +678,65 @@ describe('issues view tools', () => {
     ]);
   });
 
+  test('get_issues and app_get_issue sort and cap affected objects by code unit, not locale', async () => {
+    const cacheKeys = [
+      ...Array.from(
+        { length: 19 },
+        (_, i) => `item_${String(i).padStart(3, '0')}`
+      ),
+      'item_a1',
+      'item_a_2',
+      'item_b0',
+      'item_b1',
+      'item_b2',
+      'item_b3',
+    ];
+    harness.mockServer?.use(
+      http.get(`${API_URL}/v1/projects/:projectId/advisors/security`, () =>
+        HttpResponse.json({
+          lints: cacheKeys.map((cache_key) => ({
+            name: 'ordered_findings',
+            title: 'Ordered findings',
+            description: 'Description',
+            detail: `Finding ${cache_key}`,
+            level: 'WARN',
+            cache_key,
+          })),
+        })
+      ),
+      http.post(`${API_URL}/v2/projects/:projectId/advisors/run`, () =>
+        HttpResponse.json({
+          data: { type: 'project_advisors', attributes: { lints: [] } },
+        })
+      )
+    );
+    const { project } = await createProjectFixture();
+    const { client } = await setupApps();
+    const expectedAffected = [...cacheKeys.slice(0, 19), 'item_a1'];
+
+    const allResult = await callView(client, 'get_issues', {
+      project_id: project.id,
+      type: 'security',
+    });
+    expect(allResult.isError).toBeFalsy();
+    const { issues } = JSON.parse(textOf(allResult)) as IssuesResult;
+    expect(
+      issues
+        .find(({ id }) => id === 'ordered_findings')
+        ?.affected.map(({ id }) => id)
+    ).toEqual(expectedAffected);
+
+    const detailResult = await callView(client, 'app_get_issue', {
+      project_id: project.id,
+      id: 'ordered_findings',
+      category: 'security',
+    });
+    expect(detailResult.isError).toBeFalsy();
+    const issue = JSON.parse(textOf(detailResult)) as Issue;
+    expect(issue.affected_count).toBe(cacheKeys.length);
+    expect(issue.affected.map(({ id }) => id)).toEqual(expectedAffected);
+  });
+
   test("app_get_issue reads only the category's check", async () => {
     mockLints('security', [{ name: 'shared_name', level: 'ERROR' }]);
     mockLints('performance', [{ name: 'shared_name', level: 'WARN' }]);

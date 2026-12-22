@@ -6,6 +6,7 @@
  */
 import { z } from 'zod/v4';
 import {
+  compareIssueIds,
   issueCategorySchema,
   issueSeveritySchema,
   issuesResultSchema,
@@ -128,7 +129,7 @@ function compareKeys(a: SortKey, b: SortKey): number {
   return (
     severityOrder[a[0]] - severityOrder[b[0]] ||
     categoryOrder[a[1]] - categoryOrder[b[1]] ||
-    (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0)
+    compareIssueIds(a[2], b[2])
   );
 }
 

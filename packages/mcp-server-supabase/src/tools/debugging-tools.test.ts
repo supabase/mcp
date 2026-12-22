@@ -59,6 +59,67 @@ describe('groupAdvisorLints', () => {
     ]);
   });
 
+  test('groups matching shared fields regardless of property insertion order', () => {
+    const first = lint();
+    const second = Object.fromEntries(
+      Object.entries(
+        lint({
+          detail: 'Function `public.b` has a role mutable search_path',
+          metadata: { schema: 'public', name: 'b', type: 'function' },
+        })
+      ).reverse()
+    );
+    const input = [first, second];
+    const original = structuredClone(input);
+
+    const grouped = groupAdvisorLints(input);
+
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]?.count).toBe(2);
+    expect(grouped[0]?.findings.map((finding) => finding.metadata)).toEqual([
+      { schema: 'public', name: 'a', type: 'function' },
+      { schema: 'public', name: 'b', type: 'function' },
+    ]);
+    expect(input).toEqual(original);
+  });
+
+  test('keeps different shared values separate when property order changes', () => {
+    const reordered = Object.fromEntries(
+      Object.entries(lint({ level: 'ERROR' })).reverse()
+    );
+
+    const grouped = groupAdvisorLints([lint(), reordered]);
+
+    expect(grouped).toHaveLength(2);
+    expect(grouped.map((group) => [group.level, group.count])).toEqual([
+      ['WARN', 1],
+      ['ERROR', 1],
+    ]);
+  });
+
+  test('keeps absent and null shared fields distinct across property orders', () => {
+    const { remediation, ...missingRemediation } = lint();
+    const reorderedMissing = Object.fromEntries(
+      Object.entries(missingRemediation).reverse()
+    );
+    const explicitNull = lint({ remediation: null });
+    const reorderedNull = Object.fromEntries(
+      Object.entries(explicitNull).reverse()
+    );
+
+    const grouped = groupAdvisorLints([
+      missingRemediation,
+      reorderedMissing,
+      explicitNull,
+      reorderedNull,
+    ]);
+
+    expect(grouped).toHaveLength(2);
+    expect(grouped.map((group) => group.count)).toEqual([2, 2]);
+    expect(grouped[0]).not.toHaveProperty('remediation');
+    expect(grouped[1]?.remediation).toBe(null);
+  });
+
   test('keeps unknown fields on the finding', () => {
     const [group] = groupAdvisorLints([
       lint({ observed_at: '2026-08-22T11:20:43.184Z', future_field: 42 }),
