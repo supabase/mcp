@@ -470,16 +470,18 @@ export function getDatabaseTools({
         const rlsDisabledIds = parsedTables
           .filter((table) => !table.rls_enabled)
           .map((table) => table.id);
-        const reachableIds = new Set(
-          rlsDisabledIds.length > 0
-            ? (
-                await database.executeSql<{ id: number }>(project_id, {
-                  query: listDataApiTablesSql(rlsDisabledIds),
-                  read_only: true,
-                })
-              ).map((row) => row.id)
-            : []
-        );
+        let reachableIds = new Set(rlsDisabledIds);
+        if (rlsDisabledIds.length > 0) {
+          try {
+            const reachable = await database.executeSql<{ id: number }>(
+              project_id,
+              { query: listDataApiTablesSql(rlsDisabledIds), read_only: true }
+            );
+            reachableIds = new Set(reachable.map((row) => row.id));
+          } catch {
+            // Keep the tables and warn about every one with RLS disabled.
+          }
+        }
         const advisory = selectAdvisory([
           buildRlsDisabledAdvisory(
             parsedTables
