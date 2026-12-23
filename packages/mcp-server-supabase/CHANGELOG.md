@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.23.0](https://github.com/supabase/mcp/compare/mcp-server-supabase-v0.22.0...mcp-server-supabase-v0.23.0) (2026-12-23)
+
+
+### Features
+
+* **mcp-server-supabase:** add the show_query tool and query view ([#697](https://github.com/supabase/mcp/issues/697)) ([9f59258](https://github.com/supabase/mcp/commit/9f59258310ffbc02cfb77d4a0d03ba6858ea4c8e))
+* **mcp-ui:** add charts to the query view ([#714](https://github.com/supabase/mcp/issues/714)) ([9f59258](https://github.com/supabase/mcp/commit/9f59258310ffbc02cfb77d4a0d03ba6858ea4c8e))
+* **mcp-ui:** let the issues view declare fullscreen behind openaiPluginExtensions. ([#710](https://github.com/supabase/mcp/issues/710)) ([aadc651](https://github.com/supabase/mcp/commit/aadc65122356c80f12aaff89ce6c798f89dba3b9))
+
+
+### Bug Fixes
+
+* **mcp-server-supabase:** confirm UPDATEs with WHERE only in a subquery ([#747](https://github.com/supabase/mcp/issues/747)) ([df8f748](https://github.com/supabase/mcp/commit/df8f748cdbe004e57e520adca363a2ab7c52e7ce))
+* **mcp-server-supabase:** only flag RLS-disabled tables the data API roles can reach ([#728](https://github.com/supabase/mcp/issues/728)) ([34ee456](https://github.com/supabase/mcp/commit/34ee45634287a4a25c5d48defdf1ba8794663152))
+* **mcp-server-supabase:** reject --project-ref and --read-only with --http ([#772](https://github.com/supabase/mcp/issues/772)) ([bfd383f](https://github.com/supabase/mcp/commit/bfd383f8597058feb615a5f29e31499ed16f27b2)), closes [#718](https://github.com/supabase/mcp/issues/718)
+* **mcp-server-supabase:** steer models toward show_issues when surfacing issues ([#673](https://github.com/supabase/mcp/issues/673)) ([c760571](https://github.com/supabase/mcp/commit/c760571601fbc5e578eeecf0aa578d86e8ea1139))
+* **mcp-server-supabase:** treat empty project ref as unscoped ([#770](https://github.com/supabase/mcp/issues/770)) ([9fdba87](https://github.com/supabase/mcp/commit/9fdba879c1ed6404699b9f3da55e5beea623838e))
+* **mcp-server-supabase:** validate update_storage_config fileSizeLimit in bytes ([#735](https://github.com/supabase/mcp/issues/735)) ([33e00c9](https://github.com/supabase/mcp/commit/33e00c9091d9bb9228b8769f13f3742f874ecd43))
+* **pg-meta:** report partition rows for partitioned tables in list_tables ([#781](https://github.com/supabase/mcp/issues/781)) ([49d6cee](https://github.com/supabase/mcp/commit/49d6ceeda52fc896df6104be1eec591d20286919)), closes [#748](https://github.com/supabase/mcp/issues/748)
+
 ## [0.22.0](https://github.com/supabase/mcp/compare/mcp-server-supabase-v0.21.0...mcp-server-supabase-v0.22.0) (2026-12-16)
 
 
