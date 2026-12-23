@@ -1722,6 +1722,42 @@ describe('tools', () => {
       }
     });
 
+    test('form-capable client: declining an UPDATE whose only WHERE is in a subquery leaves every row unchanged', async () => {
+      const { client } = await setupModern({
+        clientCapabilities: FORM_CAPABLE,
+        elicitationAction: 'decline',
+      });
+      const project = await createActiveProject();
+      try {
+        await project.db.exec(
+          'create table films (id int, rating numeric); insert into films values (1, 5), (2, 4);' +
+            'create table reviews (film_id int, score numeric); insert into reviews values (1, 1);'
+        );
+
+        const result = await client.callTool({
+          name: 'execute_sql',
+          arguments: {
+            project_id: project.id,
+            query:
+              'update films f set rating = (select avg(score) from reviews r where r.film_id = f.id)',
+          },
+        });
+
+        // Without a confirmation, both rows are rewritten and film 2 loses its rating.
+        const { rows } = await project.db.query(
+          'select id, rating::int as rating from films order by id'
+        );
+        expect(rows).toEqual([
+          { id: 1, rating: 5 },
+          { id: 2, rating: 4 },
+        ]);
+        expectTerminalResult(result, 'declined', 'SQL execution was declined.');
+      } finally {
+        await client.close();
+        await project.destroy();
+      }
+    });
+
     test('rejects a retry whose query changed since the state was minted', async () => {
       const { client, platform } = await setupModern({
         clientCapabilities: FORM_CAPABLE,
