@@ -145,6 +145,55 @@ test('severity leads the output, with stable check IDs breaking ties', () => {
   ]);
 });
 
+test('equal-severity issues sort by code unit, not locale', () => {
+  const { issues } = normalizeIssues(
+    {
+      lints: ['a_2', 'a1', 'Z', 'a'].map((name) => ({
+        ...lint,
+        name,
+        level: 'WARN',
+      })),
+    },
+    'security'
+  );
+
+  expect(filterAndSortIssues(issues, 'warning').map(({ id }) => id)).toEqual([
+    'Z',
+    'a',
+    'a1',
+    'a_2',
+  ]);
+});
+
+test('affected findings sort and cap by code unit, not locale', () => {
+  const cacheKeys = [
+    ...Array.from(
+      { length: MAX_AFFECTED_PER_ISSUE - 1 },
+      (_, i) => `item_${String(i).padStart(3, '0')}`
+    ),
+    'item_a1',
+    'item_a_2',
+    'item_b0',
+    'item_b1',
+    'item_b2',
+    'item_b3',
+  ];
+  const lints = cacheKeys.map((cache_key) => ({
+    ...lint,
+    name: 'ordered_findings',
+    cache_key,
+  }));
+
+  const issue = normalizeIssues({ lints: [...lints].reverse() }, 'security')
+    .issues[0]!;
+
+  expect(issue.affected_count).toBe(cacheKeys.length);
+  expect(issue.affected.map(({ id }) => id)).toEqual([
+    ...cacheKeys.slice(0, MAX_AFFECTED_PER_ISSUE - 1),
+    'item_a1',
+  ]);
+});
+
 test('issues bound evidence, count all findings, and prioritize critical findings deterministically', () => {
   const lints = Array.from({ length: 25 }, (_, i) => ({
     ...lint,

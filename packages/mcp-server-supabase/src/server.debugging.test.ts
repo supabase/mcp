@@ -726,6 +726,42 @@ test('explicit issue filters only run the requested check and retain lower sever
   expect(result.issues).toHaveLength(1);
 });
 
+test('issues order equal-severity checks by code unit, not locale', async () => {
+  const lints = ['a_2', 'a1', 'Z', 'a'].map((name) => ({
+    name,
+    title: name,
+    description: `Description for ${name}`,
+    detail: 'Affected resource',
+    level: 'WARN',
+  }));
+  const platform: SupabasePlatform = {
+    debugging: {
+      async getLogs() {
+        return [];
+      },
+      async getSecurityAdvisors() {
+        return { lints };
+      },
+      async getPerformanceAdvisors() {
+        return { lints: [] };
+      },
+    },
+  };
+  const { callTool } = await setup({ platform, features: ['debugging'] });
+
+  const result = await callTool({
+    name: 'get_issues',
+    arguments: { project_id: 'ordered-project', type: 'security' },
+  });
+
+  expect(result.issues.map(({ id }: { id: string }) => id)).toEqual([
+    'Z',
+    'a',
+    'a1',
+    'a_2',
+  ]);
+});
+
 test('issue_ids returns only the selected issues and keeps every check', async () => {
   const { project } = await createProjectFixture();
   const { callTool } = await setup();

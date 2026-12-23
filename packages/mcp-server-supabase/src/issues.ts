@@ -134,6 +134,15 @@ const severityByLevel = {
   ERROR: 'critical',
 } as const;
 const severityRank = { info: 0, warning: 1, critical: 2 };
+
+/**
+ * Orders issue and finding IDs by code unit, not locale, so local and hosted
+ * servers agree on the order and on which findings survive the affected cap.
+ */
+export function compareIssueIds(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 const resourceTypes = new Map([
   ['table', 'table'],
   ['view', 'view'],
@@ -223,7 +232,7 @@ export function normalizeIssues(
         .sort(
           (a, b) =>
             severityRank[b.severity] - severityRank[a.severity] ||
-            a.id.localeCompare(b.id)
+            compareIssueIds(a.id, b.id)
         )
         .slice(0, MAX_AFFECTED_PER_ISSUE),
     })),
@@ -250,7 +259,7 @@ export function filterAndSortIssues(
     .sort(
       (a, b) =>
         severityRank[b.severity] - severityRank[a.severity] ||
-        a.id.localeCompare(b.id)
+        compareIssueIds(a.id, b.id)
     );
 }
 
