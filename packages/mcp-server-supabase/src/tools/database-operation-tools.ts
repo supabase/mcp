@@ -58,7 +58,9 @@ import {
 import {
   injectableTool,
   type ToolDefs,
-  wrapWithUntrustedDataBoundary,
+  DEFAULT_EXECUTE_SQL_MAX_RESULT_BYTES,
+  countRowsWithinBytes,
+  limitSqlResult,
 } from './util.js';
 
 type DatabaseOperationToolsOptions = {
@@ -69,6 +71,8 @@ type DatabaseOperationToolsOptions = {
     codec: RequestStateCodec<ElicitationState>;
     enabledTools: readonly ('execute_sql' | 'apply_migration')[];
   };
+  /** Largest `execute_sql` result, in bytes of JSON rows, returned to the model. */
+  executeSqlMaxResultBytes?: number;
 };
 
 // Why a SQL call needs confirmation, as shown in the prompt. `reconfirm` is a
@@ -329,14 +333,11 @@ async function runQueryForView(
   if (!Array.isArray(rows)) {
     throw new Error('The query did not return rows.');
   }
-  const encoder = new TextEncoder();
-  const shown: Record<string, unknown>[] = [];
-  let bytes = 2; // the array's brackets
-  for (const row of rows.slice(0, SHOW_QUERY_ROW_LIMIT)) {
-    bytes += encoder.encode(JSON.stringify(row)).byteLength + 1; // + comma
-    if (bytes > SHOW_QUERY_MAX_RESULT_BYTES) break;
-    shown.push(row);
-  }
+  const capped = rows.slice(0, SHOW_QUERY_ROW_LIMIT);
+  const shown = capped.slice(
+    0,
+    countRowsWithinBytes(capped, SHOW_QUERY_MAX_RESULT_BYTES)
+  );
   return {
     rows: shown,
     truncated: rows.length > shown.length,
@@ -468,6 +469,7 @@ export function getDatabaseTools({
   projectId,
   readOnly,
   confirmation,
+  executeSqlMaxResultBytes = DEFAULT_EXECUTE_SQL_MAX_RESULT_BYTES,
 }: DatabaseOperationToolsOptions) {
   const project_id = projectId;
 
@@ -848,9 +850,7 @@ export function getDatabaseTools({
           })
         );
 
-        return {
-          result: wrapWithUntrustedDataBoundary(result),
-        };
+        return { result: limitSqlResult(result, executeSqlMaxResultBytes) };
       },
     }),
     show_query: injectableTool({
