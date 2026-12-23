@@ -16,6 +16,33 @@ export type SelectionEvent =
 
 export const emptySelection: Selection = new Map();
 
+/**
+ * Keep selected rows in sync as they reappear after a refresh. An issue
+ * missing from this page may still be on a later one. Keep the map itself
+ * unless a summary changed, so paging alone never re-sends model context.
+ */
+export function refreshSelection(
+  selection: Selection,
+  items: IssueSummary[]
+): Selection {
+  if (!selection.size) return selection;
+  let updated: Map<IssueKey, IssueSummary> | undefined;
+  for (const issue of items) {
+    const key = issueKey(issue);
+    const previous = selection.get(key);
+    if (
+      previous &&
+      (previous.affected_count !== issue.affected_count ||
+        previous.severity !== issue.severity ||
+        previous.title !== issue.title)
+    ) {
+      updated ??= new Map(selection);
+      updated.set(key, issue);
+    }
+  }
+  return updated ?? selection;
+}
+
 export function selectionReducer(
   selection: Selection,
   event: SelectionEvent

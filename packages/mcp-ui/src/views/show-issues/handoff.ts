@@ -7,10 +7,15 @@ import {
   EmptyMessageError,
   MessageTooLongError,
 } from '../../shared/send-message';
+import type { Selection } from './selection';
 
 export type Handoff =
   | { status: 'idle' }
-  | { status: 'sending' }
+  | {
+      status: 'sending';
+      /** Refreshed summaries to use only if the message needs another try. */
+      pendingSelection?: Selection;
+    }
   /**
    * The host took the message. It may still ask the user before sending it,
    * so this means "handed to chat", not "sent".

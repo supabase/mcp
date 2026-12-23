@@ -8,7 +8,7 @@
  * the machine keeps the message in state for the components to draw.
  */
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { ToolCallError } from '../../shared/call-tool';
 import { layoutOf } from '../../shared/use-display-mode';
@@ -203,6 +203,16 @@ export function useIssues(
   // (the list awaits at most one request).
   const inflight = useRef<Promise<PageOutcome | undefined>>(undefined);
 
+  // Page and Review answers can both change the model's shared selection.
+  // Stop accepting them as soon as the view unmounts.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   /** Builds the prompt for `issues` and sends it as the user. */
   async function handOff(
     issues: IssueSummary[],
@@ -225,11 +235,11 @@ export function useIssues(
     try {
       await sendMessage(reviewIssuesPrompt(promptContext, issues));
       followup('sent');
-      send({ type: 'sent' });
+      if (mounted.current) send({ type: 'sent' });
     } catch (err) {
       const { outcome, message } = handoffFailure(err);
       followup(outcome);
-      send({ type: 'sendFailed', message });
+      if (mounted.current) send({ type: 'sendFailed', message });
     }
   }
 
@@ -245,9 +255,12 @@ export function useIssues(
           // or a refresh asked again. Drawn at once (`flushSync`), so
           // whoever waits on the fetch finds its answer on the page: Load
           // more moves focus by what it drew.
-          const loading = readPage(effect.request).then((event) =>
-            flushSync(() => send({ type: 'list', event })) ? event : undefined
-          );
+          const loading = readPage(effect.request).then((event) => {
+            if (!mounted.current) return;
+            return flushSync(() => send({ type: 'list', event }))
+              ? event
+              : undefined;
+          });
           inflight.current = loading;
           break;
         }
