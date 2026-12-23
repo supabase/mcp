@@ -933,6 +933,95 @@ describe('tools', () => {
     expect(result.verify_jwt).toBe(false);
     expect(result.version).toBe(2);
   });
+
+  test('redeploying without verify_jwt keeps it turned off', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    const functionName = 'stripe-webhook';
+
+    // First deploy with verify_jwt: false
+    await project.deployEdgeFunction(
+      {
+        name: functionName,
+        entrypoint_path: 'index.ts',
+        verify_jwt: false,
+      },
+      [
+        new File(['console.log("v1");'], 'index.ts', {
+          type: 'application/typescript',
+        }),
+      ]
+    );
+
+    // Redeploy without verify_jwt
+    const result = await callTool({
+      name: 'deploy_edge_function',
+      arguments: {
+        project_id: project.id,
+        name: functionName,
+        files: [
+          {
+            name: 'index.ts',
+            content: 'console.log("v2");',
+          },
+        ],
+      },
+    });
+
+    expect(result.version).toBe(2);
+    expect(result.verify_jwt).toBe(false);
+  });
+
+  test('redeploying without verify_jwt stops if the current setting cannot be read', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    const functionName = 'stripe-webhook';
+
+    await project.deployEdgeFunction(
+      {
+        name: functionName,
+        entrypoint_path: 'index.ts',
+        verify_jwt: false,
+      },
+      [
+        new File(['console.log("v1");'], 'index.ts', {
+          type: 'application/typescript',
+        }),
+      ]
+    );
+
+    harness.mockServer?.use(
+      http.get(
+        `${API_URL}/v1/projects/${project.id}/functions/${functionName}`,
+        () => HttpResponse.json({ message: 'Internal error' }, { status: 500 })
+      )
+    );
+
+    const result = callTool({
+      name: 'deploy_edge_function',
+      arguments: {
+        project_id: project.id,
+        name: functionName,
+        files: [
+          {
+            name: 'index.ts',
+            content: 'console.log("v2");',
+          },
+        ],
+      },
+    });
+
+    await expect(result).rejects.toThrow();
+    expect(project.edge_functions.get(functionName)?.verify_jwt).toBe(false);
+  });
   describe('create_edge_function_secret via URL elicitation', () => {
     test('url-capable client receives InputRequiredResult with url mode', async () => {
       const { client } = await setupUrlCapable();
