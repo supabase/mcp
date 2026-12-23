@@ -13,6 +13,7 @@ import {
   isJSONRPCRequest,
   isSpecType,
   localhostAllowedHostnames,
+  originValidationResponse,
   PROTOCOL_VERSION_META_KEY,
 } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
@@ -37,9 +38,14 @@ export type LocalHttpEntryOptions = {
   features?: string[];
   /** Fixes the skipped elicitations for every request. */
   skipElicitations?: string[];
-  /** Bearer token clients must send. The API is then called with `accessToken`. */
+  /**
+   * Bearer token clients must send. The API is then called with `accessToken`
+   * or the `tokenSource` value.
+   */
   httpToken?: string;
   accessToken?: string;
+  /** OAuth mode. Supplies the API token for every request. */
+  tokenSource?: () => Promise<string>;
   apiUrl?: string;
   contentApiUrl?: string;
   secretUrlTemplate?: string;
@@ -124,6 +130,7 @@ export async function startLocalHttpEntry({
   skipElicitations: startupSkips,
   httpToken,
   accessToken: startupAccessToken,
+  tokenSource,
   apiUrl,
   contentApiUrl,
   secretUrlTemplate,
@@ -131,17 +138,26 @@ export async function startLocalHttpEntry({
   log = (line) =>
     console.error(`[${new Date().toLocaleTimeString('en-GB')}] ${line}`),
 }: LocalHttpEntryOptions) {
-  let tokenAuth: { digest: Buffer; accessToken: string } | undefined;
+  if (tokenSource && startupAccessToken) {
+    throw new Error('Use --oauth or --access-token, not both.');
+  }
+  let httpTokenDigest: Buffer | undefined;
   if (httpToken !== undefined) {
-    if (!httpToken || !startupAccessToken) {
+    if (!httpToken || !(startupAccessToken || tokenSource)) {
       throw new Error(
-        'A non-empty --http-token requires --access-token or SUPABASE_ACCESS_TOKEN.'
+        'A non-empty --http-token requires --access-token, SUPABASE_ACCESS_TOKEN or --oauth.'
       );
     }
-    tokenAuth = { digest: sha256(httpToken), accessToken: startupAccessToken };
+    httpTokenDigest = sha256(httpToken);
   }
-  if (!tokenAuth && !LOOPBACK_ADDRESSES.includes(bindAddress)) {
+  if (!httpTokenDigest && !LOOPBACK_ADDRESSES.includes(bindAddress)) {
     throw new Error('A non-loopback --bind-address requires --http-token.');
+  }
+  // Without --http-token, OAuth mode asks the caller for no secret, so it
+  // only runs with the default Host names.
+  const ungatedOAuth = tokenSource !== undefined && !httpTokenDigest;
+  if (ungatedOAuth && allowedHosts.length > 0) {
+    throw new Error('--oauth with --allowed-host requires --http-token.');
   }
   if (startupFeatures) z.array(featureGroupSchema).parse(startupFeatures);
   const fixedSkips = startupSkips && skipElicitationsSchema.parse(startupSkips);
@@ -160,35 +176,66 @@ export async function startLocalHttpEntry({
   }
   assertValidConnectUrlTemplate(secretUrlTemplate);
   const secretCollection = { connectUrlTemplate: secretUrlTemplate };
+  // Every flag is checked by now, so a bad one fails before any sign-in. A
+  // failed sign-in stops the start.
+  if (tokenSource) await tokenSource();
   const requestStateKey = randomBytes(32);
+  // OAuth tokens refresh, so the principal is a per-process value instead of a token hash.
+  const processPrincipal = randomBytes(16).toString('hex');
   const allowedHostnames = [...localhostAllowedHostnames(), ...allowedHosts];
 
   const server = createServer(
     toNodeHandler(
       {
         fetch: async (request) => {
-          const rejected = hostHeaderValidationResponse(
-            request,
-            allowedHostnames
-          );
+          const rejected =
+            hostHeaderValidationResponse(request, allowedHostnames) ??
+            // A web page could otherwise call ungated OAuth mode with no secret.
+            (ungatedOAuth ? originValidationResponse(request, []) : undefined);
           if (rejected) return rejected;
 
           const bearer = request.headers
             .get('authorization')
             ?.match(/^Bearer (.+)$/i)?.[1];
-          if (!bearer) {
+          if (!ungatedOAuth) {
+            if (!bearer) {
+              return Response.json(
+                { error: 'missing bearer token' },
+                { status: 401 }
+              );
+            }
+            if (
+              httpTokenDigest &&
+              !timingSafeEqual(sha256(bearer), httpTokenDigest)
+            ) {
+              return Response.json(
+                { error: 'invalid bearer token' },
+                { status: 401 }
+              );
+            }
+          }
+          let accessToken = httpTokenDigest ? startupAccessToken : bearer;
+          if (tokenSource) {
+            accessToken = await tokenSource().catch((error) => {
+              console.error(error instanceof Error ? error.message : error);
+              return undefined;
+            });
+            if (!accessToken) {
+              return Response.json(
+                {
+                  error:
+                    'The Supabase sign-in is not available. Restart the server with --oauth to sign in again.',
+                },
+                { status: 401 }
+              );
+            }
+          }
+          if (!accessToken) {
             return Response.json(
               { error: 'missing bearer token' },
               { status: 401 }
             );
           }
-          if (tokenAuth && !timingSafeEqual(sha256(bearer), tokenAuth.digest)) {
-            return Response.json(
-              { error: 'invalid bearer token' },
-              { status: 401 }
-            );
-          }
-          const accessToken = tokenAuth?.accessToken ?? bearer;
 
           const url = new URL(request.url);
           for (const [name, fixed] of [
@@ -261,9 +308,9 @@ export async function startLocalHttpEntry({
                   requestState: {
                     key: requestStateKey,
                     // One process can serve several PATs, so the principal is the token's hash.
-                    principal: createHash('sha256')
-                      .update(accessToken)
-                      .digest('hex'),
+                    principal: tokenSource
+                      ? processPrincipal
+                      : createHash('sha256').update(accessToken).digest('hex'),
                   },
                   confirmation: {
                     enabledTools: CURRENT_ELICITATION_TOOLS.filter(
