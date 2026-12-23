@@ -173,6 +173,96 @@ describe('tools', () => {
     });
   });
 
+  test('get edge function returns files larger than 2 MiB', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    const indexContent = codeBlock`
+      import { DATA } from './data.ts';
+      Deno.serve(() => new Response(String(DATA.length)));
+    `;
+    const overTwoMiB = 2 * 1024 * 1024 + 1;
+    const prefix = 'export const DATA = "';
+    const suffix = '";\n';
+    const largeContent = `${prefix}${'a'.repeat(overTwoMiB - prefix.length - suffix.length)}${suffix}`;
+
+    const edgeFunction = await project.deployEdgeFunction(
+      {
+        name: 'large-fn',
+        entrypoint_path: 'index.ts',
+      },
+      [
+        new File([indexContent], 'index.ts', {
+          type: 'application/typescript',
+        }),
+        new File([largeContent], 'data.ts', {
+          type: 'application/typescript',
+        }),
+      ]
+    );
+
+    const result = await callTool({
+      name: 'get_edge_function',
+      arguments: {
+        project_id: project.id,
+        function_slug: edgeFunction.slug,
+      },
+    });
+
+    expect(result.files).toHaveLength(2);
+    expect(result.files[0]).toEqual({
+      name: 'index.ts',
+      content: indexContent,
+    });
+    expect(result.files[1]?.name).toBe('data.ts');
+    expect(result.files[1]?.content.length).toBe(overTwoMiB);
+    expect(result.files[1]?.content === largeContent).toBe(true);
+  });
+
+  test('get edge function rejects files larger than 20 MiB', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    const maxFileSize = 20 * 1024 * 1024;
+    const oversizedContent = 'a'.repeat(maxFileSize + 1);
+
+    const edgeFunction = await project.deployEdgeFunction(
+      {
+        name: 'oversized-fn',
+        entrypoint_path: 'index.ts',
+      },
+      [
+        new File(['Deno.serve(() => new Response("ok"))'], 'index.ts', {
+          type: 'application/typescript',
+        }),
+        new File([oversizedContent], 'oversized.ts', {
+          type: 'application/typescript',
+        }),
+      ]
+    );
+
+    const result = callTool({
+      name: 'get_edge_function',
+      arguments: {
+        project_id: project.id,
+        function_slug: edgeFunction.slug,
+      },
+    });
+
+    await expect(result).rejects.toMatchObject({
+      name: 'MaxFileSizeExceededError',
+      message: expect.stringContaining(`${maxFileSize}`),
+    });
+  });
+
   test('list edge functions with non-URL paths', async () => {
     const { callTool } = await setup();
 
@@ -675,6 +765,61 @@ describe('tools', () => {
           {
             name: 'custom-map.json',
             content: '{}',
+          },
+        ],
+      },
+    });
+
+    expect(result.import_map).toBe(true);
+    expect(result.import_map_path).toMatch(/custom-map\.json$/);
+  });
+
+  test('updating edge function with a file larger than 2 MiB keeps previous custom import_map_path', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    const functionName = 'large-hello-world';
+    const largeContent = 'a'.repeat(2 * 1024 * 1024 + 1);
+
+    await project.deployEdgeFunction(
+      {
+        name: functionName,
+        entrypoint_path: 'index.ts',
+        import_map_path: 'custom-map.json',
+      },
+      [
+        new File(['console.log("Hello, world!");'], 'index.ts', {
+          type: 'application/typescript',
+        }),
+        new File(['{}'], 'custom-map.json', {
+          type: 'application/json',
+        }),
+        new File([largeContent], 'data.ts', {
+          type: 'application/typescript',
+        }),
+      ]
+    );
+
+    const result = await callTool({
+      name: 'deploy_edge_function',
+      arguments: {
+        project_id: project.id,
+        name: functionName,
+        files: [
+          {
+            name: 'index.ts',
+            content: 'console.log("Hello, world! v2");',
+          },
+          {
+            name: 'custom-map.json',
+            content: '{}',
+          },
+          {
+            name: 'data.ts',
+            content: largeContent,
           },
         ],
       },

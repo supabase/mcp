@@ -66,6 +66,10 @@ const { version } = packageJson;
 
 const SUCCESS_RESPONSE: SuccessResponse = { success: true };
 
+// Match Supabase Studio's multipart file limit (supabase/supabase#41005)
+// rather than @mjackson/multipart-parser's 2 MiB default, while keeping an upper bound.
+const MAX_EDGE_FUNCTION_FILE_SIZE = 20 * 1024 * 1024;
+
 type HealthAdvisorName =
   ManagementApiV2Components['schemas']['V2RunProjectAdvisorsBody']['data']['attributes']['lints'][number]['name'];
 
@@ -618,7 +622,10 @@ export function createSupabaseApiPlatform(
       }
 
       const files: EdgeFunctionWithBody['files'] = [];
-      const parts = parseMultipartStream(bodyResponse.data, { boundary });
+      const parts = parseMultipartStream(bodyResponse.data, {
+        boundary,
+        maxFileSize: MAX_EDGE_FUNCTION_FILE_SIZE,
+      });
 
       for await (const part of parts) {
         if (part.isFile && part.filename) {
