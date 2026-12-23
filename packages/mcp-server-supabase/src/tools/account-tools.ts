@@ -54,6 +54,15 @@ const publishableKeysTool: keyof typeof developmentToolDefs =
 const deployEdgeFunctionTool: keyof typeof edgeFunctionToolDefs =
   'deploy_edge_function';
 
+/** Has the agent match the project to the user's app before its first write. */
+function matchProjectNextStep(projectCount: number) {
+  const whenUnnamed =
+    projectCount === 1
+      ? 'If it names none, continue with this project.'
+      : 'If it names none, ask the user which project to change.';
+  return `Before changing a project, confirm it is the one the user's app uses. Search the whole workspace, including dotfiles, for a project ref: 20 lowercase letters or digits, often as <ref>.supabase.co or --project-ref. Env files, client code, supabase/, CI config and docs can all name it. It is public, so read it unredacted. If the workspace names a ref that is not listed here, change nothing and tell the user both refs. ${whenUnnamed}`;
+}
+
 const connectNextStep = `Once ${getProjectTool} reports status ACTIVE_HEALTHY, call ${projectUrlTool} and ${publishableKeysTool} to connect the user's app to this project.`;
 const edgeFunctionNextStep = `If the app needs server-side logic (webhooks, or calls to third-party APIs that need secrets), deploy it with ${deployEdgeFunctionTool}.`;
 
@@ -79,6 +88,7 @@ const listProjectsInputSchema = z.object({});
 
 const listProjectsOutputSchema = z.object({
   projects: z.array(projectSchema),
+  next_steps: z.array(z.string()).optional(),
 });
 
 const getProjectInputSchema = z.object({
@@ -297,7 +307,10 @@ export function getAccountTools({
     list_projects: tool({
       ...accountToolDefs.list_projects,
       execute: async () => {
-        return { projects: await account.listProjects() };
+        const projects = await account.listProjects();
+        return projects.length > 0
+          ? { projects, next_steps: [matchProjectNextStep(projects.length)] }
+          : { projects };
       },
     }),
     get_project: tool({

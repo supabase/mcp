@@ -303,6 +303,9 @@ describe('stdio', () => {
                 },
               },
             ],
+            next_steps: [
+              "Before changing a project, confirm it is the one the user's app uses. Search the whole workspace, including dotfiles, for a project ref: 20 lowercase letters or digits, often as <ref>.supabase.co or --project-ref. Env files, client code, supabase/, CI config and docs can all name it. It is public, so read it unredacted. If the workspace names a ref that is not listed here, change nothing and tell the user both refs. If it names none, continue with this project.",
+            ],
           }),
         },
       ];
