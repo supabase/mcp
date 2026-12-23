@@ -1056,6 +1056,27 @@ describe('project scoped tools', () => {
       }),
     ]);
   });
+
+  test('an empty project ID scopes to no project, like the account tools assume', async () => {
+    const { project } = await createProjectFixture();
+
+    await project.db.sql`create table test (id integer primary key)`;
+
+    // The account tools are listed, so a ref from list_projects must be usable.
+    const { callTool } = await setup({ projectId: '' });
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    expect(result.tables).toEqual([
+      expect.objectContaining({ name: 'public.test' }),
+    ]);
+  });
 });
 
 describe('docs tools', () => {
