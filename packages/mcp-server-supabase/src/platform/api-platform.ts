@@ -553,10 +553,6 @@ export function createSupabaseApiPlatform(
         }
       );
 
-      if (functionResponse.error) {
-        throw functionResponse.error;
-      }
-
       assertSuccess(functionResponse, 'Failed to fetch Edge Function');
 
       const edgeFunction = functionResponse.data;

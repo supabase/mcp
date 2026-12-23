@@ -254,6 +254,147 @@ describe('tools', () => {
     );
   });
 
+  test('get edge function formats 401 errors via assertSuccess', async () => {
+    const { client } = await setup({ accessToken: 'invalid-token' });
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    harness.mockServer?.use(
+      http.get(
+        `${API_URL}/v1/projects/:projectId/functions/:functionSlug`,
+        () =>
+          HttpResponse.json(
+            { message: 'JWT could not be decoded' },
+            { status: 401 }
+          )
+      )
+    );
+
+    const output = await client.callTool({
+      name: 'get_edge_function',
+      arguments: {
+        project_id: project.id,
+        function_slug: 'hello-world',
+      },
+    });
+
+    expect(output.isError).toBe(true);
+    const [textContent] = output.content;
+    expect(textContent?.type).toBe('text');
+    if (textContent?.type !== 'text') {
+      throw new Error('expected text error content');
+    }
+    expect(JSON.parse(textContent.text)).toEqual({
+      error: expect.objectContaining({
+        name: 'Error',
+        message:
+          'Unauthorized. Please provide a valid access token to the MCP server via the --access-token flag or SUPABASE_ACCESS_TOKEN.',
+      }),
+    });
+  });
+
+  test('get edge function formats 400 malformed ref errors via assertSuccess', async () => {
+    const { client } = await setup();
+
+    harness.mockServer?.use(
+      http.get(
+        `${API_URL}/v1/projects/:projectId/functions/:functionSlug`,
+        () =>
+          HttpResponse.json(
+            { message: 'ref: ref must be exactly 20 characters long' },
+            { status: 400 }
+          )
+      )
+    );
+
+    const output = await client.callTool({
+      name: 'get_edge_function',
+      arguments: {
+        project_id: 'abcdefghijklmnopqrs',
+        function_slug: 'hello-world',
+      },
+    });
+
+    expect(output.isError).toBe(true);
+    const [textContent] = output.content;
+    expect(textContent?.type).toBe('text');
+    if (textContent?.type !== 'text') {
+      throw new Error('expected text error content');
+    }
+    expect(JSON.parse(textContent.text)).toEqual({
+      error: expect.objectContaining({
+        name: 'Error',
+        message:
+          "ref: ref must be exactly 20 characters long. Copy the ref exactly as returned by list_projects (id) or list_branches (project_ref), depending on whether you're working with the main project or a branch; do not retype or shorten it.",
+      }),
+    });
+  });
+
+  test('get edge function formats 404 and non-JSON 5xx errors via assertSuccess', async () => {
+    const { client } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    const notFoundOutput = await client.callTool({
+      name: 'get_edge_function',
+      arguments: {
+        project_id: project.id,
+        function_slug: 'missing-function',
+      },
+    });
+
+    expect(notFoundOutput.isError).toBe(true);
+    const [notFoundContent] = notFoundOutput.content;
+    expect(notFoundContent?.type).toBe('text');
+    if (notFoundContent?.type !== 'text') {
+      throw new Error('expected text error content');
+    }
+    expect(JSON.parse(notFoundContent.text)).toEqual({
+      error: expect.objectContaining({
+        name: 'Error',
+        message: 'Edge Function not found',
+      }),
+    });
+
+    harness.mockServer?.use(
+      http.get(
+        `${API_URL}/v1/projects/:projectId/functions/:functionSlug`,
+        () =>
+          HttpResponse.text('<html>502 Bad Gateway</html>', {
+            status: 502,
+            headers: { 'Content-Type': 'text/html' },
+          })
+      )
+    );
+
+    const gatewayOutput = await client.callTool({
+      name: 'get_edge_function',
+      arguments: {
+        project_id: project.id,
+        function_slug: 'hello-world',
+      },
+    });
+
+    expect(gatewayOutput.isError).toBe(true);
+    const [gatewayContent] = gatewayOutput.content;
+    expect(gatewayContent?.type).toBe('text');
+    if (gatewayContent?.type !== 'text') {
+      throw new Error('expected text error content');
+    }
+    expect(JSON.parse(gatewayContent.text)).toEqual({
+      error: expect.objectContaining({
+        name: 'Error',
+        message: 'Failed to fetch Edge Function',
+      }),
+    });
+  });
+
   test('deploy new edge function', async () => {
     const { callTool } = await setup();
 
