@@ -20,7 +20,11 @@ import {
   type ShowQueryViewData,
 } from '../apps/show-query.js';
 import type { ObservationFact } from '../observation.js';
-import { listExtensionsSql, listTablesSql } from '../pg-meta/index.js';
+import {
+  listDataApiTablesSql,
+  listExtensionsSql,
+  listTablesSql,
+} from '../pg-meta/index.js';
 import {
   postgresExtensionSchema,
   postgresTableSchema,
@@ -601,13 +605,33 @@ export function getDatabaseTools({
             };
           }
         );
+        // Only tables the Data API roles can reach are exposed by missing RLS.
+        const rlsDisabledIds = parsedTables
+          .filter((table) => !table.rls_enabled)
+          .map((table) => table.id);
+        let reachableIds = new Set(rlsDisabledIds);
+        if (rlsDisabledIds.length > 0) {
+          try {
+            const reachable = await database.executeSql<{ id: number }>(
+              project_id,
+              { query: listDataApiTablesSql(rlsDisabledIds), read_only: true }
+            );
+            reachableIds = new Set(reachable.map((row) => row.id));
+          } catch {
+            // Keep the tables and warn about every one with RLS disabled.
+          }
+        }
         const advisory = selectAdvisory([
           buildRlsDisabledAdvisory(
-            parsedTables.map(({ schema, name, rls_enabled }) => ({
-              schema,
-              name,
-              rls_enabled,
-            })),
+            parsedTables
+              .filter(
+                (table) => table.rls_enabled || reachableIds.has(table.id)
+              )
+              .map(({ schema, name, rls_enabled }) => ({
+                schema,
+                name,
+                rls_enabled,
+              })),
             schemas
           ),
         ]);
