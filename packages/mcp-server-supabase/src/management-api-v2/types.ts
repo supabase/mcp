@@ -3347,6 +3347,8 @@ export interface components {
                     project_ref: string;
                     /** @description Ref of the project it branches from. */
                     parent_project_ref: string;
+                    /** @description Region of the branch database. */
+                    region: string;
                     /** @description Whether this is the default branch of the project. */
                     is_default: boolean;
                     /** @description Whether the branch is kept when its git branch is deleted or its PR is merged. */

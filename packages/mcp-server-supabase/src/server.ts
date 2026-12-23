@@ -253,7 +253,6 @@ function buildSupabaseMcpServer(
 ) {
   const {
     platform,
-    projectId,
     readOnly,
     features,
     experimentalApps = false,
@@ -265,6 +264,9 @@ function buildSupabaseMcpServer(
     elicitation,
     executeSqlMaxResultBytes,
   } = options;
+  // An empty ref scopes to no project, as the account tools below assume.
+  // Injecting it would strip `project_id` from every project tool.
+  const projectId = options.projectId || undefined;
   const dashboardUrl = rawDashboardUrl.replace(/\/+$/, '');
   const appsTelemetry = normalizeAppsTelemetry(options.appsTelemetry);
 

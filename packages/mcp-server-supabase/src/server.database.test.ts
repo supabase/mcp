@@ -1025,6 +1025,239 @@ describe('tools', () => {
     }
   });
 
+  test('partitioned tables report the rows of their leaf partitions', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create table events (
+        region text,
+        created_at date
+      ) partition by range (created_at);
+      create table events_2026 partition of events
+        for values from ('2026-01-01') to ('2027-01-01');
+      create table events_2025 partition of events
+        for values from ('2025-01-01') to ('2026-01-01')
+        partition by list (region);
+      create table events_2025_eu partition of events_2025
+        for values in ('eu');
+      create table events_2025_us partition of events_2025
+        for values in ('us');
+      create schema archive;
+      create table archive.events_2024 partition of events
+        for values from ('2024-01-01') to ('2025-01-01');
+
+      insert into events select 'eu', '2026-06-01' from generate_series(1, 1);
+      insert into events select 'eu', '2025-06-01' from generate_series(1, 20);
+      insert into events select 'us', '2025-06-01' from generate_series(1, 300);
+      insert into events select 'eu', '2024-06-01' from generate_series(1, 4000);
+
+      create table no_partitions (id int) partition by range (id);
+
+      create table customers (id int);
+      insert into customers select generate_series(1, 7);
+
+      -- Plain inheritance is not partitioning: logs keeps its own count
+      create table logs (id int);
+      create table logs_2025 () inherits (logs);
+      insert into logs select generate_series(1, 3);
+      insert into logs_2025 select generate_series(1, 50);
+    `);
+    // Set the row estimates once the rows are committed. Like autovacuum, skip
+    // the partitioned tables, whose own statistics are therefore never set.
+    await project.db.exec(`
+      analyze events_2026, events_2025_eu, events_2025_us,
+        archive.events_2024, customers, logs, logs_2025;
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    const rows = Object.fromEntries(
+      result.tables.map((t: { name: string; rows: number }) => [t.name, t.rows])
+    );
+
+    expect(rows).toEqual({
+      // Includes archive.events_2024, whose schema was not requested
+      'public.events': 4321,
+      'public.events_2026': 1,
+      'public.events_2025': 320,
+      'public.events_2025_eu': 20,
+      'public.events_2025_us': 300,
+      'public.no_partitions': 0,
+      'public.customers': 7,
+      'public.logs': 3,
+      'public.logs_2025': 50,
+    });
+  });
+
+  test('the list_tables query keeps no locks on user tables', async () => {
+    const { project } = await createProjectFixture();
+    await project.db.exec(`
+      create table events (id int) partition by range (id);
+      create table events_1 partition of events for values from (0) to (10);
+      create table events_2 partition of events for values from (10) to (20);
+    `);
+
+    // Locks last until the transaction ends, so they are visible after the query
+    const { query, parameters } = listTablesSql(['public']);
+    const locked = await project.db.transaction(async (tx) => {
+      await tx.query(query, parameters);
+      const { rows } = await tx.query<{ name: string }>(`
+        select c.relname as name
+        from pg_locks l
+        join pg_class c on c.oid = l.relation
+        where c.relnamespace = 'public'::regnamespace
+        order by 1
+      `);
+      return rows.map(({ name }) => name);
+    });
+
+    expect(locked).toEqual([]);
+  });
+
+  test('list_tables advisory skips tables the anon and authenticated roles cannot reach', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create table public.exposed (id serial primary key);
+      create table public.revoked (id serial primary key);
+      create schema private;
+      create table private.audit_log (id serial primary key);
+      grant select on public.exposed to anon;
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: [],
+      },
+    });
+
+    expect(result.tables).toHaveLength(3);
+    expect(result.advisory.message).toContain('1 table(s)');
+    expect(result.advisory.remediation_sql).toBe(
+      'ALTER TABLE "public"."exposed" ENABLE ROW LEVEL SECURITY;'
+    );
+  });
+
+  test('list_tables advisory keeps tables the anon role reaches through a column grant', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create table public.profiles (id serial primary key, email text);
+      grant select (email) on public.profiles to anon;
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    expect(result.advisory.remediation_sql).toBe(
+      'ALTER TABLE "public"."profiles" ENABLE ROW LEVEL SECURITY;'
+    );
+  });
+
+  test('list_tables omits advisory when no RLS-disabled table is reachable', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create schema private;
+      create table private.audit_log (id serial primary key);
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['private'],
+      },
+    });
+
+    expect(result.tables[0].rls_enabled).toBe(false);
+    expect(result.advisory).toBeUndefined();
+  });
+
+  test('list_tables still returns tables and the full advisory when the reachability check fails', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create table public.exposed (id serial primary key);
+      create table public.revoked (id serial primary key);
+      grant select on public.exposed to anon;
+    `);
+
+    let failedChecks = 0;
+    harness.mockServer?.use(
+      http.post<{ projectId: string }, { query: string }>(
+        `${API_URL}/v1/projects/:projectId/database/query`,
+        async ({ request }) => {
+          const { query } = await request.clone().json();
+          // Returning nothing passes the table query to the default handler.
+          if (!query.includes("'authenticated'")) return;
+          failedChecks++;
+          return HttpResponse.json(
+            { message: 'Query read timeout' },
+            { status: 500 }
+          );
+        }
+      )
+    );
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: { project_id: project.id, schemas: ['public'] },
+    });
+
+    expect(failedChecks).toBe(1);
+    expect(result.tables).toHaveLength(2);
+    expect(result.advisory.remediation_sql).toBe(
+      'ALTER TABLE "public"."exposed" ENABLE ROW LEVEL SECURITY;\nALTER TABLE "public"."revoked" ENABLE ROW LEVEL SECURITY;'
+    );
+  });
+
   test('list_tables omits advisory when all tables have RLS enabled', async () => {
     const { callTool } = await setup();
 
@@ -1985,6 +2218,42 @@ describe('tools', () => {
         );
         expect(rows).toEqual([{ film: { id: 1, title: 'Alien' } }]);
         // Regression: the decline message is missing from either result channel.
+        expectTerminalResult(result, 'declined', 'SQL execution was declined.');
+      } finally {
+        await client.close();
+        await project.destroy();
+      }
+    });
+
+    test('form-capable client: declining an UPDATE whose only WHERE is in a subquery leaves every row unchanged', async () => {
+      const { client } = await setupModern({
+        clientCapabilities: FORM_CAPABLE,
+        elicitationAction: 'decline',
+      });
+      const project = await createActiveProject();
+      try {
+        await project.db.exec(
+          'create table films (id int, rating numeric); insert into films values (1, 5), (2, 4);' +
+            'create table reviews (film_id int, score numeric); insert into reviews values (1, 1);'
+        );
+
+        const result = await client.callTool({
+          name: 'execute_sql',
+          arguments: {
+            project_id: project.id,
+            query:
+              'update films f set rating = (select avg(score) from reviews r where r.film_id = f.id)',
+          },
+        });
+
+        // Without a confirmation, both rows are rewritten and film 2 loses its rating.
+        const { rows } = await project.db.query(
+          'select id, rating::int as rating from films order by id'
+        );
+        expect(rows).toEqual([
+          { id: 1, rating: 5 },
+          { id: 2, rating: 4 },
+        ]);
         expectTerminalResult(result, 'declined', 'SQL execution was declined.');
       } finally {
         await client.close();

@@ -212,13 +212,31 @@ function stripCommentMarkers(statement: string): string {
   return statement.replace(/--|\/\*|\*\//g, ' ').trim();
 }
 
+const whereOrParen =
+  /(?<![\w$\u0080-\uffff])where(?![\w$\u0080-\uffff])|[()]/gi;
+
+// Only a WHERE outside parentheses limits the UPDATE's rows: one inside a
+// subquery in SET, FROM or RETURNING does not. splitStatements has already
+// masked string literals, quoted identifiers and dollar-quoted values, so
+// their parentheses do not count. Unbalanced parentheses before a WHERE leave
+// the depth off zero, which counts as no WHERE and keeps the confirmation.
+function hasTopLevelWhere(statement: string): boolean {
+  let depth = 0;
+  for (const [token] of statement.matchAll(whereOrParen)) {
+    if (token === '(') depth++;
+    else if (token === ')') depth--;
+    else if (depth === 0) return true;
+  }
+  return false;
+}
+
 function isUpdateWithoutWhereFromScan(sql: string, scan: SqlScan): boolean {
   return splitStatements(sql, scan).some((raw) => {
     const statement = stripCommentMarkers(raw);
     return (
       statement.toLowerCase().startsWith('update') &&
       updateWithoutWhereRegex.test(statement) &&
-      !/(?<![\w$\u0080-\uffff])where(?![\w$\u0080-\uffff])/i.test(statement)
+      !hasTopLevelWhere(statement)
     );
   });
 }

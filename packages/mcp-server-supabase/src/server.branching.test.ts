@@ -88,6 +88,7 @@ describe('tools', () => {
       name: branchName,
       project_ref: expect.stringMatching(/^.+$/),
       parent_project_ref: project.id,
+      region: 'us-east-1',
       is_default: false,
       persistent: false,
       with_data: false,

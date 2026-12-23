@@ -14,7 +14,21 @@ SELECT
   pg_size_pretty(
     pg_total_relation_size(format('%I.%I', nc.nspname, c.relname))
   ) AS size,
-  pg_stat_get_live_tuples(c.oid) AS live_rows_estimate,
+  CASE
+    -- A partitioned table stores no rows itself, so sum its partition tree.
+    -- pg_partition_tree() would lock every partition until the query ends.
+    WHEN c.relkind = 'p' THEN (
+      with recursive tree as (
+        select c.oid as relid
+        union all
+        select i.inhrelid
+        from pg_inherits i
+        join tree on i.inhparent = tree.relid
+      )
+      select sum(pg_stat_get_live_tuples(relid)) :: int8 from tree
+    )
+    ELSE pg_stat_get_live_tuples(c.oid)
+  END AS live_rows_estimate,
   pg_stat_get_dead_tuples(c.oid) AS dead_rows_estimate,
   obj_description(c.oid) AS comment,
   (
@@ -106,6 +120,7 @@ WHERE
 group by
   c.oid,
   c.relname,
+  c.relkind,
   c.relrowsecurity,
   c.relforcerowsecurity,
   c.relreplident,
