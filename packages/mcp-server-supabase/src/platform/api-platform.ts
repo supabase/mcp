@@ -656,6 +656,15 @@ export function createSupabaseApiPlatform(
         existingEdgeFunction = await functions.getEdgeFunction(projectId, name);
       } catch (error) {}
 
+      // If not provided, keep the existing entrypoint while its file is still
+      // part of the upload, so a redeploy does not point at a missing index.ts.
+      const existingEntrypointPath = existingEdgeFunction?.entrypoint_path;
+      entrypoint_path ??= inputFiles.some(
+        (file) => normalize(file.name) === existingEntrypointPath
+      )
+        ? existingEntrypointPath!
+        : 'index.ts';
+
       // If not provided, keep the existing import map path while its file is
       // still part of the upload. Otherwise fall back to the file name heuristic.
       const existingImportMapPath = existingEdgeFunction?.import_map_path;

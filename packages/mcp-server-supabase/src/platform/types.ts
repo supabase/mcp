@@ -104,7 +104,7 @@ export const resetBranchOptionsSchema = z.object({
 
 export const deployEdgeFunctionOptionsSchema = z.object({
   name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/),
-  entrypoint_path: z.string(),
+  entrypoint_path: z.string().optional(),
   import_map_path: z.string().optional(),
   verify_jwt: z.boolean().optional(),
   files: z.array(
