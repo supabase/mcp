@@ -2482,6 +2482,8 @@ export interface components {
     schemas: {
         BranchDetailResponse_Output: {
             ref: string;
+            /** @description Region of the branch database. */
+            region: string;
             postgres_version: string;
             postgres_engine: string;
             release_channel: string;
@@ -2524,6 +2526,8 @@ export interface components {
             name: string;
             project_ref: string;
             parent_project_ref: string;
+            /** @description Region of the branch database. */
+            region: string;
             is_default: boolean;
             git_branch?: string;
             /** Format: int32 */
@@ -6350,8 +6354,10 @@ export interface operations {
                 organization_slug?: string;
                 /** @description Project ref */
                 project_ref?: string;
-                target_flow?: string;
-                idp_hint?: string;
+                /** @description Partner sign-in hint sent by ChatGPT */
+                target_flow?: "chatgpt_siwc";
+                /** @description Partner sign-in hint sent by Claude */
+                idp_hint?: "claude";
                 /** @description Resource indicator for MCP (Model Context Protocol) clients */
                 resource?: string;
             };
