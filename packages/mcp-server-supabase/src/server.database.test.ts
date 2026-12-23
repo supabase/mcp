@@ -1025,6 +1025,106 @@ describe('tools', () => {
     }
   });
 
+  test('partitioned tables report the rows of their leaf partitions', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create table events (
+        region text,
+        created_at date
+      ) partition by range (created_at);
+      create table events_2026 partition of events
+        for values from ('2026-01-01') to ('2027-01-01');
+      create table events_2025 partition of events
+        for values from ('2025-01-01') to ('2026-01-01')
+        partition by list (region);
+      create table events_2025_eu partition of events_2025
+        for values in ('eu');
+      create table events_2025_us partition of events_2025
+        for values in ('us');
+      create schema archive;
+      create table archive.events_2024 partition of events
+        for values from ('2024-01-01') to ('2025-01-01');
+
+      insert into events select 'eu', '2026-06-01' from generate_series(1, 1);
+      insert into events select 'eu', '2025-06-01' from generate_series(1, 20);
+      insert into events select 'us', '2025-06-01' from generate_series(1, 300);
+      insert into events select 'eu', '2024-06-01' from generate_series(1, 4000);
+
+      create table no_partitions (id int) partition by range (id);
+
+      create table customers (id int);
+      insert into customers select generate_series(1, 7);
+
+      -- Plain inheritance is not partitioning: logs keeps its own count
+      create table logs (id int);
+      create table logs_2025 () inherits (logs);
+      insert into logs select generate_series(1, 3);
+      insert into logs_2025 select generate_series(1, 50);
+    `);
+    // Set the row estimates once the rows are committed. Like autovacuum, skip
+    // the partitioned tables, whose own statistics are therefore never set.
+    await project.db.exec(`
+      analyze events_2026, events_2025_eu, events_2025_us,
+        archive.events_2024, customers, logs, logs_2025;
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    const rows = Object.fromEntries(
+      result.tables.map((t: { name: string; rows: number }) => [t.name, t.rows])
+    );
+
+    expect(rows).toEqual({
+      // Includes archive.events_2024, whose schema was not requested
+      'public.events': 4321,
+      'public.events_2026': 1,
+      'public.events_2025': 320,
+      'public.events_2025_eu': 20,
+      'public.events_2025_us': 300,
+      'public.no_partitions': 0,
+      'public.customers': 7,
+      'public.logs': 3,
+      'public.logs_2025': 50,
+    });
+  });
+
+  test('the list_tables query keeps no locks on user tables', async () => {
+    const { project } = await createProjectFixture();
+    await project.db.exec(`
+      create table events (id int) partition by range (id);
+      create table events_1 partition of events for values from (0) to (10);
+      create table events_2 partition of events for values from (10) to (20);
+    `);
+
+    // Locks last until the transaction ends, so they are visible after the query
+    const { query, parameters } = listTablesSql(['public']);
+    const locked = await project.db.transaction(async (tx) => {
+      await tx.query(query, parameters);
+      const { rows } = await tx.query<{ name: string }>(`
+        select c.relname as name
+        from pg_locks l
+        join pg_class c on c.oid = l.relation
+        where c.relnamespace = 'public'::regnamespace
+        order by 1
+      `);
+      return rows.map(({ name }) => name);
+    });
+
+    expect(locked).toEqual([]);
+  });
+
   test('list_tables omits advisory when all tables have RLS enabled', async () => {
     const { callTool } = await setup();
 
