@@ -18,8 +18,8 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.actor.login == 'supabase-releaser[bot]' &&
       github.event.sender.login == 'supabase-releaser[bot]'
-    # Holds AUTO_APPROVE_PR_PAT; restrict this environment to main.
-    environment: auto-approve
+    permissions:
+      id-token: write # exchanged for the approval token
     steps:
       - name: Generate GitHub App token
         id: app-token
@@ -100,10 +100,35 @@ jobs:
             echo "validated=true"
           } >> "$GITHUB_OUTPUT"
 
+      # supabase-releaser opens the PR, so a different App has to approve it. Its access is defined in
+      # policy/apps/mcp-types-auto-approve.toml in supabase/gh-org-manager. That repo is internal, so
+      # this public one can't use its mint-token action.
+      - name: Mint approval token
+        id: approval-token
+        if: steps.validate.outputs.validated == 'true'
+        env:
+          SERVER_URL: https://6bcmt2ap3kmkyzs4wipclhtawm0wkpro.lambda-url.eu-central-1.on.aws/token
+          AUDIENCE: oidc-gh.supabase.internal
+        run: |
+          set -euo pipefail
+          oidc="$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -er .value)"
+          echo "::add-mask::$oidc"
+          if ! response="$(curl -sS --fail-with-body -X POST \
+            -H "Authorization: Bearer $oidc" -H "Content-Type: application/json" \
+            --data '{"app":"mcp-types-auto-approve","repositories":["mcp"]}' \
+            "$SERVER_URL")"; then
+            echo "::error::Minting the approval token failed: $(jq -r '.error // .' <<< "$response" 2>/dev/null || printf '%s' "$response")"
+            exit 1
+          fi
+          token="$(jq -er .token <<< "$response")"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
       - name: Approve pull request
         if: steps.validate.outputs.validated == 'true'
         env:
-          GH_TOKEN: ${{ secrets.AUTO_APPROVE_PR_PAT }}
+          GH_TOKEN: ${{ steps.approval-token.outputs.token }}
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ steps.validate.outputs.pr_number }}
           HEAD_SHA: ${{ steps.validate.outputs.head_sha }}
