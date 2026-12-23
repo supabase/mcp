@@ -28,8 +28,11 @@ export const issueKey = (issue: IssueSummary): IssueKey =>
 export const OUT_OF_STEP_MESSAGE =
   'This view and the server are out of step. Ask the assistant to show the issues again.';
 
-const categorySchema = z.enum(['security', 'performance', 'health']);
-const count = z.number().int().nonnegative();
+export const categorySchema = z.enum(['security', 'performance', 'health']);
+export const filterSchema = z.enum(['all', ...categorySchema.options]);
+export const severitySchema = z.enum(['warning', 'critical']);
+
+export const count = z.number().int().nonnegative();
 
 /** Absent when missing or not the expected type. */
 const optional = <T extends z.ZodType>(schema: T) =>
@@ -39,7 +42,7 @@ const issueSummarySchema = z.object({
   id: z.string(),
   category: categorySchema,
   title: z.string(),
-  severity: z.enum(['warning', 'critical']),
+  severity: severitySchema,
   affected_count: count,
 });
 
@@ -72,7 +75,7 @@ const contextSchema = z.object({
 });
 
 const pagingSchema = z.object({
-  type: z.enum(['all', ...categorySchema.options]),
+  type: filterSchema,
   project_id: z.string().nullable(),
 });
 

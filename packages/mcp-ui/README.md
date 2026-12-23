@@ -30,17 +30,17 @@ A view gives the tools the model can call to `useMcpView`'s `tools`: a function 
 
 Off unless the embedder passes `appsTelemetry: { posthogHost, posthogKey }` to `createSupabaseMcpServer` (the CLI reads `SUPABASE_MCP_POSTHOG_KEY` and `SUPABASE_MCP_POSTHOG_HOST`, both required; the library never reads the environment). The key is a PostHog project key, which is public and can only write events. Telemetry stays off unless the key starts with `phc_` (a project key; anything else, such as a personal API key, is rejected) and the host is a bare `https:` origin (no credentials, path, query or fragment). The server then sends the config in each view tool result's `_meta['supabase.com/telemetry']`, next to the view instance ID, and adds the host to the views' CSP `connectDomains`, which is otherwise empty.
 
-`src/shared/telemetry.ts` sends events straight to PostHog's capture endpoint with `fetch`, fire-and-forget: a failure never reaches the view. Each event is keyed on the server-minted view instance ID (so it joins the server's logs), creates no person profile, skips GeoIP, and carries the view, the host (`claude`, `chatgpt` or `other`, plus its reported name and version) and only the properties its type enumerates:
+`src/shared/telemetry.ts` sends events straight to PostHog's capture endpoint with `fetch`, fire-and-forget: a failure never reaches the view. Each event is keyed on the server-minted view instance ID (so it joins the server's logs), creates no person profile, skips GeoIP, carries a placeholder `$ip` that PostHog stores in place of the client's address, is stamped `platform: 'mcp'`, and carries the view, the host (`claude`, `chatgpt` or `other`, plus its reported name and version) and only the properties its schema declares. Every event and its properties are declared in `src/shared/telemetry-constants.ts`:
 
 | Event | Properties |
 | --- | --- |
-| `mcp_app_view_mounted` | `display_mode`. Once per view instance |
-| `mcp_app_link_requested` | `destination`: `studio`, `docs` or `other`, never the URL. Sent on the click (intent), not once the host opens the link |
-| `mcp_app_issue_selected` | the issue's lint name (`<redacted>` unless a known Supabase lint), category, severity and affected count, whether it is now selected, the selection size |
-| `mcp_app_followup_sent` | `action`, `outcome` (`sent`, `refused` or `invalid`), the number of issues and their lint names (others than known Supabase lints as one `<redacted>`) |
-| `mcp_app_view_refreshed` | `trigger` (`user` for Refresh, `agent` for `refresh_issues_view`) and `outcome`, once the reload settles. Paging sends nothing |
+| `mcp_app_view_exposed` | `display_mode`. Once per view instance |
+| `mcp_app_link_clicked` | `destination`: `studio`, `docs` or `other`, never the URL, and `display_mode`. Sent on the click (intent), not once the host opens the link |
+| `mcp_app_issue_clicked` | the issue's lint name (`<redacted>` unless a known Supabase lint), category, severity and affected count, whether it is now selected, the selection size, `display_mode` |
+| `mcp_app_followup_submitted` | `action`, `outcome` (`sent`, `refused` or `invalid`), the number of issues and their lint names (others than known Supabase lints as one `<redacted>`), and `display_mode` when it was sent |
+| `mcp_app_view_refresh_completed` | `trigger` (`user` for Refresh, `agent` for `refresh_issues_view`), `outcome` once the reload settles, and `display_mode` when it started. Paging sends nothing |
 
-No prompt, SQL, table or schema name, issue title or detail, project ref or URL is sent. `useMcpView`'s `track` is a no-op without the config or a view instance ID.
+`display_mode` is the host's display mode as of the user's action: `inline`, `fullscreen` or `pip`. It is left out when the host reports none. Each property sends only a value its schema parses, and one it doesn't (a host's or server's the view doesn't know, such as a `sidebar` display mode) is left out. No prompt, SQL, table or schema name, issue title or detail, project ref or URL is sent. `useMcpView`'s `track` is a no-op without the config or a view instance ID.
 
 ## Develop a view
 

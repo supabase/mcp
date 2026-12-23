@@ -9,6 +9,10 @@ import {
 import { z } from 'zod/v4';
 import { ToolCallerError } from '@supabase/mcp-utils';
 
+// Without a timeout, a Content API that accepts the connection but never
+// answers hangs `tools/list` (the `search_docs` description loads the schema).
+const REQUEST_TIMEOUT_MS = 10_000;
+
 export const graphqlRequestSchema = z.object({
   query: z.string(),
   variables: z.record(z.string(), z.unknown()).optional(),
@@ -180,6 +184,7 @@ export class GraphQLClient {
         ...this.#headers,
         Accept: 'application/json',
       },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     if (!response.ok) {

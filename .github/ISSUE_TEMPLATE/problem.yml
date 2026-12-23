@@ -1,0 +1,93 @@
+name: Report a problem
+description: Report a problem with an existing Supabase MCP feature.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filling out this form, check [where to post](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md#where-to-post) to make sure this is the right place for your report.
+
+        > [!WARNING]
+        > Remove access tokens and other secrets before pasting configuration or uploading files and logs.
+  - type: textarea
+    id: task
+    attributes:
+      label: What were you trying to do?
+      description: Describe your workflow and how you first noticed the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+      description: Show the exact error or result alongside what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: How does this affect your work?
+      description: Explain what's blocked or harder to do and how you work around it, if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce it?
+      description: Include the fewest steps needed, with relevant commands, configuration, or tool calls. You can also link to a repository with a minimal reproduction.
+    validations:
+      required: true
+  - type: upload
+    id: files
+    attributes:
+      label: Supporting files (optional)
+      description: Attach a minimal reproduction as a ZIP file, configuration files, or logs.
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where did you first encounter this problem?
+      description: Select one environment. If you tried others, include the results under Additional context.
+      options:
+        - Hosted (mcp.supabase.com)
+        - Supabase CLI (localhost:54321)
+        - Self-hosted
+        - stdio (@supabase/mcp-server-supabase)
+        - Local development server (pnpm dev:http)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      description: Which application are you using to connect to the MCP server?
+    validations:
+      required: true
+  - type: input
+    id: client-version
+    attributes:
+      label: MCP client version
+      description: Include the exact version of your client.
+    validations:
+      required: true
+  - type: input
+    id: server-version
+    attributes:
+      label: MCP server version (optional)
+      description: Include the server version if known.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mention anything else that helps narrow down the cause, such as when the problem started.
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Before submitting
+      description: If you find an existing issue, add any new details there.
+      options:
+        - label: I've read the [contributing guidelines](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md) and searched [existing issues](https://github.com/supabase/mcp/issues).
+          required: true
+        - label: I've verified the problem myself.
+          required: true
+        - label: A human has read the full report and explicitly approved it for submission.
+          required: true

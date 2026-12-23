@@ -1387,6 +1387,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{ref}/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange a workload token for a short-lived project JWT
+         * @description RFC 8693 token exchange (`urn:ietf:params:oauth:grant-type:token-exchange`). Trades a Vercel Integrations OIDC token for a short-lived JWT signed with the project key, which project services such as Auth admin and Edge Functions accept. Needs no client credentials: the subject token is the credential. Use `/v1/oauth/token` for Management API tokens.
+         *
+         *     This endpoint is currently in its **Beta** stage.
+         */
+        post: operations["v1-exchange-project-token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{ref}/advisors/performance": {
         parameters: {
             query?: never;
@@ -4295,6 +4317,32 @@ export interface components {
             /** Format: uuid */
             created_by: string;
         };
+        /** @example {
+         *       "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+         *       "subject_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.example.signature",
+         *       "subject_token_type": "urn:ietf:params:oauth:token-type:jwt"
+         *     } */
+        ProjectOAuthTokenBody: {
+            /** @description Must be urn:ietf:params:oauth:grant-type:token-exchange. */
+            grant_type?: string;
+            /** @description Token to exchange. Beta - accepts Vercel Integrations OIDC tokens. */
+            subject_token?: string;
+            /** @description Accepted values depend on the issuer. Vercel Integrations uses urn:ietf:params:oauth:token-type:jwt. */
+            subject_token_type?: string;
+            /** @description Only urn:ietf:params:oauth:token-type:access_token is supported. */
+            requested_token_type?: string;
+            /** @description When given, must equal the project ref in the path. */
+            audience?: string;
+        };
+        ProjectOAuthTokenResponse_Output: {
+            /** @description JWT signed with the project key. */
+            access_token: string;
+            /** @enum {string} */
+            issued_token_type: "urn:ietf:params:oauth:token-type:access_token";
+            /** @enum {string} */
+            token_type: "Bearer";
+            expires_in: number;
+        };
         V1ProjectAdvisorsResponse_Output: {
             lints: {
                 /** @enum {string} */
@@ -4757,6 +4805,7 @@ export interface components {
             entrypoint_path?: string;
             import_map_path?: string;
             ezbr_sha256?: string;
+            source_sha256?: string;
         }[];
         BulkUpdateFunctionResponse_Output: {
             functions: {
@@ -5592,7 +5641,7 @@ export interface components {
                 inserted_at: string;
                 databases: {
                     /** @enum {string} */
-                    infra_compute_size?: "pico" | "nano" | "micro" | "small" | "medium" | "large" | "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge" | "24xlarge" | "24xlarge_optimized_memory" | "24xlarge_optimized_cpu" | "24xlarge_high_memory" | "48xlarge" | "48xlarge_optimized_memory" | "48xlarge_optimized_cpu" | "48xlarge_high_memory";
+                    infra_compute_size?: "spark" | "pico" | "nano" | "micro" | "small" | "medium" | "large" | "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge" | "24xlarge" | "24xlarge_optimized_memory" | "24xlarge_optimized_cpu" | "24xlarge_high_memory" | "48xlarge" | "48xlarge_optimized_memory" | "48xlarge_optimized_cpu" | "48xlarge_high_memory";
                     region: string;
                     /** @enum {string} */
                     status: "ACTIVE_HEALTHY" | "ACTIVE_UNHEALTHY" | "COMING_UP" | "GOING_DOWN" | "INIT_FAILED" | "REMOVED" | "RESTORING" | "UNKNOWN" | "INIT_READ_REPLICA" | "INIT_READ_REPLICA_FAILED" | "RESTARTING" | "RESIZING";
@@ -10597,6 +10646,53 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "v1-exchange-project-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project ref */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ProjectOAuthTokenBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOAuthTokenResponse_Output"];
+                };
             };
             /** @description Unauthorized */
             401: {

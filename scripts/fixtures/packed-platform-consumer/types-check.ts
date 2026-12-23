@@ -208,6 +208,8 @@ const supabaseObserver: Supabase.RequestObserver = (context) => {
       | 'show_issues'
       | 'app_paginate_issues'
       | 'app_get_issue'
+      | 'show_query'
+      | 'app_run_query'
       | 'other' = context.tool;
     void tool;
   } else {

@@ -2,10 +2,33 @@
 
 Before opening an issue or PR, please read this guide.
 
-- **Issues** should describe a bug or feature request with context on why it matters. Issues that promote unaffiliated products or services will be closed.
-- **PRs** should address an accepted issue. Open an issue first for new features or behavior changes so we can agree on the approach before you invest time coding. PRs that promote unaffiliated products or services will be closed.
-- **`@supabase/mcp-server-postgrest`** is deprecated. We no longer accept issues or PRs for it.
-- AI-assisted contributions are welcome, but a human must review and verify the output. Include verification steps and evidence (screenshots, test output, etc.) in the PR description.
+## Where to post
+
+| I want to... | Where to post | Example |
+| --- | --- | --- |
+| **Report a problem** | [GitHub Issues](https://github.com/supabase/mcp/issues/new/choose) | `list_tables` fails for a schema you can access. |
+| **Request a feature** | [GitHub Discussions](https://github.com/supabase/mcp/discussions/categories/ideas) | You need metadata that `list_tables` doesn't return. |
+| **Share feedback** | `submit_feedback` | An error message is confusing, but you can still complete your task. |
+
+## What we accept
+
+We welcome reports of problems that block your work, produce incorrect results, or require significant workarounds when using the Supabase MCP server.
+
+We don't accept issues or PRs for:
+
+- Internal development tooling issues, unless they directly affect end users.
+- The local HTTP server (`pnpm dev:http`), which is intended for development only.
+- Hypothetical problems or automated scan findings without a demonstrated impact on your work.
+- The deprecated `@supabase/mcp-server-postgrest` package.
+- Promotion of unaffiliated products or services.
+
+## Opening a pull request
+
+Open community PRs against `main` and link an issue a maintainer has accepted (e.g. `Closes #123` in the description). If the bot closes your PR because the link is missing, open a new PR with the link.
+
+## Using AI
+
+You can use AI to draft issues and PRs, but you as a human are responsible for reviewing and verifying what you contribute.
 
 ## Development setup
 
@@ -42,7 +65,7 @@ Example client config:
 }
 ```
 
-The dev server supports the same [query params as the hosted endpoint](https://supabase.com/docs/guides/ai-tools/mcp#configuration-options). Set `project_ref`, `read_only`, and `features` in the HTTP URL, not through stdio CLI flags. The access token comes from the client's `Authorization` header on each request, unless `--http-token` is set.
+The dev server supports the same [query params as the hosted endpoint](https://supabase.com/docs/guides/ai-tools/mcp#configuration-options). Set `project_ref`, `read_only`, and `features` in the HTTP URL, not through stdio CLI flags. With `--http`, the CLI exits with an error if you pass `--project-ref` or `--read-only`. The access token comes from the client's `Authorization` header on each request, unless `--http-token` is set.
 
 Secret creation is configured by default over HTTP, subject to the `functions` feature, read-only mode, and client and platform support. The production API remains the default and uses `https://supabase.com/dashboard/mcp/secrets?ref={ref}&name={name}`. Selecting `--api-url https://api.supabase.green` uses `https://supabase.green/dashboard/mcp/secrets?ref={ref}&name={name}` without an override.
 

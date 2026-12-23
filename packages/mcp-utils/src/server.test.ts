@@ -269,6 +269,36 @@ describe('tools', () => {
     expect(result).toEqual({ value: 'bar' });
   });
 
+  test('Object.prototype names are not treated as registered tools', async () => {
+    const server = createMcpServer({
+      name: 'test-server',
+      version: '0.0.0',
+      tools: {
+        visible_tool: tool({
+          description: 'A visible tool',
+          parameters: z.object({ foo: z.string() }),
+          outputSchema: z.object({ value: z.string() }),
+          execute: async ({ foo }) => {
+            return { value: foo };
+          },
+        }),
+      },
+    });
+
+    const { callTool } = await setup({ server });
+
+    for (const name of [
+      'constructor',
+      'toString',
+      'hasOwnProperty',
+      '__proto__',
+    ]) {
+      await expect(callTool({ name, arguments: {} })).rejects.toThrow(
+        'tool not found'
+      );
+    }
+  });
+
   test('tools use draft-07 JSON Schema', async () => {
     const server = createMcpServer({
       name: 'test-server',

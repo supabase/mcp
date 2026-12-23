@@ -97,6 +97,20 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  if (http && projectId !== undefined) {
+    console.error(
+      '--project-ref is not supported with --http. Set project_ref in the URL instead, e.g. /mcp?project_ref=<project-ref>.'
+    );
+    process.exitCode = 1;
+    return;
+  }
+  if (http && readOnly) {
+    console.error(
+      '--read-only is not supported with --http. Set read_only in the URL instead, e.g. /mcp?read_only=true.'
+    );
+    process.exitCode = 1;
+    return;
+  }
 
   const features = cliFeatures ? parseList(cliFeatures) : undefined;
 

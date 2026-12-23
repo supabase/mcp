@@ -109,6 +109,30 @@ describe('graphql client', () => {
     expect(isToolCallerError(error)).toBe(false);
   });
 
+  it('gives up on a Content API request that never answers', async () => {
+    const timeout = new AbortController();
+    const timeoutSpy = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(timeout.signal);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          const signal = init?.signal;
+          if (signal?.aborted) return reject(signal.reason);
+          signal?.addEventListener('abort', () => reject(signal.reason));
+        })
+    );
+    const graphqlClient = new GraphQLClient({
+      url: 'https://content.example.com/graphql',
+    });
+
+    const pending = graphqlClient.query({ query: '{ schema }' });
+    timeout.abort(new DOMException('timed out', 'TimeoutError'));
+
+    await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Number));
+  });
+
   it('keeps Content API failures as plain errors', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(null, { status: 503 })

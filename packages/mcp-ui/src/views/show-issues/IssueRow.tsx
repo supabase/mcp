@@ -1,27 +1,13 @@
 import { useId } from 'react';
 import type { IssueSummary } from './issues-schema';
+import { issueMeta } from './labels';
 import { SeverityIndicator } from './SeverityIndicator';
 
-const CATEGORY_LABELS: Record<IssueSummary['category'], string> = {
-  security: 'Security',
-  performance: 'Performance',
-  health: 'Health',
-};
-
-const SEVERITY_LABELS: Record<IssueSummary['severity'], string> = {
-  critical: 'Error',
-  warning: 'Warning',
-};
-
-/** "Security · Error · 3 findings", the line under an issue's title. */
-export function issueMeta(issue: IssueSummary) {
-  const findings = `${issue.affected_count} ${issue.affected_count === 1 ? 'finding' : 'findings'}`;
-  return [
-    CATEGORY_LABELS[issue.category],
-    SEVERITY_LABELS[issue.severity],
-    findings,
-  ].join(' · ');
-}
+/** How `usePaneFocus` finds rows in the list pane, and their checkboxes. */
+export const ROW_SELECTORS = {
+  row: '.issue-row',
+  checkbox: 'input[data-slot="checkbox"]',
+} as const;
 
 /**
  * One issue: the severity bars, the title on one line and its category,

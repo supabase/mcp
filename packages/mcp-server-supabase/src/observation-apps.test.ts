@@ -451,6 +451,55 @@ describe('MCP Apps backend telemetry observation', () => {
     );
   });
 
+  test('records show_query and app_run_query as the query view, and as view tools rather than "other"', async () => {
+    const { platform, project } = createTestPlatform();
+    const { client, attempts } = await setupObserved({
+      platform: {
+        ...platform,
+        database: {
+          executeSql: vi.fn(async () => [{ id: 1 }]),
+        } as unknown as SupabasePlatform['database'],
+      },
+    });
+
+    const opened = await callModernTool(client, {
+      name: 'show_query',
+      arguments: { project_id: project.id, sql: 'select 1' },
+    });
+    if (isInputRequiredResult(opened)) throw new Error('expected result');
+    const viewInstanceId = opened._meta?.[VIEW_INSTANCE_ID_META_KEY] as string;
+
+    const rerun = await callModernTool(client, {
+      name: 'app_run_query',
+      arguments: { project_id: project.id, sql: 'select 1' },
+      _meta: {
+        [VIEW_NAME_META_KEY]: 'query',
+        [VIEW_INSTANCE_ID_META_KEY]: viewInstanceId,
+      },
+    });
+    if (isInputRequiredResult(rerun)) throw new Error('expected result');
+    expect(rerun.isError).toBeFalsy();
+
+    const [open, run] = toolCalls(attempts);
+    expect(open?.context).toEqual({ method: 'tools/call', tool: 'show_query' });
+    expect(run?.context).toEqual({
+      method: 'tools/call',
+      tool: 'app_run_query',
+    });
+    expect(open?.facts).toContainEqual(
+      expect.objectContaining({ kind: 'mcp_apps_tool_call', view: 'query' })
+    );
+    expect(run?.facts).toEqual([
+      {
+        kind: 'mcp_apps_tool_call',
+        view: 'query',
+        view_instance_id: viewInstanceId,
+        apps_enabled: true,
+        trigger: 'ui',
+      },
+    ]);
+  });
+
   test('records ui with no view for an app-only tool called without a view name', async () => {
     const { client, attempts, project } = await setupObserved();
 

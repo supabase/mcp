@@ -1,10 +1,12 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { useMcpView } from './use-mcp-view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanupHook,
   deliver,
   emit,
+  hostChanges,
+  testPicked,
   text,
   type ToolResult,
   view,
@@ -54,7 +56,7 @@ describe('useMcpView', () => {
       const fetch = stubFetch();
       const { result } = view({ openLinks: {} });
       deliver(opened('inst-1', null));
-      result.current.track('mcp_app_link_requested', { destination: 'docs' });
+      result.current.track('mcp_app_link_clicked', { destination: 'docs' });
       result.current.openLink?.('https://supabase.com/docs');
       expect(fetch).not.toHaveBeenCalled();
     });
@@ -63,7 +65,7 @@ describe('useMcpView', () => {
       const fetch = stubFetch();
       const { result } = view();
       deliver(opened(undefined));
-      result.current.track('mcp_app_link_requested', { destination: 'docs' });
+      result.current.track('mcp_app_link_clicked', { destination: 'docs' });
       expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -89,7 +91,7 @@ describe('useMcpView', () => {
       rerender();
       expect(bodies(fetch)).toEqual([
         expect.objectContaining({
-          event: 'mcp_app_view_mounted',
+          event: 'mcp_app_view_exposed',
           distinct_id: 'inst-1',
           properties: expect.objectContaining({
             display_mode: 'inline',
@@ -120,7 +122,7 @@ describe('useMcpView', () => {
 
       expect(bodies(fetch)).toEqual([
         expect.objectContaining({
-          event: 'mcp_app_view_mounted',
+          event: 'mcp_app_view_exposed',
           properties: expect.objectContaining({ display_mode: 'inline' }),
         }),
       ]);
@@ -151,19 +153,65 @@ describe('useMcpView', () => {
       deliver(opened('inst-2'));
       expect(result.current.snapshotTrack).toBe(snapshotTrack);
       fetch.mockClear();
-      snapshot('mcp_app_view_refreshed', {
-        trigger: 'user',
-        outcome: 'success',
-      });
-      result.current.track('mcp_app_view_refreshed', {
-        trigger: 'user',
-        outcome: 'success',
-      });
+      snapshot('mcp_app_link_clicked', { destination: 'docs' });
+      result.current.track('mcp_app_link_clicked', { destination: 'docs' });
 
       expect(bodies(fetch).map((body) => body.distinct_id)).toEqual([
         'inst-1',
         'inst-2',
       ]);
+    });
+
+    it("sends the view's own events, checked against their schemas", () => {
+      const fetch = stubFetch();
+      const { result } = renderHook(() =>
+        useMcpView<unknown, { test_picked: typeof testPicked }>('test-view', {
+          view: 'issues',
+          events: { test_picked: testPicked },
+        })
+      );
+      deliver(opened('inst-1'));
+      fetch.mockClear();
+
+      result.current.track('test_picked', { kind: 'a', note: 'free text' } as {
+        kind: 'a';
+      });
+      result.current.track('test_picked', { kind: 'b' as 'a' });
+      result.current.track('mcp_app_link_clicked', { destination: 'docs' });
+      // @ts-expect-error Not a value of the event's schema.
+      result.current.track('test_picked', { kind: 'c' });
+
+      expect(
+        bodies(fetch).map(({ event, properties: { kind, destination } }) => ({
+          event,
+          kind,
+          destination,
+        }))
+      ).toEqual([
+        { event: 'test_picked', kind: 'a' },
+        { event: 'test_picked' },
+        { event: 'mcp_app_link_clicked', destination: 'docs' },
+        { event: 'test_picked' },
+      ]);
+      expect(bodies(fetch)[0]!.properties).not.toHaveProperty('note');
+    });
+
+    it("sends no other view's events", () => {
+      const fetch = stubFetch();
+      const { result } = renderHook(() =>
+        useMcpView<unknown>('test-view', { view: 'create_branch' })
+      );
+      deliver(opened('inst-1'));
+      fetch.mockClear();
+
+      // @ts-expect-error The issues view's event, which this view lacks.
+      result.current.track('mcp_app_filter_changed', {
+        type: 'all',
+        cached: false,
+      });
+      // @ts-expect-error Likewise, through a snapshot.
+      result.current.snapshotTrack()('mcp_app_issue_clicked', {});
+      expect(fetch).not.toHaveBeenCalled();
     });
 
     it('tracks where a requested link goes, never the link', () => {
@@ -189,9 +237,9 @@ describe('useMcpView', () => {
       expect(sdk.app.openLink).toHaveBeenCalledTimes(3);
       const sent = bodies(fetch);
       expect(sent.map((body) => body.event)).toEqual([
-        'mcp_app_link_requested',
-        'mcp_app_link_requested',
-        'mcp_app_link_requested',
+        'mcp_app_link_clicked',
+        'mcp_app_link_clicked',
+        'mcp_app_link_clicked',
       ]);
       expect(sent.map((body) => body.properties.destination)).toEqual([
         'studio',
@@ -201,6 +249,142 @@ describe('useMcpView', () => {
       expect(JSON.stringify(sent)).not.toMatch(
         /abcdefghij|row-level|example\.com/
       );
+    });
+
+    describe('display mode', () => {
+      const INLINE = {
+        displayMode: 'inline',
+        availableDisplayModes: ['inline', 'fullscreen'],
+      };
+      /** The events after the mount, with their own properties. */
+      const events = (fetch: ReturnType<typeof vi.fn>) =>
+        bodies(fetch)
+          .filter((body) => body.event !== 'mcp_app_view_exposed')
+          .map(({ event, properties }) => {
+            const { from, to, source } = properties;
+            return { event, from, to, source };
+          });
+      const expand = (result: {
+        current: { display: { expand: () => Promise<void> } };
+      }) => act(() => result.current.display.expand());
+
+      it('tracks a change the host makes, such as on load, as the host', () => {
+        const fetch = stubFetch();
+        sdk.hostContext = INLINE;
+        view();
+        deliver(opened('inst-1'));
+
+        // Claude opens its side panel after the result (`preferredDisplayMode`).
+        hostChanges({ displayMode: 'fullscreen' });
+        hostChanges({ theme: 'dark' });
+        hostChanges({ displayMode: 'inline' });
+        expect(events(fetch)).toEqual([
+          {
+            event: 'mcp_app_display_mode_updated',
+            from: 'inline',
+            to: 'fullscreen',
+            source: 'host',
+          },
+          {
+            event: 'mcp_app_display_mode_updated',
+            from: 'fullscreen',
+            to: 'inline',
+            source: 'host',
+          },
+        ]);
+      });
+
+      it('tracks no change for a view the host opens in fullscreen: the mount has the mode', () => {
+        const fetch = stubFetch();
+        sdk.hostContext = { ...INLINE, displayMode: 'fullscreen' };
+        view();
+        deliver(opened('inst-1'));
+        hostChanges({ containerDimensions: { width: 600, height: 700 } });
+
+        expect(bodies(fetch)).toEqual([
+          expect.objectContaining({
+            event: 'mcp_app_view_exposed',
+            properties: expect.objectContaining({
+              display_mode: 'fullscreen',
+            }),
+          }),
+        ]);
+      });
+
+      it('tracks an expand once, by the button, when the host reports the mode after answering', async () => {
+        const fetch = stubFetch();
+        sdk.hostContext = INLINE;
+        const { result } = view();
+        deliver(opened('inst-1'));
+
+        await expand(result);
+        hostChanges({ displayMode: 'fullscreen' });
+        expect(sdk.app.requestDisplayMode).toHaveBeenCalledWith({
+          mode: 'fullscreen',
+        });
+        expect(events(fetch)).toEqual([
+          {
+            event: 'mcp_app_display_mode_updated',
+            from: 'inline',
+            to: 'fullscreen',
+            source: 'expand_button',
+          },
+        ]);
+        expect(result.current.display.mode).toBe('fullscreen');
+      });
+
+      it('tracks a declined expand, and no change', async () => {
+        const fetch = stubFetch();
+        sdk.hostContext = INLINE;
+        sdk.answerDisplayMode = async () => ({ mode: 'inline' });
+        const { result } = view();
+        deliver(opened('inst-1'));
+
+        await expand(result);
+        const sent = bodies(fetch).filter(
+          (body) => body.event !== 'mcp_app_view_exposed'
+        );
+        expect(sent.map((body) => body.event)).toEqual([
+          'mcp_app_display_mode_update_failed',
+        ]);
+      });
+
+      it('tracks nothing when the request fails', async () => {
+        const fetch = stubFetch();
+        sdk.hostContext = INLINE;
+        sdk.answerDisplayMode = async () => {
+          throw new Error('Not supported');
+        };
+        const { result } = view();
+        deliver(opened('inst-1'));
+
+        // `expand` never rejects: the view stays as it is.
+        await expand(result);
+        expect(sdk.app.requestDisplayMode).toHaveBeenCalledOnce();
+        expect(result.current.display.mode).toBe('inline');
+        expect(events(fetch)).toEqual([]);
+      });
+
+      it('sends the display mode on a link request, as of the latest change', async () => {
+        const fetch = stubFetch();
+        sdk.hostContext = INLINE;
+        const { result } = view({ openLinks: {} });
+        deliver(opened('inst-1'));
+
+        result.current.openLink?.('https://supabase.com/docs');
+        // The host answers the expand, and has not reported it yet.
+        await expand(result);
+        result.current.openLink?.('https://supabase.com/docs');
+        hostChanges({ displayMode: 'fullscreen' });
+        hostChanges({ displayMode: 'inline' });
+        result.current.openLink?.('https://supabase.com/docs');
+
+        expect(
+          bodies(fetch)
+            .filter((body) => body.event === 'mcp_app_link_clicked')
+            .map((body) => body.properties.display_mode)
+        ).toEqual(['inline', 'fullscreen', 'inline']);
+      });
     });
 
     it('keeps the view working when sending fails', () => {

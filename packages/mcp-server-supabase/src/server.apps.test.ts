@@ -31,6 +31,15 @@ import {
 import { createSupabaseMcpServer } from './server.js';
 import { APPS_CLIENT_CAPABILITIES, VIEW_URIS } from '../test/apps-fixtures.js';
 
+/** Tools only an Apps client may list or call. */
+const VIEW_TOOL_NAMES = [
+  'show_issues',
+  'app_paginate_issues',
+  'app_get_issue',
+  'show_query',
+  'app_run_query',
+];
+
 const harness = createServerHarness();
 
 beforeEach(() => harness.reset());
@@ -210,9 +219,7 @@ describe('MCP Apps', () => {
           []
         );
         const names = tools.map((tool) => tool.name);
-        expect(names).not.toContain('show_issues');
-        expect(names).not.toContain('app_paginate_issues');
-        expect(names).not.toContain('app_get_issue');
+        for (const name of VIEW_TOOL_NAMES) expect(names).not.toContain(name);
 
         const resourcesRes = await sendLegacyHttp(handler, 'resources/list');
         if (experimentalApps) {
@@ -232,11 +239,7 @@ describe('MCP Apps', () => {
           }
         }
 
-        for (const name of [
-          'show_issues',
-          'app_paginate_issues',
-          'app_get_issue',
-        ]) {
+        for (const name of VIEW_TOOL_NAMES) {
           const callRes = await sendLegacyHttp(handler, 'tools/call', {
             name,
             arguments: { project_id: project.id },
@@ -285,9 +288,7 @@ describe('MCP Apps', () => {
         toolsRes.tools.filter((tool) => tool._meta?.ui !== undefined)
       ).toEqual([]);
       const names = toolsRes.tools.map((tool) => tool.name);
-      expect(names).not.toContain('show_issues');
-      expect(names).not.toContain('app_paginate_issues');
-      expect(names).not.toContain('app_get_issue');
+      for (const name of VIEW_TOOL_NAMES) expect(names).not.toContain(name);
 
       if (experimentalApps) {
         const resourcesRes = (await client.request({
@@ -315,11 +316,7 @@ describe('MCP Apps', () => {
         ).rejects.toThrow();
       }
 
-      for (const name of [
-        'show_issues',
-        'app_paginate_issues',
-        'app_get_issue',
-      ]) {
+      for (const name of VIEW_TOOL_NAMES) {
         const callRes = (await client.request({
           method: 'tools/call',
           params: {
@@ -520,6 +517,34 @@ describe('OpenAI plugin extensions', () => {
     expect(client.getServerCapabilities()?.extensions).toBeUndefined();
   });
 
+  test('a cached issues view stays inline only when experimentalApps is false', async () => {
+    const { client } = await harness.setupModern({
+      experimentalApps: false,
+      openaiPluginExtensions: true,
+      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+    });
+
+    const { contents } = await client.readResource({
+      uri: SHOW_ISSUES_UI_URI,
+    });
+    const [content] = contents;
+    expect(content?._meta).toEqual({
+      ui: {
+        csp: { connectDomains: [], resourceDomains: [] },
+        prefersBorder: false,
+        permissions: { clipboardWrite: {} },
+      },
+      'openai/ui': { availableDisplayModes: ['inline'] },
+    });
+    const html = content && 'text' in content ? content.text : '';
+    const markers = [
+      ...html.matchAll(
+        /<meta name="supabase-display-modes" content="([^"]*)"/g
+      ),
+    ].map(([, modes]) => modes);
+    expect(markers).toEqual(['inline']);
+  });
+
   test('flag on leaves base views unchanged for capable clients', async () => {
     const { client } = await harness.setupModern({
       experimentalApps: true,
@@ -529,6 +554,87 @@ describe('OpenAI plugin extensions', () => {
 
     expect(await listedViewUris(client)).toEqual([...VIEW_URIS].sort());
     expect(await linkedViewUris(client)).toEqual([...VIEW_URIS].sort());
+  });
+
+  test.each([
+    {
+      name: 'flag off: the issues view is inline only',
+      openaiPluginExtensions: false,
+      preference: {},
+      availableDisplayModes: ['inline'],
+      declared: 'inline',
+    },
+    {
+      name: 'flag on: the issues view prefers fullscreen and keeps inline',
+      openaiPluginExtensions: true,
+      preference: { preferredDisplayMode: 'fullscreen' },
+      availableDisplayModes: ['fullscreen', 'inline'],
+      declared: 'fullscreen inline',
+    },
+  ])(
+    '$name',
+    async ({
+      openaiPluginExtensions,
+      preference,
+      availableDisplayModes,
+      declared,
+    }) => {
+      const { client } = await harness.setupModern({
+        experimentalApps: true,
+        openaiPluginExtensions,
+        clientCapabilities: APPS_CLIENT_CAPABILITIES,
+      });
+
+      const expectedMeta = {
+        ui: {
+          csp: { connectDomains: [], resourceDomains: [] },
+          prefersBorder: false,
+          permissions: { clipboardWrite: {} },
+          ...preference,
+        },
+        'openai/ui': { availableDisplayModes },
+      };
+
+      const { resources } = await client.listResources();
+      const listed = resources.find((r) => r.uri === SHOW_ISSUES_UI_URI);
+      expect(listed?._meta).toEqual(expectedMeta);
+
+      const { contents } = await client.readResource({
+        uri: SHOW_ISSUES_UI_URI,
+      });
+      const [content] = contents;
+      expect(content?._meta).toEqual(expectedMeta);
+      const html = content && 'text' in content ? content.text : '';
+      const markers = [
+        ...html.matchAll(
+          /<meta name="supabase-display-modes" content="([^"]*)"/g
+        ),
+      ].map(([, modes]) => modes);
+      expect(markers).toEqual([declared]);
+    }
+  );
+
+  test('flag on leaves the other views inline only', async () => {
+    const { client } = await harness.setupModern({
+      experimentalApps: true,
+      openaiPluginExtensions: true,
+      clientCapabilities: APPS_CLIENT_CAPABILITIES,
+    });
+
+    for (const uri of [CREATE_PROJECT_UI_URI, CREATE_BRANCH_UI_URI]) {
+      const { contents } = await client.readResource({ uri });
+      const [content] = contents;
+      expect(content?._meta?.['openai/ui'], uri).toEqual({
+        availableDisplayModes: ['inline'],
+      });
+      expect(content?._meta?.ui, uri).not.toHaveProperty(
+        'preferredDisplayMode'
+      );
+      const html = content && 'text' in content ? content.text : '';
+      expect(html, uri).not.toContain(
+        'name="supabase-display-modes" content="fullscreen'
+      );
+    }
   });
 
   test('flag on grants nothing without the MCP Apps capability', async () => {

@@ -1181,6 +1181,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v2/organizations/{slug}/billing/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the invoices of an organization
+         * @description Returns the invoices of an organization, newest first, optionally restricted to an invoice date range. Drafts are not listed.
+         *
+         *     Use `page[offset]` and `page[limit]` to navigate pages.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-list-organization-invoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/organizations/{slug}/usage/meters/{meter}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the usage of a meter for an organization
+         * @description Returns the usage of one meter over a window of at most 60 days, as a summary and as hourly, daily or weekly buckets, each split by variant and by the breakdown of the meter.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-get-organization-usage-meter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v2/organizations/{slug}/usage/meters/{meter}/top-projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the projects with the most usage of a meter
+         * @description Returns the projects of an organization ranked by their usage of one meter over a window of at most 60 days, highest first, each split by variant and by the breakdown of the meter. Branches are ranked on their own.
+         *
+         *     Use `page[after]` and `page[before]` to navigate pages and `page[size]` to control the number of projects returned per page.
+         *
+         *     This endpoint is currently in its **Alpha** stage.
+         */
+        get: operations["v2-list-organization-usage-meter-top-projects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v2/public/usage-meter-catalog": {
         parameters: {
             query?: never;
@@ -1537,7 +1607,7 @@ export interface components {
         APIErrorObject: {
             id?: string;
             /** @enum {string} */
-            code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
+            code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "usage_meter_variant_invalid" | "usage_time_range_invalid" | "usage_query_too_large" | "usage_time_range_too_long" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
             message: string;
             description?: string;
             links?: {
@@ -4296,7 +4366,7 @@ export interface components {
             error?: {
                 id?: string;
                 /** @enum {string} */
-                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
+                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "usage_meter_variant_invalid" | "usage_time_range_invalid" | "usage_query_too_large" | "usage_time_range_too_long" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
                 message: string;
                 description?: string;
                 links?: {
@@ -4497,7 +4567,7 @@ export interface components {
             error?: {
                 id?: string;
                 /** @enum {string} */
-                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
+                code: "bad_request" | "conflict" | "forbidden" | "internal_server_error" | "not_found" | "payment_required" | "rate_limit_exceeded" | "request_timeout" | "request_too_large" | "unauthorized" | "validation_failed" | "warehouse_selection_empty" | "warehouse_selection_conflict" | "warehouse_selection_changed" | "warehouse_lifecycle_conflict" | "warehouse_setup_invalid" | "warehouse_not_found" | "warehouse_metrics_unavailable" | "warehouse_setup_unavailable" | "agentic_credential_not_found" | "backup_unsupported" | "branch_admin_required" | "compute_build_context_too_large" | "compute_build_in_progress" | "compute_deploy_rate_limit_exceeded" | "compute_instance_limit_exceeded" | "compute_instance_not_found" | "compute_not_enabled" | "compute_request_rejected" | "compute_unavailable" | "environment_deploy_launch_failed" | "environment_deploy_partially_failed" | "environment_root_project_required" | "environment_secret_not_found" | "environment_variable_already_exists" | "environment_variable_limit_reached" | "environment_variable_not_found" | "notebook_cell_duplicate" | "notebook_cell_unknown" | "notebook_disabled" | "notebook_not_found" | "notebook_sort_invalid" | "organization_invitation_email_delivery_failed" | "organization_invitations_partially_failed" | "organization_inviter_email_missing" | "organization_role_name_invalid" | "organization_role_not_entitled" | "pagination_cursor_invalid" | "project_branch_resync_unsupported" | "project_not_found" | "project_privatelink_disabled" | "project_transfer_disabled" | "usage_meter_variant_invalid" | "usage_time_range_invalid" | "usage_query_too_large" | "usage_time_range_too_long" | "delivery_not_found" | "endpoint_disabled" | "endpoint_event_type_not_subscribed" | "endpoint_not_found" | "endpoint_url_unresolvable" | "webhooks_access_disabled";
                 message: string;
                 description?: string;
                 links?: {
@@ -4742,7 +4812,7 @@ export interface components {
                         /** @enum {string} */
                         type: "PRIMARY" | "READ_REPLICA";
                         /** @enum {string} */
-                        infra_compute_size?: "pico" | "nano" | "micro" | "small" | "medium" | "large" | "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge" | "24xlarge" | "24xlarge_optimized_memory" | "24xlarge_optimized_cpu" | "24xlarge_high_memory" | "48xlarge" | "48xlarge_optimized_memory" | "48xlarge_optimized_cpu" | "48xlarge_high_memory";
+                        infra_compute_size?: "spark" | "pico" | "nano" | "micro" | "small" | "medium" | "large" | "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge" | "24xlarge" | "24xlarge_optimized_memory" | "24xlarge_optimized_cpu" | "24xlarge_high_memory" | "48xlarge" | "48xlarge_optimized_memory" | "48xlarge_optimized_cpu" | "48xlarge_high_memory";
                         disk_volume_size_gb?: number;
                         /** @enum {string} */
                         disk_type?: "gp3" | "io2";
@@ -5242,6 +5312,297 @@ export interface components {
                         effective_to: string | null;
                     }[];
                 };
+            };
+        };
+        V2ListOrganizationInvoicesResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "invoice";
+                /** @description Invoice ID. */
+                id: string;
+                attributes: {
+                    /** @example D3A8F1B2-0001 */
+                    invoice_number: string;
+                    /** @enum {string} */
+                    status: "open" | "issued" | "paid" | "uncollectible" | "void";
+                    /** Format: date-time */
+                    invoice_date: string;
+                    /** Format: date-time */
+                    due_date: string | null;
+                    /**
+                     * @description Amount before discounts and taxes. Decimal string in USD.
+                     * @example 25.00
+                     */
+                    subtotal: string;
+                    /**
+                     * @description Amount after discounts and taxes. Decimal string in USD.
+                     * @example 27.50
+                     */
+                    total: string;
+                    /**
+                     * @description Amount left to pay after credits and the customer balance. Decimal string in USD.
+                     * @example 27.50
+                     */
+                    amount_due: string;
+                    /**
+                     * @description Prepaid credits applied to the invoice. Decimal string in USD.
+                     * @example 0.00
+                     */
+                    prepaid_credits_applied: string;
+                    /**
+                     * @description Amount refunded. Decimal string in USD.
+                     * @example 0.00
+                     */
+                    amount_refunded: string;
+                    /**
+                     * @description Credit notes applied to the invoice. Decimal string in USD.
+                     * @example 0.00
+                     */
+                    credit_notes_applied: string;
+                    /** @description Whether a payment of the invoice was attempted, successfully or not. */
+                    payment_attempted: boolean;
+                    /** @description Whether a payment of the invoice was started and has not completed or failed yet. */
+                    payment_is_processing: boolean;
+                    /** @description Card of the latest succeeded payment of the invoice, or null when it was not paid by card. */
+                    payment_details: {
+                        /** @enum {string} */
+                        type: "card";
+                        card: {
+                            /** @example visa */
+                            brand: string;
+                            /** @example 12 */
+                            exp_month: number;
+                            /** @example 2028 */
+                            exp_year: number;
+                            /** @example 4242 */
+                            last4: string;
+                            /** @example credit */
+                            funding: string;
+                            fingerprint: string | null;
+                            /** @example US */
+                            country: string | null;
+                        };
+                    } | null;
+                };
+            }[];
+            links: {
+                /**
+                 * @description URL path to the first page if available.
+                 * @example /v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=0
+                 */
+                first?: string | null;
+                /**
+                 * @description URL path to the previous page.
+                 * @example /v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=0
+                 */
+                prev: string | null;
+                /**
+                 * @description URL path to the next page.
+                 * @example /v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=20
+                 */
+                next: string | null;
+                /**
+                 * @description URL path to the last page if available.
+                 * @example /v2/organizations/my-org/billing/invoices?page[limit]=10&page[offset]=30
+                 */
+                last?: string | null;
+            };
+        };
+        V2GetOrganizationUsageMeterResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "organization_usage_meter";
+                /**
+                 * @description Usage meter identifier.
+                 * @example egress
+                 * @enum {string}
+                 */
+                id: "compute_hours" | "replica_compute_hours" | "branching_compute_hours" | "active_compute_minutes" | "disk_size_provisioned" | "disk_iops_provisioned" | "disk_throughput_provisioned" | "database_size" | "storage_size" | "image_transformations" | "egress" | "custom_domains" | "ipv4_addresses" | "realtime_peak_connections" | "realtime_messages" | "function_invocations" | "monthly_active_users" | "auth_mfa_phone" | "auth_mfa_web_authn" | "point_in_time_recovery" | "log_drains" | "log_drain_events" | "logs_ingested" | "logs_queried" | "pipelines" | "pipeline_data_transfer";
+                attributes: {
+                    /**
+                     * Format: date-time
+                     * @description Start of the usage window, rounded down to the hour.
+                     */
+                    start_at: string;
+                    /**
+                     * Format: date-time
+                     * @description End of the usage window, rounded up to the hour.
+                     */
+                    end_at: string;
+                    /**
+                     * @description Length of the buckets, chosen from the length of the window: hourly up to 2 days, daily up to 31 days, weekly beyond. Days and weeks start at midnight UTC, weeks on Monday.
+                     * @enum {string}
+                     */
+                    granularity: "hour" | "day" | "week";
+                    /**
+                     * @description How hourly values combine into a bucket and buckets into the summary: `sum` adds them, `max` takes the peak and `last` the latest value.
+                     * @enum {string}
+                     */
+                    aggregation: "sum" | "max" | "last";
+                    /** @description Usage over the whole window. */
+                    summary: {
+                        /** @description Usage in the base unit of the meter. */
+                        quantity: number;
+                        /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                        breakdown: {
+                            /**
+                             * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                             * @example storage
+                             */
+                            key: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                        }[];
+                        /** @description Usage per variant. Empty for meters without variants. */
+                        variants: {
+                            /**
+                             * @description Variant, as listed for the meter in the usage meter catalog.
+                             * @example uncached
+                             */
+                            variant: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                            /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                            breakdown: {
+                                /**
+                                 * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                                 * @example storage
+                                 */
+                                key: string;
+                                /** @description Usage in the base unit of the meter. */
+                                quantity: number;
+                            }[];
+                        }[];
+                    };
+                    /** @description Usage per bucket, in time order. The first and last buckets are cut to the window. Buckets without usage have a quantity of 0. */
+                    buckets: {
+                        /**
+                         * Format: date-time
+                         * @description Start of the bucket, inclusive.
+                         */
+                        start_at: string;
+                        /**
+                         * Format: date-time
+                         * @description End of the bucket, exclusive.
+                         */
+                        end_at: string;
+                        /** @description Usage in the base unit of the meter. */
+                        quantity: number;
+                        /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                        breakdown: {
+                            /**
+                             * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                             * @example storage
+                             */
+                            key: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                        }[];
+                        /** @description Usage per variant. Empty for meters without variants. */
+                        variants: {
+                            /**
+                             * @description Variant, as listed for the meter in the usage meter catalog.
+                             * @example uncached
+                             */
+                            variant: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                            /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                            breakdown: {
+                                /**
+                                 * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                                 * @example storage
+                                 */
+                                key: string;
+                                /** @description Usage in the base unit of the meter. */
+                                quantity: number;
+                            }[];
+                        }[];
+                    }[];
+                };
+            };
+        };
+        V2ListOrganizationUsageMeterTopProjectsResponse_Output: {
+            data: {
+                /**
+                 * @description Resource type.
+                 * @enum {string}
+                 */
+                type: "organization_usage_meter_project";
+                /**
+                 * @description Project ref.
+                 * @example abcdefghijklmnopqrst
+                 */
+                id: string;
+                attributes: {
+                    /**
+                     * @description Project name, or null when the project no longer exists.
+                     * @example My project
+                     */
+                    name: string | null;
+                    /** @description Project the branch was branched from, or null when the project is not a branch. */
+                    parent_project_ref: string | null;
+                    /** @description Usage in the base unit of the meter. */
+                    quantity: number;
+                    /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                    breakdown: {
+                        /**
+                         * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                         * @example storage
+                         */
+                        key: string;
+                        /** @description Usage in the base unit of the meter. */
+                        quantity: number;
+                    }[];
+                    /** @description Usage per variant. Empty for meters without variants. */
+                    variants: {
+                        /**
+                         * @description Variant, as listed for the meter in the usage meter catalog.
+                         * @example uncached
+                         */
+                        variant: string;
+                        /** @description Usage in the base unit of the meter. */
+                        quantity: number;
+                        /** @description Usage split by the breakdown of the meter. Empty for meters without one. */
+                        breakdown: {
+                            /**
+                             * @description Breakdown key, as listed for the meter in the usage meter catalog.
+                             * @example storage
+                             */
+                            key: string;
+                            /** @description Usage in the base unit of the meter. */
+                            quantity: number;
+                        }[];
+                    }[];
+                };
+            }[];
+            links: {
+                /**
+                 * @description URL path to the first page if available.
+                 * @example /v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10
+                 */
+                first?: string | null;
+                /**
+                 * @description URL path to the previous page.
+                 * @example /v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[before]=019adf7d-4513-74c5-bb9a-f1bc0f7a95d7
+                 */
+                prev: string | null;
+                /**
+                 * @description URL path to the next page.
+                 * @example /v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[after]=019adf7d-4513-7062-b292-78b86cc470a4
+                 */
+                next: string | null;
+                /**
+                 * @description URL path to the last page if available.
+                 * @example /v2/organizations/{slug}/usage/meters/{meter}/top-projects?page[size]=10&page[after]=019adf7d-4513-71ba-b264-21900edb4295
+                 */
+                last?: string | null;
             };
         };
         UsageMeterCatalogResponse_Output: {
@@ -9933,6 +10294,253 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["V2GetBillingSubscriptionResponse_Output"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-list-organization-invoices": {
+        parameters: {
+            query?: {
+                page?: {
+                    /**
+                     * @description Offset for offset-based pagination.
+                     *
+                     *     Offset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend.
+                     * @default 0
+                     */
+                    offset?: string;
+                    /**
+                     * @description Up to how many records to return.
+                     * @default 20
+                     */
+                    limit?: string;
+                };
+                /** @description Only invoices with an invoice date at or after this ISO 8601 timestamp with offset. */
+                start_at?: string;
+                /** @description Only invoices with an invoice date before this ISO 8601 timestamp with offset. */
+                end_at?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ListOrganizationInvoicesResponse_Output"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-get-organization-usage-meter": {
+        parameters: {
+            query: {
+                /** @description Start of the usage window, inclusive, as an ISO 8601 timestamp with offset. Rounded down to the hour. At most 60 days before `end_at`. */
+                start_at: string;
+                /** @description End of the usage window, exclusive, as an ISO 8601 timestamp with offset. Rounded up to the hour. */
+                end_at: string;
+                /** @description Comma-separated project refs to restrict usage to. Accepts up to 50. Branches are matched on their own ref, not their parent's. Defaults to the whole organization, which needs an organization role: members with only project roles must name their projects or branches of them. */
+                project_refs?: string;
+                /** @description Comma-separated variants of the meter to restrict usage to, as listed for the meter in the usage meter catalog. Defaults to every variant. */
+                variants?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+                /** @description Usage meter identifier from the usage meter catalog. */
+                meter: "compute_hours" | "replica_compute_hours" | "branching_compute_hours" | "active_compute_minutes" | "disk_size_provisioned" | "disk_iops_provisioned" | "disk_throughput_provisioned" | "database_size" | "storage_size" | "image_transformations" | "egress" | "custom_domains" | "ipv4_addresses" | "realtime_peak_connections" | "realtime_messages" | "function_invocations" | "monthly_active_users" | "auth_mfa_phone" | "auth_mfa_web_authn" | "point_in_time_recovery" | "log_drains" | "log_drain_events" | "logs_ingested" | "logs_queried" | "pipelines" | "pipeline_data_transfer";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2GetOrganizationUsageMeterResponse_Output"];
+                };
+            };
+            /** @description Invalid window, a variant that does not belong to the meter, or more usage than one request can read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Forbidden action */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
+                };
+            };
+        };
+    };
+    "v2-list-organization-usage-meter-top-projects": {
+        parameters: {
+            query: {
+                page?: {
+                    /** @description Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param. */
+                    before?: string;
+                    /** @description Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param. */
+                    after?: string;
+                    /**
+                     * @description String-encoded number specifying up to how many records to return. Default: 20.
+                     *
+                     *     Minimum: 1. Maximum: 20.
+                     * @default 20
+                     * @example 10
+                     */
+                    size?: string;
+                };
+                /** @description Start of the usage window, inclusive, as an ISO 8601 timestamp with offset. Rounded down to the hour. At most 60 days before `end_at`. */
+                start_at: string;
+                /** @description End of the usage window, exclusive, as an ISO 8601 timestamp with offset. Rounded up to the hour. */
+                end_at: string;
+                /** @description Comma-separated project refs to restrict usage to. Accepts up to 50. Branches are matched on their own ref, not their parent's. Defaults to the whole organization, which needs an organization role: members with only project roles must name their projects or branches of them. */
+                project_refs?: string;
+                /** @description Comma-separated variants of the meter to restrict usage to, as listed for the meter in the usage meter catalog. Defaults to every variant. */
+                variants?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Organization slug */
+                slug: string;
+                /** @description Usage meter identifier from the usage meter catalog. */
+                meter: "compute_hours" | "replica_compute_hours" | "branching_compute_hours" | "active_compute_minutes" | "disk_size_provisioned" | "disk_iops_provisioned" | "disk_throughput_provisioned" | "database_size" | "storage_size" | "image_transformations" | "egress" | "custom_domains" | "ipv4_addresses" | "realtime_peak_connections" | "realtime_messages" | "function_invocations" | "monthly_active_users" | "auth_mfa_phone" | "auth_mfa_web_authn" | "point_in_time_recovery" | "log_drains" | "log_drain_events" | "logs_ingested" | "logs_queried" | "pipelines" | "pipeline_data_transfer";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["V2ListOrganizationUsageMeterTopProjectsResponse_Output"];
+                };
+            };
+            /** @description Invalid window or cursor, a variant that does not belong to the meter, or more usage than one request can read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseBody"];
                 };
             };
             /** @description Unauthorized */
