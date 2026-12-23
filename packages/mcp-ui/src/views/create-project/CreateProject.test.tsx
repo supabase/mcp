@@ -69,6 +69,12 @@ function projectReads(...reads: (string | Error)[]) {
   });
 }
 
+function deferNextRead() {
+  let finish!: (data: typeof created) => void;
+  callTool.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+  return (status: string) => act(async () => finish({ ...created, status }));
+}
+
 /** Makes `get_organization` reject, for the breadcrumb lookup. */
 let organizationFails = false;
 
@@ -279,6 +285,114 @@ describe('CreateProject', () => {
     // Polling resumed: it reaches Active without another Retry.
     await advance(POLL_INTERVAL_MS);
     expect(view.badge()).toBe('Active');
+  });
+
+  it('offers Retry at the deadline even during a read, ignoring its late answer', async () => {
+    projectReads('ACTIVE_UNHEALTHY');
+    const view = renderView();
+    await advance(0);
+
+    // The last poll starts five seconds before the deadline.
+    for (
+      let t = POLL_INTERVAL_MS;
+      t < POLL_TIMEOUT_MS - POLL_INTERVAL_MS;
+      t += POLL_INTERVAL_MS
+    ) {
+      await advance(POLL_INTERVAL_MS);
+    }
+    const finish = deferNextRead();
+    await advance(POLL_INTERVAL_MS);
+    await advance(POLL_INTERVAL_MS - 1);
+    expect(view.note()).toBeUndefined();
+    await advance(1);
+    expect(view.note()).toBe('Stopped checking after 10 minutes.');
+    expect(view.badge()).toBe('Checking health');
+
+    projectReads('COMING_UP', 'ACTIVE_HEALTHY');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(0);
+    expect(view.badge()).toBe('Creating');
+    await finish('INIT_FAILED');
+    expect(view.badge()).toBe('Creating');
+    await advance(0);
+    expect(view.badge()).toBe('Active');
+    expect(view.note()).toBeUndefined();
+  });
+
+  it.each([
+    { lateBy: 0, badge: 'Active', note: undefined },
+    {
+      lateBy: 1,
+      badge: 'Checking health',
+      note: 'Stopped checking after 10 minutes.',
+    },
+  ])(
+    'handles a terminal answer $lateBy ms past the deadline before the timer fires',
+    async ({ lateBy, badge, note }) => {
+      projectReads('ACTIVE_UNHEALTHY');
+      const deadline = Date.now() + POLL_TIMEOUT_MS;
+      const view = renderView();
+      await advance(0);
+      const finish = deferNextRead();
+      await advance(POLL_INTERVAL_MS);
+
+      // The clock jumps while the read is in flight, without running timers.
+      vi.setSystemTime(deadline + lateBy);
+      await finish('ACTIVE_HEALTHY');
+      expect(view.badge()).toBe(badge);
+      expect(view.note()).toBe(note);
+    }
+  );
+
+  it('does not restart polling when Retry answers after its deadline', async () => {
+    projectReads(new Error('Offline'));
+    const view = renderView();
+    await advance(0);
+    await advance(POLL_INTERVAL_MS);
+    await advance(POLL_INTERVAL_MS);
+
+    const finish = deferNextRead();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(0);
+    callTool.mockClear();
+    vi.setSystemTime(Date.now() + POLL_TIMEOUT_MS + 1);
+    await finish('COMING_UP');
+    await advance(0);
+    expect(callTool).not.toHaveBeenCalled();
+    expect(view.note()).toBe('Stopped checking after 10 minutes.');
+    expect(view.retryBesideBadge()).toBe(true);
+  });
+
+  it('re-enables Retry if its own read times out', async () => {
+    projectReads(new Error('Offline'));
+    const view = renderView();
+    await advance(0);
+    await advance(POLL_INTERVAL_MS);
+    await advance(POLL_INTERVAL_MS);
+
+    callTool.mockReturnValueOnce(new Promise(() => {}));
+    const retry = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Retry',
+    });
+    fireEvent.click(retry);
+    await advance(0);
+    expect(retry.disabled).toBe(true);
+    await advance(POLL_TIMEOUT_MS);
+    expect(retry.disabled).toBe(false);
+    expect(view.note()).toBe('Stopped checking after 10 minutes.');
+  });
+
+  it('does not launch an overdue poll when the view wakes up', async () => {
+    projectReads('COMING_UP', 'ACTIVE_HEALTHY');
+    const view = renderView();
+    await advance(0);
+    callTool.mockClear();
+
+    vi.setSystemTime(Date.now() + POLL_TIMEOUT_MS);
+    await advance(POLL_INTERVAL_MS);
+    expect(callTool).not.toHaveBeenCalled();
+    expect(view.note()).toBe('Stopped checking after 10 minutes.');
+    expect(view.retryBesideBadge()).toBe(true);
   });
 
   it('offers Retry after checking for 10 minutes, and resumes', async () => {

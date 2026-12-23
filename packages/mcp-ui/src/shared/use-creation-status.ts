@@ -42,9 +42,8 @@ export type StopReason =
 /**
  * Checking what a tool call created (the call's own status is separate).
  * `data` is the latest successful read: always there once settled, and there in
- * the other states once any read has succeeded. At most one read is in flight
- * at a time: the next is only scheduled once a result arrives, and checking
- * only stops on a result, so a result always belongs to the current state.
+ * the other states once any read has succeeded. Each run schedules its next
+ * read only once a result arrives. Answers after a timeout are ignored.
  */
 export type Checking<T> =
   /** Nothing to check yet (no tool result, or the host can't read it). */
@@ -75,6 +74,7 @@ export type CheckingEvent<T> =
   /** `terminal`: the status read is final (see `isFinal`). */
   | { type: 'read'; data: T; terminal: boolean; at: number }
   | { type: 'readFailed'; message: string; at: number }
+  | { type: 'timeout' }
   | { type: 'retry' };
 
 /**
@@ -169,6 +169,11 @@ export function checkingTransition<T>(
         };
       }
       return state;
+    case 'timeout':
+      if (state.status !== 'following' && state.status !== 'retrying') {
+        return state;
+      }
+      return { status: 'stopped', data: state.data, reason: event };
     case 'retry':
       if (state.status !== 'stopped') return state;
       return { ...state, status: 'retrying' };
@@ -348,8 +353,20 @@ export function useCreationStatus<T extends { status: string }>({
       return;
     }
     let isLive = true;
-    const timer = setTimeout(
+    const deadline =
+      (checking.status === 'following' ? checking.startedAt : Date.now()) +
+      POLL_TIMEOUT_MS;
+    const stop = () => {
+      isLive = false;
+      dispatch({ type: 'timeout' });
+    };
+    let timer = setTimeout(
       async () => {
+        // A suspended view may wake after the deadline. Otherwise bound
+        // the wait for this read by the time left in the run.
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return stop();
+        timer = setTimeout(stop, remaining);
         let event: CheckingEvent<T>;
         try {
           event = { type: 'read', ...(await readLatest()), at: Date.now() };
@@ -360,7 +377,11 @@ export function useCreationStatus<T extends { status: string }>({
             at: Date.now(),
           };
         }
-        if (isLive) dispatch(event);
+        if (!isLive) return;
+        clearTimeout(timer);
+        // On wake, the read may resolve before the overdue timer runs.
+        if (event.at > deadline) return stop();
+        dispatch(event);
       },
       checking.status === 'following' ? checking.delayMs : 0
     );
