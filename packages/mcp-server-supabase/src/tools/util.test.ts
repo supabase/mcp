@@ -5,11 +5,10 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod/v4';
 import { MCP_CLIENT_NAME, MCP_CLIENT_VERSION } from '../../test/mocks.js';
 import {
-  describeSqlPaging,
+  countRowsWithinBytes,
+  cutToUtf8Bytes,
   injectableTool,
-  limitRowsToBytes,
-  nextSqlPageOffset,
-  sqlResultTruncationNotice,
+  limitSqlResult,
 } from './util.js';
 
 /**
@@ -134,201 +133,125 @@ describe('injectableTool', () => {
   });
 });
 
-describe('limitRowsToBytes', () => {
-  const jsonBytes = (value: unknown) =>
-    new TextEncoder().encode(JSON.stringify(value)).byteLength;
+const utf8Bytes = (text: string) => new TextEncoder().encode(text).byteLength;
+const jsonBytes = (value: unknown) => utf8Bytes(JSON.stringify(value));
 
-  test('returns rows that fit as is', () => {
-    const rows = [{ id: 1 }, { id: 2 }];
-    const limited = limitRowsToBytes(rows, jsonBytes(rows));
-    expect(limited).toEqual({ truncated: false, rows });
-    expect(limited.rows).toBe(rows);
-  });
-
-  test('cuts at the first row that does not fit', () => {
+describe('countRowsWithinBytes', () => {
+  test('counts every row when the JSON fits exactly', () => {
     const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
-    const limited = limitRowsToBytes(rows, jsonBytes(rows.slice(0, 2)));
-    expect(limited).toEqual({
-      truncated: true,
-      rows: [{ id: 1 }, { id: 2 }],
-      shownRows: 2,
-      totalRows: 3,
-    });
+    expect(countRowsWithinBytes(rows, jsonBytes(rows))).toBe(3);
   });
 
   test('one byte under the full size drops the last row', () => {
     const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
-    const limited = limitRowsToBytes(rows, jsonBytes(rows) - 1);
-    expect(limited).toMatchObject({ truncated: true, shownRows: 2 });
+    expect(countRowsWithinBytes(rows, jsonBytes(rows) - 1)).toBe(2);
   });
 
-  test('shows no rows when the first row alone is too large', () => {
-    const rows = [{ body: 'x'.repeat(100) }, { body: 'y' }];
-    expect(limitRowsToBytes(rows, 50)).toEqual({
-      truncated: true,
-      rows: [],
-      shownRows: 0,
-      totalRows: 2,
-    });
+  test('counts bytes, not characters', () => {
+    const rows = [{ s: 'é' }, { s: '€' }, { s: '😀' }];
+    expect(countRowsWithinBytes(rows, jsonBytes(rows))).toBe(3);
+    expect(countRowsWithinBytes(rows, jsonBytes(rows) - 1)).toBe(2);
   });
 
-  test('counts UTF-8 bytes, not characters', () => {
-    // Each "é" is 1 character but 2 bytes.
-    const rows = [{ name: 'é'.repeat(10) }, { name: 'é'.repeat(10) }];
-    const firstRowBytes = jsonBytes(rows.slice(0, 1));
-    expect(JSON.stringify(rows.slice(0, 1)).length).toBeLessThan(firstRowBytes);
-    expect(limitRowsToBytes(rows, JSON.stringify(rows).length)).toMatchObject({
-      truncated: true,
-      shownRows: 1,
-    });
+  test('is 0 when the first row alone is too large', () => {
+    expect(countRowsWithinBytes([{ body: 'x'.repeat(100) }], 50)).toBe(0);
   });
 
-  test('counts undefined entries the way JSON.stringify writes them', () => {
-    const rows = [undefined, { id: 1 }];
-    expect(limitRowsToBytes(rows, jsonBytes(rows))).toEqual({
-      truncated: false,
-      rows,
-    });
+  test('counts undefined as null, as JSON.stringify writes it', () => {
+    const rows = [undefined, 1];
+    expect(countRowsWithinBytes(rows, utf8Bytes('[null,1]'))).toBe(2);
+    expect(countRowsWithinBytes(rows, utf8Bytes('[null,1]') - 1)).toBe(1);
   });
 
-  test('leaves empty arrays, non-arrays and an Infinity limit alone', () => {
-    expect(limitRowsToBytes([], 1)).toEqual({ truncated: false, rows: [] });
-    const object = { rows: [{ id: 1 }] };
-    expect(limitRowsToBytes(object, 1).rows).toBe(object);
-    const rows = [{ body: 'x'.repeat(1000) }];
-    expect(limitRowsToBytes(rows, Number.POSITIVE_INFINITY).rows).toBe(rows);
+  test('is 0 for no rows', () => {
+    expect(countRowsWithinBytes([], 2)).toBe(0);
   });
 });
 
-describe('describeSqlPaging', () => {
-  test.each([
-    ['select * from items', false, false],
-    ['SELECT * FROM items ORDER BY id;', false, true],
-    ['select * from items order by id limit 10 offset 20', true, true],
-    ['select * from items fetch first 5 rows only', true, false],
-    [
-      'with x as (select * from items) select * from x order by id',
-      false,
-      true,
-    ],
-    ['values (1), (2)', false, false],
-    ['table items', false, false],
-    // An ORDER BY inside a subquery or a window does not order the result.
-    ['select * from (select * from items order by id) s', false, false],
-    ['select id, row_number() over (order by id) from items', false, false],
-    // Keywords in comments, strings and quoted names are not code.
-    [
-      "select 'limit 5; delete' as note -- order by x\n from items",
-      false,
-      false,
-    ],
-    ['select "limit", "update" from items', false, false],
-  ])('%s is a plain read', (sql, hasLimit, hasOrderBy) => {
-    expect(describeSqlPaging(sql)).toEqual({
-      plainRead: true,
-      hasLimit,
-      hasOrderBy,
-    });
+describe('cutToUtf8Bytes', () => {
+  test('returns text that fits as is', () => {
+    expect(cutToUtf8Bytes('abc', 3)).toBe('abc');
   });
 
-  test.each([
-    'update items set body = 1 returning *',
-    'with changed as (update items set body = 1 returning *) select * from changed',
-    'insert into items values (1) returning id',
-    'delete from items returning id',
-    'select * into copy_of_items from items',
-    'select * from items for update',
-    "select nextval('items_id_seq')",
-    'select 1; select * from items',
-    'explain select * from items',
-    'show search_path',
-    "select 'unterminated",
-  ])('%s is not a plain read', (sql) => {
-    expect(describeSqlPaging(sql)).toEqual({ plainRead: false });
+  test('never splits a character', () => {
+    // é is 2 bytes, € is 3 and 😀 is 4.
+    const text = 'aé€😀b';
+    const sizes = [0, 1, 3, 6, 10, 11];
+    for (let max = 0; max <= 11; max++) {
+      const cut = cutToUtf8Bytes(text, max);
+      expect(text.startsWith(cut)).toBe(true);
+      expect(utf8Bytes(cut)).toBe(Math.max(...sizes.filter((n) => n <= max)));
+      expect(cut).not.toContain('\uFFFD');
+    }
+  });
+  test('drops an emoji whose two code units would be split', () => {
+    // At 3 bytes the slice keeps 'a' and half of the emoji.
+    expect(cutToUtf8Bytes('a😀', 3)).toBe('a');
+    expect(cutToUtf8Bytes('a😀', 5)).toBe('a😀');
   });
 });
 
-describe('nextSqlPageOffset', () => {
-  const read = { plainRead: true, hasLimit: false, hasOrderBy: true } as const;
+describe('limitSqlResult', () => {
+  function untrusted(result: string) {
+    const match = result.match(
+      /<untrusted-data-([\w-]+)>\n\s*([\s\S]*?)\n\s*<\/untrusted-data-\1>/
+    );
+    if (!match) throw new Error('result has no untrusted data boundary');
+    return {
+      notice: result.slice(0, result.indexOf('Below is')).trim(),
+      data: match[2]!,
+    };
+  }
 
-  test('is the number of rows shown for an ordered plain read without a limit', () => {
-    expect(nextSqlPageOffset(read, 80)).toBe(80);
+  test('returns rows that fit with no notice', () => {
+    const rows = [{ id: 1 }, { id: 2 }];
+    const { notice, data } = untrusted(limitSqlResult(rows, jsonBytes(rows)));
+    expect(notice).toBe('');
+    expect(JSON.parse(data)).toEqual(rows);
   });
 
-  test('is undefined when the query cannot be paged as written', () => {
-    expect(nextSqlPageOffset({ ...read, hasLimit: true }, 80)).toBeUndefined();
-    expect(nextSqlPageOffset({ plainRead: false }, 80)).toBeUndefined();
-    expect(nextSqlPageOffset(read, 0)).toBeUndefined();
-    expect(
-      nextSqlPageOffset({ ...read, hasOrderBy: false }, 80)
-    ).toBeUndefined();
+  test('leaves non-array results alone', () => {
+    const { notice, data } = untrusted(limitSqlResult({ ok: true }, 1));
+    expect(notice).toBe('');
+    expect(JSON.parse(data)).toEqual({ ok: true });
   });
-});
 
-describe('sqlResultTruncationNotice', () => {
-  const base = { shownRows: 80, totalRows: 1000, maxBytes: 50_000 };
+  test('returns every row when the limit is Infinity', () => {
+    const rows = Array.from({ length: 1_000 }, (_, id) => ({ id }));
+    const { notice, data } = untrusted(
+      limitSqlResult(rows, Number.POSITIVE_INFINITY)
+    );
+    expect(notice).toBe('');
+    expect(JSON.parse(data)).toHaveLength(1_000);
+  });
 
-  test('opens with a truncation flag and the row counts', () => {
-    const notice = sqlResultTruncationNotice({
-      ...base,
-      paging: { plainRead: true, hasLimit: false, hasOrderBy: true },
-    });
-    expect(notice).toMatch(
-      /^Result truncated: 80 of 1000 rows shown, because the full result is larger than the 50000-byte limit\./
+  test('keeps the rows that fit and says how many were shown', () => {
+    const rows = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    const { notice, data } = untrusted(
+      limitSqlResult(rows, jsonBytes(rows) - 1)
+    );
+    expect(JSON.parse(data)).toEqual([{ id: 1 }, { id: 2 }]);
+    expect(notice).toBe(
+      `Showing 2 of 3 rows, because the full result is larger than the ${jsonBytes(rows) - 1}-byte limit. Don't rerun a statement that may change data. To see more, use a separate SELECT with ORDER BY, LIMIT and OFFSET, or select fewer columns.`
     );
   });
 
-  test('gives the exact next page for a plain read', () => {
-    const notice = sqlResultTruncationNotice({
-      ...base,
-      paging: { plainRead: true, hasLimit: false, hasOrderBy: true },
-    });
-    expect(notice).toContain('LIMIT 80 OFFSET 80 at the end');
-    expect(notice).not.toContain('ORDER BY');
-    expect(notice).not.toContain('do not run it again');
+  test('shows the start of a first row that is over the limit', () => {
+    const rows = [{ json_agg: [{ id: 1, body: 'x'.repeat(200) }] }, { id: 2 }];
+    const { notice, data } = untrusted(limitSqlResult(rows, 50));
+    expect(utf8Bytes(data)).toBe(50);
+    expect(JSON.stringify(rows).startsWith(data)).toBe(true);
+    expect(notice).toContain(
+      'Showing only the start of row 1 of 2: that row alone is larger than the 50-byte limit, so its JSON below is cut short and incomplete.'
+    );
+    expect(notice).toContain("Don't rerun a statement that may change data.");
   });
 
-  test('warns that pages can skip or repeat rows without an ORDER BY', () => {
-    const notice = sqlResultTruncationNotice({
-      ...base,
-      paging: { plainRead: true, hasLimit: false, hasOrderBy: false },
-    });
-    expect(notice).toContain('no ORDER BY');
-    expect(notice).toContain('skip or repeat rows');
-    expect(notice).toContain('Add an ORDER BY on a unique column');
-    expect(notice).toContain('LIMIT 80 OFFSET 80');
-    expect(notice).not.toContain('run the same query');
-  });
-
-  test('asks to raise an existing OFFSET instead of appending one', () => {
-    const notice = sqlResultTruncationNotice({
-      ...base,
-      paging: { plainRead: true, hasLimit: true, hasOrderBy: true },
-    });
-    expect(notice).toContain('raise the outermost OFFSET by 80');
-    expect(notice).not.toContain('at the end');
-  });
-
-  test('never suggests running a statement that may change data again', () => {
-    const notice = sqlResultTruncationNotice({
-      ...base,
-      paging: { plainRead: false },
-    });
-    expect(notice).toContain('do not run it again');
-    expect(notice).toContain('run a separate SELECT');
-    expect(notice).not.toContain('run the same query');
-    expect(notice).not.toContain('OFFSET 80');
-  });
-
-  test('explains an empty result caused by one oversized row', () => {
-    const notice = sqlResultTruncationNotice({
-      shownRows: 0,
-      totalRows: 3,
-      maxBytes: 100,
-      paging: { plainRead: true, hasLimit: false, hasOrderBy: false },
-    });
-    expect(notice).toContain('Result truncated: 0 of 3 rows shown');
-    expect(notice).toContain('first row alone is over the limit');
-    expect(notice).not.toContain('OFFSET');
+  test('cuts a first row between characters, not inside one', () => {
+    const rows = [{ s: '€'.repeat(100) }];
+    const { data } = untrusted(limitSqlResult(rows, 50));
+    expect(utf8Bytes(data)).toBeLessThanOrEqual(50);
+    expect(utf8Bytes(data)).toBeGreaterThan(47);
+    expect(JSON.stringify(rows).startsWith(data)).toBe(true);
   });
 });

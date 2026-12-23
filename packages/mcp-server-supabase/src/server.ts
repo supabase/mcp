@@ -127,8 +127,8 @@ export type SupabaseMcpServerOptions = {
   /**
    * Largest `execute_sql` result, in bytes of JSON rows, returned to the
    * model. Rows past the limit are left out and the result says how many were
-   * shown and how to page through the rest. Defaults to 50,000. Pass
-   * `Infinity` to return every row.
+   * shown. A first row over the limit is cut short instead. Defaults to
+   * 50,000. Pass `Infinity` to return every row.
    */
   executeSqlMaxResultBytes?: number;
 

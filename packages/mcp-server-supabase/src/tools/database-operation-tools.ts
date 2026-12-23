@@ -59,11 +59,8 @@ import {
   injectableTool,
   type ToolDefs,
   DEFAULT_EXECUTE_SQL_MAX_RESULT_BYTES,
-  describeSqlPaging,
-  limitRowsToBytes,
-  nextSqlPageOffset,
-  sqlResultTruncationNotice,
-  wrapWithUntrustedDataBoundary,
+  countRowsWithinBytes,
+  limitSqlResult,
 } from './util.js';
 
 type DatabaseOperationToolsOptions = {
@@ -76,23 +73,6 @@ type DatabaseOperationToolsOptions = {
   };
   /** Largest `execute_sql` result, in bytes of JSON rows, returned to the model. */
   executeSqlMaxResultBytes?: number;
-};
-
-/**
- * `execute_sql` result `_meta` key saying whether rows were left out, so code
- * can tell without reading the text. Hosts do not give `_meta` to the model,
- * which reads the same facts in the result's notice.
- */
-export const SQL_RESULT_META_KEY = 'supabase.com/sqlResult';
-
-export type SqlResultMeta = {
-  truncated: boolean;
-  returned_rows: number;
-  total_rows: number;
-  /** Only when `truncated`. */
-  max_result_bytes?: number;
-  /** Only when `truncated` and the query can be paged as written. */
-  next_offset?: number;
 };
 
 // Why a SQL call needs confirmation, as shown in the prompt. `reconfirm` is a
@@ -353,14 +333,11 @@ async function runQueryForView(
   if (!Array.isArray(rows)) {
     throw new Error('The query did not return rows.');
   }
-  const encoder = new TextEncoder();
-  const shown: Record<string, unknown>[] = [];
-  let bytes = 2; // the array's brackets
-  for (const row of rows.slice(0, SHOW_QUERY_ROW_LIMIT)) {
-    bytes += encoder.encode(JSON.stringify(row)).byteLength + 1; // + comma
-    if (bytes > SHOW_QUERY_MAX_RESULT_BYTES) break;
-    shown.push(row);
-  }
+  const capped = rows.slice(0, SHOW_QUERY_ROW_LIMIT);
+  const shown = capped.slice(
+    0,
+    countRowsWithinBytes(capped, SHOW_QUERY_MAX_RESULT_BYTES)
+  );
   return {
     rows: shown,
     truncated: rows.length > shown.length,
@@ -495,9 +472,6 @@ export function getDatabaseTools({
   executeSqlMaxResultBytes = DEFAULT_EXECUTE_SQL_MAX_RESULT_BYTES,
 }: DatabaseOperationToolsOptions) {
   const project_id = projectId;
-  // Each `execute_sql` result's `_meta`, keyed by the returned object, so the
-  // text the model and `onToolCall` see stays `{ result }`.
-  const sqlResultMeta = new WeakMap<object, SqlResultMeta>();
 
   const databaseOperationTools = {
     list_tables: injectableTool({
@@ -793,10 +767,6 @@ export function getDatabaseTools({
         readOnlyHint: readOnly ?? false,
       },
       inject: { project_id },
-      resultMeta: (output) => {
-        const meta = sqlResultMeta.get(output);
-        return meta && { [SQL_RESULT_META_KEY]: meta };
-      },
       execute: async (
         { query, project_id },
         ctx: ServerContext,
@@ -880,37 +850,7 @@ export function getDatabaseTools({
           })
         );
 
-        const limited = limitRowsToBytes(result, executeSqlMaxResultBytes);
-        if (!limited.truncated) {
-          const output = { result: wrapWithUntrustedDataBoundary(result) };
-          if (Array.isArray(result)) {
-            sqlResultMeta.set(output, {
-              truncated: false,
-              returned_rows: result.length,
-              total_rows: result.length,
-            });
-          }
-          return output;
-        }
-        const paging = describeSqlPaging(query);
-        const nextOffset = nextSqlPageOffset(paging, limited.shownRows);
-        // The notice goes outside the untrusted boundary, so the model reads
-        // it as the server's words rather than as row data.
-        const output = {
-          result: `${sqlResultTruncationNotice({
-            ...limited,
-            maxBytes: executeSqlMaxResultBytes,
-            paging,
-          })}\n\n${wrapWithUntrustedDataBoundary(limited.rows)}`,
-        };
-        sqlResultMeta.set(output, {
-          truncated: true,
-          returned_rows: limited.shownRows,
-          total_rows: limited.totalRows,
-          max_result_bytes: executeSqlMaxResultBytes,
-          ...(nextOffset !== undefined && { next_offset: nextOffset }),
-        });
-        return output;
+        return { result: limitSqlResult(result, executeSqlMaxResultBytes) };
       },
     }),
     show_query: injectableTool({

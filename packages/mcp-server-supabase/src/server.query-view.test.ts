@@ -222,6 +222,28 @@ describe('show_query', () => {
     expect(JSON.stringify(result.content)).toContain('first 3');
   });
 
+  test('counts the budget as the exact JSON size of the rows sent', async () => {
+    const { project } = await createProjectFixture();
+    const { client, platform } = await setup();
+    // `[{"blob":"…"}]` is 13 bytes plus the blob: 100,000 in all, then 1 more.
+    const executeSql = vi
+      .spyOn(platform.database!, 'executeSql')
+      .mockResolvedValueOnce([{ blob: 'x'.repeat(99_987) }])
+      .mockResolvedValueOnce([{ blob: 'x'.repeat(99_988) }]);
+
+    const rowsShown = async () => {
+      const result = await show(client, {
+        project_id: project.id,
+        sql: 'select 1',
+      });
+      return (result._meta?.[VIEW_DATA_META_KEY] as { rows: unknown[] }).rows
+        .length;
+    };
+    expect(await rowsShown()).toBe(1);
+    expect(await rowsShown()).toBe(0);
+    expect(executeSql).toHaveBeenCalledTimes(2);
+  });
+
   test('sends no rows, marked truncated, when the first row is over the budget', async () => {
     const { project } = await createProjectFixture();
     const { client, platform } = await setup();
