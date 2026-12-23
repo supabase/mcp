@@ -3,7 +3,7 @@ import { CheckIcon } from '../../shared/icons';
 import { Message } from '../../shared/Message';
 import { IssueRow } from './IssueRow';
 import { type IssueKey, type IssueSummary, issueKey } from './issues-schema';
-import type { ListContent } from './list-model';
+import { emptyMessage, type ListContent } from './list-model';
 
 /**
  * Selecting rows: whether each is selected, what a toggle does, and whether
@@ -101,17 +101,10 @@ function FailedStatus({ message }: Extract<ListContent, { status: 'failed' }>) {
 function EmptyStatus({
   incompleteChecks,
 }: Extract<ListContent, { status: 'empty' }>) {
-  if (incompleteChecks) {
-    return (
-      <li data-slot="status" data-state="empty">
-        <Message>No issues found in the checks that could be read.</Message>
-      </li>
-    );
-  }
   return (
     <li data-slot="status" data-state="empty">
-      <CheckIcon slot="empty-icon" />
-      <Message>No issues found</Message>
+      {!incompleteChecks && <CheckIcon slot="empty-icon" />}
+      <Message>{emptyMessage(incompleteChecks)}</Message>
     </li>
   );
 }

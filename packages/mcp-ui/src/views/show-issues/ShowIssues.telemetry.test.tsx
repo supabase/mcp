@@ -129,6 +129,21 @@ describe('ShowIssues', () => {
       ]);
     });
 
+    it('tracks an error when Refresh has no readable rows or next page', async () => {
+      manyIssues();
+      callTool.mockResolvedValueOnce(
+        page({ rows: [{ ...issue(1), category: 'capacity' }], next_cursor: '' })
+      );
+      renderView();
+
+      click('Refresh');
+      await settle();
+
+      expect(tracked('mcp_app_view_refresh_completed')).toEqual([
+        { trigger: 'user', outcome: 'error' },
+      ]);
+    });
+
     it('tracks refresh_issues_view as an agent refresh', async () => {
       manyIssues();
       callTool.mockResolvedValue(page({ rows: issues(1, 21), total: 21 }));

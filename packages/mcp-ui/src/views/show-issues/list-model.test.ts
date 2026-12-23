@@ -182,6 +182,9 @@ describe('presentList', () => {
         status: 'empty',
         incompleteChecks: true,
       });
+      expect(model.announce).toBe(
+        'No issues found in the checks that could be read.'
+      );
       expect(model.notices.unreadChecks).toEqual([check]);
     });
 

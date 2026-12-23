@@ -28,7 +28,12 @@ import {
   type PageRequest,
   pageSizeFor,
 } from './issues-list';
-import type { IssueSummary, IssueType } from './issues-schema';
+import {
+  type IssueSummary,
+  type IssueType,
+  OUT_OF_STEP_MESSAGE,
+  type PageResult,
+} from './issues-schema';
 import { type ListModel, presentAppending, presentList } from './list-model';
 import { openingOf, promptContextOf } from './opening';
 import { reviewIssuesPrompt } from './prompts';
@@ -69,12 +74,18 @@ const frameOf = (hostContext: McpUiHostContext | undefined): Frame => ({
 /** How a page fetch ended, as the event the list machine gets. */
 type PageOutcome = Extract<Event, { type: 'pageLoaded' | 'pageFailed' }>;
 
+/** A reload can still find readable issues if another page follows. */
+const unreadableReload = ({ page, dropped }: PageResult) =>
+  !page.next_cursor && dropped > 0 && page.issues.length === 0;
+
 /** The issues in a ready listing, if known: the total, or all are loaded. */
 function listingCount(listing: Listing) {
   if (listing.status !== 'ready') return undefined;
   return (
     listing.total ??
-    (listing.tail.status === 'end' ? listing.items.length : undefined)
+    (listing.tail.status === 'end' && !listing.dropped
+      ? listing.items.length
+      : undefined)
   );
 }
 
@@ -357,9 +368,10 @@ export function useIssues(
     const trackRefresh = snapshotTrack();
     void loading?.then((outcome) => {
       if (!outcome) return;
-      // A page none of whose checks could be read fails the reload too.
       const loaded =
-        outcome.type === 'pageLoaded' && !noChecksRead(outcome.page.checks);
+        outcome.type === 'pageLoaded' &&
+        !unreadableReload(outcome) &&
+        !noChecksRead(outcome.page.checks);
       trackRefresh('mcp_app_view_refresh_completed', {
         trigger,
         outcome: loaded ? 'success' : 'error',
@@ -377,12 +389,16 @@ export function useIssues(
     const outcome = await loading;
     if (!outcome) throw new Error(CANNOT_RELOAD_MESSAGE);
     if (outcome.type === 'pageFailed') throw new Error(outcome.message);
+    // Keep the page's notices and total in the list even when the tool fails.
+    if (unreadableReload(outcome)) throw new Error(OUT_OF_STEP_MESSAGE);
     const { page } = outcome;
     return {
       before,
       after:
         page.total ??
-        (page.next_cursor === null ? page.issues.length : undefined),
+        (!page.next_cursor && !outcome.dropped
+          ? page.issues.length
+          : undefined),
       checks: page.checks,
     };
   };
