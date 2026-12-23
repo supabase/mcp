@@ -319,6 +319,7 @@ function makeBranch(init: {
     name: init.name,
     project_ref: randomRef(),
     parent_project_ref: init.parent,
+    region: projects.get(init.parent)?.project.region ?? 'us-east-1',
     is_default: false,
     persistent: false,
     status: init.status,
@@ -524,6 +525,7 @@ route('POST', '/v1/projects/{ref}/branches', ({ params, body }) => {
     project: makeProject({
       ref: branch.project_ref,
       name: branch.name,
+      region: branch.region,
       status: 'ACTIVE_HEALTHY',
     }),
   });
