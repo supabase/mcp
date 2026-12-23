@@ -2,10 +2,11 @@
 * @supabase/ai
 
 # Generated Management API types updated by sync-management-api-types.yml.
-# Either owner satisfies code-owner review; supabase-oss approves only bot-opened
-# generated-types PRs via auto-approve-management-api-types.yml.
-/packages/mcp-server-supabase/src/management-api/types.ts @supabase/ai @supabase-oss
-/packages/mcp-server-supabase/src/management-api-v2/types.ts @supabase/ai @supabase-oss
+# Ownerless on purpose. A GitHub App can't be a code owner, so this lets the approval from
+# auto-approve-management-api-types.yml merge a PR that only touches these files. So can an
+# approval from anyone with write access.
+/packages/mcp-server-supabase/src/management-api/types.ts
+/packages/mcp-server-supabase/src/management-api-v2/types.ts
 
 # Growth Eng owns the product events the views send and the code that sends them.
 /packages/mcp-ui/src/shared/telemetry-constants.ts @supabase/growth-eng
