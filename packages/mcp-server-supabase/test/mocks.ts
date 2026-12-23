@@ -726,6 +726,7 @@ export const mockManagementApi = [
           name: branch_name,
           project_ref: project.id,
           parent_project_ref: project.id,
+          region: project.region,
           is_default: true,
         });
         defaultBranch.status = 'MIGRATIONS_PASSED';
@@ -1265,6 +1266,7 @@ export async function createBranch(options: {
     name: options.name,
     project_ref: project.id,
     parent_project_ref: options.parent_project_ref,
+    region: project.region,
     is_default: false,
   });
 
@@ -1679,6 +1681,7 @@ export type MockBranchOptions = {
   name: string;
   project_ref: string;
   parent_project_ref: string;
+  region: string;
   is_default: boolean;
 };
 
@@ -1687,6 +1690,7 @@ export class MockBranch {
   name: string;
   project_ref: string;
   parent_project_ref: string;
+  region: string;
   is_default: boolean;
   persistent: boolean;
   status: Branch['status'];
@@ -1699,6 +1703,7 @@ export class MockBranch {
       name: this.name,
       project_ref: this.project_ref,
       parent_project_ref: this.parent_project_ref,
+      region: this.region,
       is_default: this.is_default,
       persistent: this.persistent,
       with_data: false,
@@ -1712,12 +1717,14 @@ export class MockBranch {
     name,
     project_ref,
     parent_project_ref,
+    region,
     is_default,
   }: MockBranchOptions) {
     this.id = nanoid();
     this.name = name;
     this.project_ref = project_ref;
     this.parent_project_ref = parent_project_ref;
+    this.region = region;
     this.is_default = is_default;
     this.persistent = false;
     this.status = 'CREATING_PROJECT';
