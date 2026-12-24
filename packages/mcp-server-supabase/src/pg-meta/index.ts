@@ -13,20 +13,31 @@ export const SYSTEM_SCHEMAS = [
 /**
  * Generates the SQL query to list tables in the database.
  */
-export function listTablesSql(schemas: string[] = []) {
-  let sql = stripIndent`
-    with
-      tables as (${tablesSql}),
-      columns as (${columnsSql})
-    select
-      *,
-      ${coalesceRowsToArray(
-        'columns',
-        'columns.table_id = tables.id',
-        'columns.ordinal_position'
-      )}
-    from tables
-  `;
+export function listTablesSql(
+  schemas: string[] = [],
+  { includeColumns = false }: { includeColumns?: boolean } = {}
+) {
+  let sql = includeColumns
+    ? stripIndent`
+        with
+          tables as (${tablesSql}),
+          columns as (${columnsSql})
+        select
+          *,
+          ${coalesceRowsToArray(
+            'columns',
+            'columns.table_id = tables.id',
+            'columns.ordinal_position'
+          )}
+        from tables
+      `
+    : stripIndent`
+        with
+          tables as (${tablesSql})
+        select
+          *
+        from tables
+      `;
 
   sql += '\n';
   let parameters: any[] = [];

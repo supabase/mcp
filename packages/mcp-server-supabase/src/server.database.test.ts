@@ -371,7 +371,9 @@ describe('tools', () => {
       'Actual Loops': number;
       Plans?: PlanNode[];
     };
-    const { query, parameters } = listTablesSql(['public']);
+    const { query, parameters } = listTablesSql(['public'], {
+      includeColumns: true,
+    });
     const { rows } = await project.db.query<{
       'QUERY PLAN': [{ Plan: PlanNode }];
     }>(`explain (analyze, verbose, format json) ${query}`, parameters);
@@ -1106,6 +1108,10 @@ describe('tools', () => {
       create table events (id int) partition by range (id);
       create table events_1 partition of events for values from (0) to (10);
       create table events_2 partition of events for values from (10) to (20);
+      create table orders (
+        id int primary key,
+        status text default 'new' check (status <> '')
+      );
     `);
 
     // Locks last until the transaction ends, so they are visible after the query
@@ -1123,6 +1129,104 @@ describe('tools', () => {
     });
 
     expect(locked).toEqual([]);
+  });
+
+  test('compact list_tables avoids relation-locking functions while verbose keeps column details', async () => {
+    const { callTool } = await setup();
+    const { project } = await createProjectFixture();
+
+    await project.db.exec(`
+      create table orders (
+        id int primary key,
+        status text default 'new' check (status <> '')
+      );
+      comment on table orders is 'Customer orders';
+    `);
+
+    const executedQueries: Array<{ query: string; parameters?: unknown[] }> =
+      [];
+    harness.mockServer?.use(
+      http.post<
+        { projectId: string },
+        { query: string; parameters?: unknown[] }
+      >(
+        `${API_URL}/v1/projects/:projectId/database/query`,
+        async ({ request }) => {
+          const body = await request.clone().json();
+          if (body.parameters?.length) {
+            executedQueries.push({
+              query: body.query,
+              parameters: body.parameters,
+            });
+          }
+        }
+      )
+    );
+
+    const compactResult = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    expect(compactResult.tables).toEqual([
+      {
+        name: 'public.orders',
+        rls_enabled: false,
+        rows: 0,
+        comment: 'Customer orders',
+      },
+    ]);
+
+    const verboseResult = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+        verbose: true,
+      },
+    });
+
+    expect(verboseResult.tables).toEqual([
+      expect.objectContaining({
+        name: 'public.orders',
+        rls_enabled: false,
+        rows: 0,
+        comment: 'Customer orders',
+        primary_keys: ['id'],
+        columns: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'status',
+            default_value: "'new'::text",
+            check: "status <> ''::text",
+          }),
+        ]),
+      }),
+    ]);
+
+    expect(executedQueries).toHaveLength(2);
+    const [compactQuery, verboseQuery] = executedQueries;
+
+    const explainText = async (entry: {
+      query: string;
+      parameters?: unknown[];
+    }) => {
+      const { rows } = await project.db.query<{ 'QUERY PLAN': unknown }>(
+        `explain (verbose, format json) ${entry.query}`,
+        entry.parameters
+      );
+      return JSON.stringify(rows[0]!['QUERY PLAN']);
+    };
+
+    const compactPlan = await explainText(compactQuery!);
+    expect(compactPlan).not.toContain('pg_total_relation_size');
+    expect(compactPlan).not.toContain('pg_get_expr');
+
+    const verbosePlan = await explainText(verboseQuery!);
+    expect(verbosePlan).not.toContain('pg_total_relation_size');
+    expect(verbosePlan).toContain('pg_get_expr');
   });
 
   test('list_tables advisory skips tables the anon and authenticated roles cannot reach', async () => {

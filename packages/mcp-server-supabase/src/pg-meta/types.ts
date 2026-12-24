@@ -55,8 +55,6 @@ export const postgresTableSchema = z.object({
     z.literal('FULL'),
     z.literal('NOTHING'),
   ]),
-  bytes: z.number().int(),
-  size: z.string(),
   live_rows_estimate: z.number().int(),
   dead_rows_estimate: z.number().int(),
   comment: z.string().nullable(),
