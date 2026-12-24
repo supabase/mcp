@@ -476,7 +476,9 @@ export function getDatabaseTools({
       ...databaseToolDefs.list_tables,
       inject: { project_id },
       execute: async ({ project_id, schemas, verbose }) => {
-        const { query, parameters } = listTablesSql(schemas);
+        const { query, parameters } = listTablesSql(schemas, {
+          includeColumns: verbose,
+        });
         const data = await database.executeSql(project_id, {
           query,
           parameters,
@@ -490,8 +492,6 @@ export function getDatabaseTools({
           ({
             // Discarded fields
             id,
-            bytes,
-            size,
             rls_forced,
             live_rows_estimate,
             dead_rows_estimate,

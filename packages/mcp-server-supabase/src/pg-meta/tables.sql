@@ -10,10 +10,6 @@ SELECT
     WHEN c.relreplident = 'f' THEN 'FULL'
     ELSE 'NOTHING'
   END AS replica_identity,
-  pg_total_relation_size(format('%I.%I', nc.nspname, c.relname)) :: int8 AS bytes,
-  pg_size_pretty(
-    pg_total_relation_size(format('%I.%I', nc.nspname, c.relname))
-  ) AS size,
   CASE
     -- A partitioned table stores no rows itself, so sum its partition tree.
     -- pg_partition_tree() would lock every partition until the query ends.
