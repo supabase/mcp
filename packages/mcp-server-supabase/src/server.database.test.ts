@@ -282,6 +282,53 @@ describe('tools', () => {
     );
   });
 
+  test('list_tables preserves numeric precision and scale when verbose is true', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create table products (
+        id integer primary key,
+        amount numeric(12,4),
+        code character varying(32)
+      );
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+        verbose: true,
+      },
+    });
+
+    const productsTable = result.tables.find(
+      (t: { name: string }) => t.name === 'public.products'
+    );
+    expect(productsTable).toEqual(
+      expect.objectContaining({
+        columns: expect.arrayContaining([
+          expect.objectContaining({ name: 'id', data_type: 'integer' }),
+          expect.objectContaining({
+            name: 'amount',
+            data_type: 'numeric(12,4)',
+            format: 'numeric',
+          }),
+          expect.objectContaining({
+            name: 'code',
+            data_type: 'character varying(32)',
+            format: 'varchar',
+          }),
+        ]),
+      })
+    );
+  });
+
   test('list tables returns columns in ordinal position order after ALTER COLUMN', async () => {
     const { callTool } = await setup();
 
