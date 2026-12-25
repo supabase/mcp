@@ -15,13 +15,13 @@ SELECT
     WHEN t.typtype = 'd' THEN CASE
       WHEN bt.typelem <> 0 :: oid
       AND bt.typlen = -1 THEN 'ARRAY'
-      WHEN nbt.nspname = 'pg_catalog' THEN format_type(t.typbasetype, NULL)
+      WHEN nbt.nspname = 'pg_catalog' THEN format_type(t.typbasetype, t.typtypmod)
       ELSE 'USER-DEFINED'
     END
     ELSE CASE
       WHEN t.typelem <> 0 :: oid
       AND t.typlen = -1 THEN 'ARRAY'
-      WHEN nt.nspname = 'pg_catalog' THEN format_type(a.atttypid, NULL)
+      WHEN nt.nspname = 'pg_catalog' THEN format_type(a.atttypid, a.atttypmod)
       ELSE 'USER-DEFINED'
     END
   END AS data_type,
