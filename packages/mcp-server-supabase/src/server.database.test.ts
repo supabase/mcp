@@ -1,4 +1,10 @@
-import { ACCESS_TOKEN, API_URL, createProjectFixture } from '../test/mocks.js';
+import {
+  ACCESS_TOKEN,
+  API_URL,
+  createProjectFixture,
+  MCP_CLIENT_NAME,
+  MCP_CLIENT_VERSION,
+} from '../test/mocks.js';
 import { expectTerminalResult } from '../test/confirmation-results.js';
 import { callModernTool, createServerHarness } from '../test/server-harness.js';
 import { listTablesSql } from './pg-meta/index.js';
@@ -2187,5 +2193,409 @@ describe('tools', () => {
 
       expect(applyMigration).toHaveBeenCalledOnce();
     });
+  });
+
+  describe('list_migrations result limit', () => {
+    const utf8Bytes = (text: string) =>
+      new TextEncoder().encode(text).byteLength;
+
+    test('returns migrations under the default limit unchanged, with no notice', async () => {
+      const { project } = await createProjectFixture();
+      project.migrations.push(
+        { version: '20240101000000', name: 'init', query: 'select 1' },
+        { version: '20250101000000', name: 'second', query: 'select 1' }
+      );
+      const { callTool } = await setup();
+
+      const result = await callTool({
+        name: 'list_migrations',
+        arguments: { project_id: project.id },
+      });
+
+      expect(result).toEqual({
+        migrations: [
+          { version: '20240101000000', name: 'init' },
+          { version: '20250101000000', name: 'second' },
+        ],
+      });
+      expect(result.notice).toBeUndefined();
+    });
+
+    test('caps migrations under the default 50,000-byte limit and keeps the newest migrations first', async () => {
+      const { project } = await createProjectFixture();
+      for (let i = 1; i <= 900; i++) {
+        const version = `20260101${String(i).padStart(6, '0')}`;
+        project.migrations.push({
+          version,
+          name: `migration_${String(i).padStart(4, '0')}_${'x'.repeat(30)}`,
+          query: 'select 1',
+        });
+      }
+      const { callTool, client } = await setup();
+
+      const raw = await client.callTool({
+        name: 'list_migrations',
+        arguments: { project_id: project.id },
+      });
+      const text = (raw.content[0] as { type: 'text'; text: string }).text;
+      expect(text.startsWith('{"notice":"Showing the ')).toBe(true);
+
+      const result = await callTool({
+        name: 'list_migrations',
+        arguments: { project_id: project.id },
+      });
+
+      expect(result.migrations.length).toBeGreaterThan(500);
+      expect(result.migrations.length).toBeLessThan(900);
+      expect(result.migrations[0].version).toBe('20260101000900');
+      expect(result.migrations[1].version).toBe('20260101000899');
+      expect(utf8Bytes(JSON.stringify(result.migrations))).toBeLessThanOrEqual(
+        50_000
+      );
+      const nextIndex = 900 - result.migrations.length;
+      const nextMigration = {
+        version: `20260101${String(nextIndex).padStart(6, '0')}`,
+        name: `migration_${String(nextIndex).padStart(4, '0')}_${'x'.repeat(30)}`,
+      };
+      expect(
+        utf8Bytes(JSON.stringify([...result.migrations, nextMigration]))
+      ).toBeGreaterThan(50_000);
+      expect(result.notice).toBe(
+        `Showing the ${result.migrations.length} most recent of 900 migrations (newest first), because the full list is larger than the 50000-byte limit. To inspect older migrations, query supabase_migrations.schema_migrations with execute_sql using ORDER BY version DESC, LIMIT, and OFFSET.`
+      );
+    });
+
+    test('honors custom limit, Infinity, project-scoped servers, and modern HTTP without result _meta', async () => {
+      const { project } = await createProjectFixture();
+      for (let i = 1; i <= 10; i++) {
+        project.migrations.push({
+          version: `20260101${String(i).padStart(6, '0')}`,
+          name: `mig_${i}_${'a'.repeat(40)}`,
+          query: 'select 1',
+        });
+      }
+
+      const { callTool: callScoped } = await setup({
+        projectId: project.id,
+        listMigrationsMaxResultBytes: 250,
+      });
+      const cut = await callScoped({
+        name: 'list_migrations',
+        arguments: {},
+      });
+      expect(cut.migrations).toHaveLength(2);
+      expect(cut.migrations.map((m: { version: string }) => m.version)).toEqual(
+        ['20260101000010', '20260101000009']
+      );
+      expect(cut.notice).toContain(
+        'Showing the 2 most recent of 10 migrations'
+      );
+
+      const { callTool: callUnlimited } = await setup({
+        listMigrationsMaxResultBytes: Number.POSITIVE_INFINITY,
+      });
+      const full = await callUnlimited({
+        name: 'list_migrations',
+        arguments: { project_id: project.id },
+      });
+      expect(full.migrations).toHaveLength(10);
+      expect(full.notice).toBeUndefined();
+
+      const { client: modernClient } = await setupModern({
+        listMigrationsMaxResultBytes: 250,
+      });
+      const modernResult = (await callModernTool(modernClient, {
+        name: 'list_migrations',
+        arguments: { project_id: project.id },
+      })) as CallToolResult;
+      expect(
+        Object.keys(modernResult._meta ?? {}).filter(
+          (k) => !k.startsWith('io.modelcontextprotocol/')
+        )
+      ).toEqual([]);
+      const parsedModern = JSON.parse(
+        (modernResult.content[0] as { type: 'text'; text: string }).text
+      );
+      expect(parsedModern.migrations).toHaveLength(2);
+      expect(parsedModern.notice).toContain('250-byte limit');
+    });
+
+    test.each([0, -1, 1.5, Number.NaN, Number.NEGATIVE_INFINITY])(
+      'rejects listMigrationsMaxResultBytes %s',
+      async (listMigrationsMaxResultBytes) => {
+        await expect(setup({ listMigrationsMaxResultBytes })).rejects.toThrow(
+          'listMigrationsMaxResultBytes must be a positive integer or Infinity'
+        );
+      }
+    );
+  });
+
+  describe('verbose list_tables result limit', () => {
+    const utf8Bytes = (text: string) =>
+      new TextEncoder().encode(text).byteLength;
+
+    test('never caps compact list_tables (verbose: false) even when listTablesMaxResultBytes is tiny', async () => {
+      const { project } = await createProjectFixture();
+      await project.db.exec(`
+        create table public.alpha (id int primary key, note text);
+        create table public.beta (id int primary key, note text);
+        create table public.gamma (id int primary key, note text);
+      `);
+
+      const { callTool } = await setup({ listTablesMaxResultBytes: 80 });
+      const compact = await callTool({
+        name: 'list_tables',
+        arguments: {
+          project_id: project.id,
+          schemas: ['public'],
+          verbose: false,
+        },
+      });
+
+      expect(compact.tables).toHaveLength(3);
+      expect(compact.notice).toBeUndefined();
+    });
+
+    test('caps verbose list_tables deterministically by (schema, name) while still computing RLS advisory across omitted tables', async () => {
+      const { project } = await createProjectFixture();
+      await project.db.exec(`
+        create table public.z_unprotected (
+          id int primary key,
+          col_a text not null default 'hello',
+          col_b text,
+          col_c integer
+        );
+        create table public.a_protected (
+          id int primary key,
+          col_a text not null,
+          col_b text,
+          col_c integer
+        );
+        alter table public.a_protected enable row level security;
+      `);
+
+      const { callTool: callFull } = await setup({
+        listTablesMaxResultBytes: Number.POSITIVE_INFINITY,
+      });
+      const full = await callFull({
+        name: 'list_tables',
+        arguments: {
+          project_id: project.id,
+          schemas: ['public'],
+          verbose: true,
+        },
+      });
+      const aProtectedVerbose = full.tables.find(
+        (t: { name: string }) => t.name === 'public.a_protected'
+      );
+      const oneTableBudget = utf8Bytes(JSON.stringify([aProtectedVerbose]));
+
+      const { callTool, client } = await setup({
+        listTablesMaxResultBytes: oneTableBudget,
+      });
+      const raw = await client.callTool({
+        name: 'list_tables',
+        arguments: {
+          project_id: project.id,
+          schemas: ['public'],
+          verbose: true,
+        },
+      });
+      const rawText = (raw.content[0] as { type: 'text'; text: string }).text;
+      expect(rawText.startsWith('{"notice":"Showing 1 of 2 tables')).toBe(true);
+
+      const capped = await callTool({
+        name: 'list_tables',
+        arguments: {
+          project_id: project.id,
+          schemas: ['public'],
+          verbose: true,
+        },
+      });
+
+      expect(capped.tables).toHaveLength(1);
+      expect(capped.tables[0].name).toBe('public.a_protected');
+      expect(capped.tables[0].columns).toHaveLength(4);
+      expect(utf8Bytes(JSON.stringify(capped.tables))).toBeLessThanOrEqual(
+        oneTableBudget
+      );
+      expect(capped.notice).toBe(
+        `Showing 1 of 2 tables in verbose mode, because the full result is larger than the ${oneTableBudget}-byte limit. Call list_tables with verbose set to false to list all table names, pass specific schemas to narrow the query, or inspect specific tables' columns and constraints with execute_sql.`
+      );
+      expect(capped.advisory).toBeDefined();
+      expect(capped.advisory.id).toBe('rls_disabled');
+      expect(capped.advisory.remediation_sql).toBe(
+        'ALTER TABLE "public"."z_unprotected" ENABLE ROW LEVEL SECURITY;'
+      );
+    });
+
+    test('falls back to compact summary when table 1 alone exceeds the verbose byte limit', async () => {
+      const { project } = await createProjectFixture();
+      const cols = Array.from(
+        { length: 25 },
+        (_, i) => `col_${i} text default 'val_${i}'`
+      ).join(', ');
+      await project.db.exec(
+        `create table public.wide_table (id int primary key, ${cols});`
+      );
+
+      const { callTool } = await setup({ listTablesMaxResultBytes: 200 });
+      const result = await callTool({
+        name: 'list_tables',
+        arguments: {
+          project_id: project.id,
+          schemas: ['public'],
+          verbose: true,
+        },
+      });
+
+      expect(result.tables).toEqual([
+        {
+          name: 'public.wide_table',
+          rls_enabled: false,
+          rows: 0,
+        },
+      ]);
+      expect(result.notice).toContain(
+        'Showing compact summary only for table 1 of 1'
+      );
+    });
+
+    test('keeps tools/list identical and validates through @ai-sdk/mcp createToolSchemas (both current and pre-notice schemas)', async () => {
+      const { createMCPClient } = await import('@ai-sdk/mcp');
+      const { StreamTransport } = await import('@supabase/mcp-utils');
+      const { createSupabaseMcpServer, createToolSchemas } = await import(
+        './index.js'
+      );
+
+      const { project } = await createProjectFixture();
+      await project.db.exec(`
+        create table public.t1 (id int primary key, a text, b text);
+        create table public.t2 (id int primary key, a text, b text);
+      `);
+      project.migrations.push(
+        {
+          version: '20250101000000',
+          name: `first_${'x'.repeat(60)}`,
+          query: 'select 1',
+        },
+        {
+          version: '20260101000000',
+          name: `second_${'x'.repeat(60)}`,
+          query: 'select 1',
+        }
+      );
+
+      const { client: defaultClient } = await setup();
+      const { client: customClient } = await setup({
+        listTablesMaxResultBytes: 250,
+        listMigrationsMaxResultBytes: 120,
+      });
+      expect(await customClient.listTools()).toEqual(
+        await defaultClient.listTools()
+      );
+
+      const shutdown = new AbortController();
+      const pipeOptions = {
+        signal: shutdown.signal,
+        preventAbort: true,
+        preventCancel: true,
+      };
+      const clientTransport = new StreamTransport();
+      const serverTransport = new StreamTransport();
+      const pipes = [
+        clientTransport.readable
+          .pipeTo(serverTransport.writable, pipeOptions)
+          .catch(() => {}),
+        serverTransport.readable
+          .pipeTo(clientTransport.writable, pipeOptions)
+          .catch(() => {}),
+      ];
+
+      const server = createSupabaseMcpServer({
+        platform: createSupabaseApiPlatform({
+          apiUrl: API_URL,
+          accessToken: ACCESS_TOKEN,
+        }),
+        projectId: project.id,
+        listTablesMaxResultBytes: 250,
+        listMigrationsMaxResultBytes: 120,
+      });
+      await server.connect(serverTransport);
+
+      const aiClient = await createMCPClient({
+        name: MCP_CLIENT_NAME,
+        version: MCP_CLIENT_VERSION,
+        transport: clientTransport,
+      });
+      try {
+        const unwrapStaticOutput = <T extends object>(
+          value: T | AsyncIterable<T>
+        ): T => {
+          if (Symbol.asyncIterator in value) {
+            throw new Error('expected resolved MCP tool output');
+          }
+          return value;
+        };
+
+        const currentSchemas = createToolSchemas({
+          features: ['database'],
+          projectScoped: true,
+        });
+        const tools = await aiClient.tools({ schemas: currentSchemas });
+
+        const tablesOut = unwrapStaticOutput(
+          await tools.list_tables.execute(
+            { schemas: ['public'], verbose: true },
+            { toolCallId: 'tc-1', messages: [] }
+          )
+        );
+        expect(tablesOut.notice).toContain('250-byte limit');
+        expect(tablesOut.tables).toHaveLength(1);
+
+        const migrationsOut = unwrapStaticOutput(
+          await tools.list_migrations.execute(
+            {},
+            { toolCallId: 'tc-2', messages: [] }
+          )
+        );
+        expect(migrationsOut.notice).toContain('120-byte limit');
+        expect(migrationsOut.migrations).toHaveLength(1);
+        expect(migrationsOut.migrations[0]!.version).toBe('20260101000000');
+
+        const legacySchemas = {
+          list_migrations: {
+            inputSchema: currentSchemas.list_migrations.inputSchema,
+            outputSchema: currentSchemas.list_migrations.outputSchema.omit({
+              notice: true,
+            }),
+          },
+        };
+        const legacyTools = await aiClient.tools({ schemas: legacySchemas });
+        const legacyOut = unwrapStaticOutput(
+          await legacyTools.list_migrations.execute(
+            {},
+            { toolCallId: 'tc-3', messages: [] }
+          )
+        );
+        expect(legacyOut.migrations).toHaveLength(1);
+      } finally {
+        shutdown.abort();
+        await Promise.all(pipes);
+        await aiClient.close();
+        await server.close();
+        await clientTransport.close();
+        await serverTransport.close();
+      }
+    });
+
+    test.each([0, -1, 1.5, Number.NaN, Number.NEGATIVE_INFINITY])(
+      'rejects listTablesMaxResultBytes %s',
+      async (listTablesMaxResultBytes) => {
+        await expect(setup({ listTablesMaxResultBytes })).rejects.toThrow(
+          'listTablesMaxResultBytes must be a positive integer or Infinity'
+        );
+      }
+    );
   });
 });
