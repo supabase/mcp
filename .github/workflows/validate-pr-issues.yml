@@ -1,4 +1,4 @@
-name: Close community PRs without a linked issue
+name: Close community PRs without an assigned issue
 
 on:
   pull_request_target:
@@ -22,15 +22,15 @@ jobs:
     timeout-minutes: 15
     steps:
       # Never check out or run contributor code with this token.
-      - name: Check GitHub issue links
+      - name: Check issue assignment
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           DRY_RUN: ${{ inputs.dry_run }}
           COMMENT: |
-            We automatically closed this PR because it isn’t linked to a GitHub issue.
+            We closed this PR because we couldn't find a linked issue in this repository assigned to you.
 
-            Please open a new PR that links to [an issue a maintainer has accepted](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md).
+            Please link the issue in your PR description with `Closes #123`. If you're not assigned yet, [request assignment](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md#opening-a-pull-request) on the issue. Once you're assigned, ask a maintainer to reopen this PR.
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
@@ -45,7 +45,7 @@ jobs:
             numbers=$(gh api --paginate "$repo/pulls?state=open&per_page=100" --jq '.[].number')
           fi
 
-          heading="Closed community PRs without a linked issue"
+          heading="Closed community PRs without an assigned issue"
           if [[ "$dry_run" == true ]]; then
             heading="Community PRs that would be closed"
           fi
@@ -53,7 +53,7 @@ jobs:
           failures=()
 
           check_pr() {
-            local number=$1 pr association current
+            local number=$1 pr association current author issue_numbers issue assignees
             pr=$(gh api "$repo/pulls/$number") || return 1
             if jq -e '.head.repo.id != null and .head.repo.id == .base.repo.id' <<< "$pr" >/dev/null; then
               echo "#$number is from the same repository"
@@ -67,10 +67,21 @@ jobs:
             # A PR may have changed since the sweep started.
             current=$(gh pr view "$number" -R "$GITHUB_REPOSITORY" --json state,closingIssuesReferences) || return 1
             jq -e '.state and (.closingIssuesReferences | type == "array")' <<< "$current" >/dev/null || return 1
-            if ! jq -e '.state == "OPEN" and .closingIssuesReferences == []' <<< "$current" >/dev/null; then
-              echo "Skipping #$number (closed or already linked)"
+            if [[ $(jq -r .state <<< "$current") != OPEN ]]; then
               return 0
             fi
+            author=$(jq -er '.user.login' <<< "$pr") || return 1
+            issue_numbers=$(jq -r --arg repo "$GITHUB_REPOSITORY" '
+              .closingIssuesReferences[]
+              | select(.repository.owner.login + "/" + .repository.name == $repo)
+              | .number' <<< "$current") || return 1
+            for issue in $issue_numbers; do
+              assignees=$(gh api "$repo/issues/$issue" --jq '.assignees') || return 1
+              jq -e 'type == "array"' <<< "$assignees" >/dev/null || return 1
+              if jq -e --arg author "$author" 'any(.[]; .login == $author)' <<< "$assignees" >/dev/null; then
+                return 0
+              fi
+            done
             if [[ "$dry_run" == false ]]; then
               gh pr close "$number" -R "$GITHUB_REPOSITORY" --comment "$COMMENT" || return 1
             fi

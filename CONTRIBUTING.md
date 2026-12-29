@@ -24,7 +24,9 @@ We don't accept issues or PRs for:
 
 ## Opening a pull request
 
-Open community PRs against `main` and link an issue a maintainer has accepted (e.g. `Closes #123` in the description). If the bot closes your PR because the link is missing, open a new PR with the link.
+Before starting work, comment on the issue with your proposed fix and wait for a maintainer to assign it to you. Bug reporters get the first chance to fix the issue if they volunteer.
+
+Open your PR against `main` and link the issue in the description with `Closes #123`. The bot closes community PRs unless you're assigned to at least one linked issue in this repository. Once you're assigned and the issue is linked, you can ask a maintainer to reopen a closed PR.
 
 ## Using AI
 
