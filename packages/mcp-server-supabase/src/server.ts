@@ -266,9 +266,10 @@ function buildSupabaseMcpServer(
       elicitation.secretCollection.connectUrlTemplate
     );
   }
-  const contentApiClientPromise = createContentApiClient(contentApiUrl, {
-    'User-Agent': `supabase-mcp/${version}`,
-  });
+  const contentApiClient = createContentApiClient(
+    contentApiUrl,
+    `supabase-mcp/${version}`
+  );
 
   // Filter the default features based on the platform's capabilities
   const availableDefaultFeatures = DEFAULT_FEATURES.filter(
@@ -348,12 +349,8 @@ function buildSupabaseMcpServer(
       const { clientInfo } = info;
       const userAgent = `supabase-mcp/${version} (${clientInfo.name}/${clientInfo.version})`;
 
-      await Promise.all([
-        platform.init?.(info),
-        contentApiClientPromise.then((client) =>
-          client.setUserAgent(userAgent)
-        ),
-      ]);
+      contentApiClient.setUserAgent(userAgent);
+      await platform.init?.(info);
     },
     onToolCall,
     observer,
@@ -375,7 +372,6 @@ function buildSupabaseMcpServer(
     tools: async (ctx) => {
       const clientInfo =
         getRequestClientInfo(ctx) ?? handshakeClientInfo ?? options.clientInfo;
-      const contentApiClient = await contentApiClientPromise;
       const {
         account,
         database,

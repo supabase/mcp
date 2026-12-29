@@ -2,7 +2,6 @@ import {
   ACCESS_TOKEN,
   API_URL,
   CONTENT_API_URL,
-  contentApiMockSchema,
   createOrganization,
   createProject,
   createProjectFixture,
@@ -21,7 +20,6 @@ import {
   viewOnlyToolSet,
 } from './tools/tool-schemas.js';
 import { stripIndent } from 'common-tags';
-import gqlmin from 'gqlmin';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { globalRegistry, ZodError } from 'zod/v4';
@@ -1103,67 +1101,163 @@ describe('docs tools', () => {
     expect(result).toEqual({ result: { dummy: true } });
   });
 
-  test('tool description contains schema', async () => {
-    const { client } = await setup();
-
-    const { tools } = await client.listTools();
-
-    const tool = tools.find((tool) => tool.name === 'search_docs');
-
-    if (!tool) {
-      throw new Error('tool not found');
-    }
-
-    if (!tool.description) {
-      throw new Error('tool description not found');
-    }
-
-    const minifiedSchema = gqlmin(contentApiMockSchema);
-    expect(tool.description.includes(minifiedSchema)).toBe(true);
-  });
-
-  test('schema is only loaded when listing tools', async () => {
+  test('lists and calls search_docs without fetching a GraphQL schema', async () => {
     const { client, callTool } = await setup();
-
-    expect(mockContentApiSchemaLoadCount.value).toBe(0);
-
-    // "tools/list" requests fetch the schema
-    await client.listTools();
-    expect(mockContentApiSchemaLoadCount.value).toBe(1);
-
-    // "tools/call" should not fetch the schema again
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === 'search_docs')?.description).toContain(
+      'path'
+    );
     await callTool({
       name: 'search_docs',
       arguments: {
         graphql_query: '{ searchDocs(query: "test") { nodes { title } } }',
       },
     });
-    expect(mockContentApiSchemaLoadCount.value).toBe(1);
+    expect(mockContentApiSchemaLoadCount.value).toBe(0);
+  });
 
-    // Additional "tools/list" requests fetch the schema again
-    await client.listTools();
-    expect(mockContentApiSchemaLoadCount.value).toBe(2);
+  test('searches first and fetches only the selected guide', async () => {
+    const { callTool } = await setup();
+    const docs = 'https://supabase.com/docs/';
+    const path = 'guides/platform/upgrading';
+    const markdown = '# Upgrading';
+    const read = vi.fn(() =>
+      HttpResponse.text(markdown, {
+        headers: { 'Content-Type': 'text/markdown' },
+      })
+    );
+    harness.mockServer?.use(
+      http.get(CONTENT_API_URL, () => HttpResponse.error()),
+      http.get(docs + 'api/search_v2', ({ request }) => {
+        expect(request.headers.get('user-agent')).toMatch(
+          /^supabase-mcp\/.*\(/
+        );
+        const params = new URL(request.url).searchParams;
+        expect(Object.fromEntries(params)).toEqual({
+          q: 'upgrade & migrate',
+          limit: '2',
+        });
+        return HttpResponse.json([
+          {
+            slug: path,
+            page_title: 'Upgrading',
+            heading: 'Upgrade pre-requisites',
+            excerpt: 'omit me',
+          },
+          {
+            slug: '//other.example',
+            page_title: 'Unexpected URL',
+          },
+          {
+            slug: 'reference/cli/db-push',
+            page_title: 'db push',
+            heading: 'db push',
+          },
+        ]);
+      }),
+      http.get(docs + path + '.md', read)
+    );
+    const result = await callTool({
+      name: 'search_docs',
+      arguments: { query: 'upgrade & migrate', limit: 2 },
+    });
+    expect(result).toEqual({
+      result: [
+        {
+          title: 'Upgrading',
+          heading: 'Upgrade pre-requisites',
+          path,
+          href: docs + path,
+        },
+        { title: 'db push', href: docs + 'reference/cli/db-push' },
+      ],
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(
+      await callTool({ name: 'search_docs', arguments: { path } })
+    ).toEqual({ result: markdown });
+  });
+
+  test('reports a missing search endpoint as a service error', async () => {
+    const { callTool } = await setup();
+    harness.mockServer?.use(
+      http.get(
+        'https://supabase.com/docs/api/search_v2',
+        () => new HttpResponse(null, { status: 404 })
+      )
+    );
+    await expect(
+      callTool({ name: 'search_docs', arguments: { query: 'auth' } })
+    ).rejects.toThrow(/Could not load/);
+  });
+
+  test('returns the selected SDK method without the navigation', async () => {
+    const { callTool } = await setup();
+    const path = 'reference/javascript/select';
+    const method = '<h1>select</h1><pre>select()</pre>';
+    harness.mockServer?.use(
+      http.get('https://supabase.com/docs/' + path, ({ request }) => {
+        expect(request.headers.get('user-agent')).toContain('Bot');
+        return HttpResponse.html(
+          '<html><body><nav>All methods</nav>' + method + '</body></html>'
+        );
+      })
+    );
+    expect(
+      await callTool({ name: 'search_docs', arguments: { path } })
+    ).toEqual({ result: method });
   });
 
   test.each([
-    ['returns an error', () => new HttpResponse(null, { status: 500 })],
-    ['is unreachable', () => HttpResponse.error()],
-  ])('lists every tool when the Content API %s', async (_, resolver) => {
-    const { client } = await setup();
-    const { tools: expectedTools } = await client.listTools();
-
-    harness.mockServer?.use(http.get(CONTENT_API_URL, resolver));
-
-    const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(
-      expectedTools.map((tool) => tool.name)
+    [
+      'a normal browser page',
+      () => HttpResponse.html('<body><h1>All methods</h1></body>'),
+      /Unexpected SDK/,
+    ],
+    [
+      'an oversized page',
+      () => HttpResponse.html('x'.repeat(1_000_001)),
+      /too large/,
+    ],
+    [
+      'a moved method',
+      () => HttpResponse.redirect('https://other.example/'),
+      /Page not found/,
+    ],
+    [
+      'an unknown method',
+      () => new HttpResponse(null, { status: 404 }),
+      /Page not found/,
+    ],
+    [
+      'an upstream error',
+      () => HttpResponse.text('internal failure', { status: 500 }),
+      /Could not load/,
+    ],
+  ])('rejects %s for SDK reads', async (_, response, message) => {
+    const { callTool } = await setup();
+    const path = 'reference/javascript/select';
+    harness.mockServer?.use(
+      http.get('https://supabase.com/docs/' + path, response)
     );
+    await expect(
+      callTool({ name: 'search_docs', arguments: { path } })
+    ).rejects.toThrow(message);
+  });
 
-    const searchDocs = tools.find((tool) => tool.name === 'search_docs');
-    expect(searchDocs?.description).toContain(
-      'Search the Supabase documentation'
-    );
-    expect(searchDocs?.description).not.toContain(gqlmin(contentApiMockSchema));
+  test.each([
+    {},
+    { query: 'test', path: 'guides/auth' },
+    { query: 'test', graphql_query: '{}' },
+    { path: 'guides/auth', limit: 1 },
+    { path: 'guides/../api/graphql' },
+    { path: 'https://other.example' },
+    { path: 'reference/javascript/%2e%2e' },
+  ])('rejects invalid docs input %j', async (args) => {
+    const { callTool } = await setup();
+    await expect(
+      callTool({ name: 'search_docs', arguments: args })
+    ).rejects.toThrow(/Provide either|Use a path/);
   });
 });
 

@@ -9,8 +9,6 @@ import {
 import { z } from 'zod/v4';
 import { ToolCallerError } from '@supabase/mcp-utils';
 
-// Without a timeout, a Content API that accepts the connection but never
-// answers hangs `tools/list` (the `search_docs` description loads the schema).
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export const graphqlRequestSchema = z.object({
@@ -154,13 +152,6 @@ export class GraphQLClient {
     }
 
     return this.#query(request);
-  }
-
-  /**
-   * Sets the User-Agent header for all requests.
-   */
-  setUserAgent(userAgent: string) {
-    this.#headers['User-Agent'] = userAgent;
   }
 
   /**
