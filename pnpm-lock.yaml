@@ -46,10 +46,10 @@ importers:
         version: 0.0.68
       supabase:
         specifier: ^2.1.1
-        version: 2.34.3
+        version: 2.34.3(supports-color@10.2.0)
       wait-on:
         specifier: ^9.5.1
-        version: 9.5.1
+        version: 9.5.1(debug@4.4.1(supports-color@10.2.2))(supports-color@10.2.2)
 
   packages/mcp-server-postgrest:
     dependencies:
@@ -80,7 +80,7 @@ importers:
         version: 3.6.2
       tsup:
         specifier: ^8.3.5
-        version: 8.5.0(postcss@8.5.32)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1)
+        version: 8.5.0(postcss@8.5.32)(supports-color@10.2.0)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1)
       tsx:
         specifier: ^4.19.2
         version: 4.20.4
@@ -89,7 +89,7 @@ importers:
         version: 5.9.2
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))
+        version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.0)
       zod:
         specifier: 'catalog:'
         version: 4.2.1
@@ -150,7 +150,7 @@ importers:
         version: 22.17.2
       '@vitest/coverage-v8':
         specifier: ^2.1.9
-        version: 2.1.9(vitest@2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2)))
+        version: 2.1.9(supports-color@10.2.0)(vitest@2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.2))
       ai:
         specifier: 'catalog:'
         version: 6.0.100(zod@4.2.1)
@@ -177,7 +177,7 @@ importers:
         version: 3.6.2
       tsup:
         specifier: ^8.3.5
-        version: 8.5.0(postcss@8.5.32)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1)
+        version: 8.5.0(postcss@8.5.32)(supports-color@10.2.2)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1)
       tsx:
         specifier: ^4.19.2
         version: 4.20.4
@@ -189,7 +189,7 @@ importers:
         version: 5.4.19(@types/node@22.17.2)(lightningcss@1.33.0)
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))
+        version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.2)
       zod:
         specifier: 'catalog:'
         version: 4.2.1
@@ -250,7 +250,7 @@ importers:
         version: 2.3.4(vite@8.3.8(@types/node@22.17.2)(tsx@4.20.4)(yaml@2.9.1))
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))
+        version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.2)
 
   packages/mcp-utils:
     devDependencies:
@@ -271,13 +271,13 @@ importers:
         version: 3.6.2
       tsup:
         specifier: ^8.3.5
-        version: 8.5.0(postcss@8.5.32)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1)
+        version: 8.5.0(postcss@8.5.32)(supports-color@10.2.2)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1)
       typescript:
         specifier: ^5.6.3
         version: 5.9.2
       vitest:
         specifier: ^2.1.9
-        version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))
+        version: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.2)
       zod:
         specifier: 'catalog:'
         version: 4.2.1
@@ -1512,8 +1512,8 @@ packages:
     resolution: {integrity: sha512-ooviqdwwgfIfNmDwo94wlshcdzfO64XV0Cg6oDsDYBJfITDz1EngD2z7DkbvCWn+XIMsIqW27sEVF6qcpJrRcg==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
-  axios@1.21.1:
-    resolution: {integrity: sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ==}
+  axios@1.23.0:
+    resolution: {integrity: sha512-S/cGPf+AbgUwF3JU0/oGMEcYCKIcO7srHhHN+Y72g1cP/3pk/S0a7jF8plEXjc+d4QxmTshmK3m7tvSYnEYuCQ==}
 
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
@@ -2407,10 +2407,6 @@ packages:
 
   proper-lockfile@4.1.2:
     resolution: {integrity: sha512-TjNPblN4BwAWMXU8s9AEz4JmQxnD1NNL7bNOY/AKUzyamc379FWASUhc/K1pL2noVb+XmZKLL68cjzLsiOAMaA==}
-
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
 
   psl@1.15.0:
     resolution: {integrity: sha512-JZd3gMVBAVQkSs6HdNZo9Sdo0LNcQeMNP3CozBJb3JYC/QUYZTnKxP+f8oWRX4rHP5EurWxqAHTSwUCjlNKa1w==}
@@ -3963,21 +3959,21 @@ snapshots:
       '@rolldown/pluginutils': 1.1.0
       vite: 8.3.8(@types/node@22.17.2)(tsx@4.20.4)(yaml@2.9.1)
 
-  '@vitest/coverage-v8@2.1.9(vitest@2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2)))':
+  '@vitest/coverage-v8@2.1.9(supports-color@10.2.0)(vitest@2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.2))':
     dependencies:
       '@ampproject/remapping': 2.3.0
       '@bcoe/v8-coverage': 0.2.3
       debug: 4.4.1(supports-color@10.2.0)
       istanbul-lib-coverage: 3.2.2
       istanbul-lib-report: 3.0.1
-      istanbul-lib-source-maps: 5.0.6
+      istanbul-lib-source-maps: 5.0.6(supports-color@10.2.0)
       istanbul-reports: 3.2.0
       magic-string: 0.30.17
       magicast: 0.3.5
       std-env: 3.9.0
       test-exclude: 7.0.1
       tinyrainbow: 1.2.0
-      vitest: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))
+      vitest: 2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
@@ -4024,9 +4020,9 @@ snapshots:
 
   acorn@8.15.0: {}
 
-  agent-base@6.0.2:
+  agent-base@6.0.2(supports-color@10.2.2):
     dependencies:
-      debug: 4.4.1(supports-color@10.2.0)
+      debug: 4.4.1(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
@@ -4090,12 +4086,11 @@ snapshots:
 
   auto-bind@5.0.1: {}
 
-  axios@1.21.1:
+  axios@1.23.0(debug@4.4.1(supports-color@10.2.2))(supports-color@10.2.2):
     dependencies:
-      follow-redirects: 1.16.3
+      follow-redirects: 1.16.3(debug@4.4.1(supports-color@10.2.2))
       form-data: 4.0.6
-      https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
+      https-proxy-agent: 5.0.1(supports-color@10.2.2)
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -4241,6 +4236,12 @@ snapshots:
       ms: 2.1.3
     optionalDependencies:
       supports-color: 10.2.0
+
+  debug@4.4.1(supports-color@10.2.2):
+    dependencies:
+      ms: 2.1.3
+    optionalDependencies:
+      supports-color: 10.2.2
 
   decode-uri-component@0.4.1: {}
 
@@ -4402,7 +4403,9 @@ snapshots:
       mlly: 1.7.4
       rollup: 4.47.1
 
-  follow-redirects@1.16.3: {}
+  follow-redirects@1.16.3(debug@4.4.1(supports-color@10.2.2)):
+    optionalDependencies:
+      debug: 4.4.1(supports-color@10.2.2)
 
   foreground-child@3.3.1:
     dependencies:
@@ -4503,10 +4506,10 @@ snapshots:
 
   html-escaper@2.0.2: {}
 
-  https-proxy-agent@5.0.1:
+  https-proxy-agent@5.0.1(supports-color@10.2.2):
     dependencies:
-      agent-base: 6.0.2
-      debug: 4.4.1(supports-color@10.2.0)
+      agent-base: 6.0.2(supports-color@10.2.2)
+      debug: 4.4.1(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
@@ -4593,7 +4596,7 @@ snapshots:
       make-dir: 4.0.0
       supports-color: 7.2.0
 
-  istanbul-lib-source-maps@5.0.6:
+  istanbul-lib-source-maps@5.0.6(supports-color@10.2.0):
     dependencies:
       '@jridgewell/trace-mapping': 0.3.30
       debug: 4.4.1(supports-color@10.2.0)
@@ -4956,8 +4959,6 @@ snapshots:
       retry: 0.12.0
       signal-exit: 3.0.7
 
-  proxy-from-env@2.1.0: {}
-
   psl@1.15.0:
     dependencies:
       punycode: 2.3.1
@@ -5180,7 +5181,7 @@ snapshots:
       pirates: 4.0.7
       ts-interface-checker: 0.1.13
 
-  supabase@2.34.3:
+  supabase@2.34.3(supports-color@10.2.0):
     dependencies:
       bin-links: 5.0.0
       https-proxy-agent: 7.0.6(supports-color@10.2.0)
@@ -5267,13 +5268,41 @@ snapshots:
 
   tslib@2.9.1: {}
 
-  tsup@8.5.0(postcss@8.5.32)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1):
+  tsup@8.5.0(postcss@8.5.32)(supports-color@10.2.0)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1):
     dependencies:
       bundle-require: 5.1.0(esbuild@0.25.9)
       cac: 6.7.14
       chokidar: 4.0.3
       consola: 3.4.2
       debug: 4.4.1(supports-color@10.2.0)
+      esbuild: 0.25.9
+      fix-dts-default-cjs-exports: 1.0.1
+      joycon: 3.1.1
+      picocolors: 1.1.1
+      postcss-load-config: 6.0.1(postcss@8.5.32)(tsx@4.20.4)(yaml@2.9.1)
+      resolve-from: 5.0.0
+      rollup: 4.47.1
+      source-map: 0.8.0-beta.0
+      sucrase: 3.35.0
+      tinyexec: 0.3.2
+      tinyglobby: 0.2.14
+      tree-kill: 1.2.2
+    optionalDependencies:
+      postcss: 8.5.32
+      typescript: 5.9.2
+    transitivePeerDependencies:
+      - jiti
+      - supports-color
+      - tsx
+      - yaml
+
+  tsup@8.5.0(postcss@8.5.32)(supports-color@10.2.2)(tsx@4.20.4)(typescript@5.9.2)(yaml@2.9.1):
+    dependencies:
+      bundle-require: 5.1.0(esbuild@0.25.9)
+      cac: 6.7.14
+      chokidar: 4.0.3
+      consola: 3.4.2
+      debug: 4.4.1(supports-color@10.2.2)
       esbuild: 0.25.9
       fix-dts-default-cjs-exports: 1.0.1
       joycon: 3.1.1
@@ -5339,10 +5368,28 @@ snapshots:
 
   validate-npm-package-name@5.0.1: {}
 
-  vite-node@2.1.9(@types/node@22.17.2)(lightningcss@1.33.0):
+  vite-node@2.1.9(@types/node@22.17.2)(lightningcss@1.33.0)(supports-color@10.2.0):
     dependencies:
       cac: 6.7.14
       debug: 4.4.1(supports-color@10.2.0)
+      es-module-lexer: 1.7.0
+      pathe: 1.1.2
+      vite: 5.4.19(@types/node@22.17.2)(lightningcss@1.33.0)
+    transitivePeerDependencies:
+      - '@types/node'
+      - less
+      - lightningcss
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+
+  vite-node@2.1.9(@types/node@22.17.2)(lightningcss@1.33.0)(supports-color@10.2.2):
+    dependencies:
+      cac: 6.7.14
+      debug: 4.4.1(supports-color@10.2.2)
       es-module-lexer: 1.7.0
       pathe: 1.1.2
       vite: 5.4.19(@types/node@22.17.2)(lightningcss@1.33.0)
@@ -5385,7 +5432,7 @@ snapshots:
       tsx: 4.20.4
       yaml: 2.9.1
 
-  vitest@2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2)):
+  vitest@2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.0):
     dependencies:
       '@vitest/expect': 2.1.9
       '@vitest/mocker': 2.1.9(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(vite@5.4.19(@types/node@22.17.2)(lightningcss@1.33.0))
@@ -5405,7 +5452,7 @@ snapshots:
       tinypool: 1.1.1
       tinyrainbow: 1.2.0
       vite: 5.4.19(@types/node@22.17.2)(lightningcss@1.33.0)
-      vite-node: 2.1.9(@types/node@22.17.2)(lightningcss@1.33.0)
+      vite-node: 2.1.9(@types/node@22.17.2)(lightningcss@1.33.0)(supports-color@10.2.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 22.17.2
@@ -5421,9 +5468,45 @@ snapshots:
       - supports-color
       - terser
 
-  wait-on@9.5.1:
+  vitest@2.1.9(@types/node@22.17.2)(happy-dom@20.14.6)(lightningcss@1.33.0)(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(supports-color@10.2.2):
     dependencies:
-      axios: 1.21.1
+      '@vitest/expect': 2.1.9
+      '@vitest/mocker': 2.1.9(msw@2.10.5(@types/node@22.17.2)(typescript@5.9.2))(vite@5.4.19(@types/node@22.17.2)(lightningcss@1.33.0))
+      '@vitest/pretty-format': 2.1.9
+      '@vitest/runner': 2.1.9
+      '@vitest/snapshot': 2.1.9
+      '@vitest/spy': 2.1.9
+      '@vitest/utils': 2.1.9
+      chai: 5.3.1
+      debug: 4.4.1(supports-color@10.2.2)
+      expect-type: 1.2.2
+      magic-string: 0.30.17
+      pathe: 1.1.2
+      std-env: 3.9.0
+      tinybench: 2.9.0
+      tinyexec: 0.3.2
+      tinypool: 1.1.1
+      tinyrainbow: 1.2.0
+      vite: 5.4.19(@types/node@22.17.2)(lightningcss@1.33.0)
+      vite-node: 2.1.9(@types/node@22.17.2)(lightningcss@1.33.0)(supports-color@10.2.2)
+      why-is-node-running: 2.3.0
+    optionalDependencies:
+      '@types/node': 22.17.2
+      happy-dom: 20.14.6
+    transitivePeerDependencies:
+      - less
+      - lightningcss
+      - msw
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+
+  wait-on@9.5.1(debug@4.4.1(supports-color@10.2.2))(supports-color@10.2.2):
+    dependencies:
+      axios: 1.23.0(debug@4.4.1(supports-color@10.2.2))(supports-color@10.2.2)
       joi: 18.3.2
       lodash: 4.18.1
       rxjs: 7.8.2
