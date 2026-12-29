@@ -1,5 +1,5 @@
 <!-- The bot closes community PRs unless you link an issue assigned to you in this repository.
-Add "Closes #123" at the end of your PR description with your issue number. -->
+On its own line, write "Closes #123" for a full fix or "Refs #123" for a partial fix. -->
 
 ## What kind of change does this PR introduce?
 

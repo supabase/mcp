@@ -30,7 +30,9 @@ jobs:
           COMMENT: |
             We closed this PR because we couldn't find a linked issue in this repository assigned to you.
 
-            Please link the issue in your PR description with `Closes #123`. If you're not assigned yet, [request assignment](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md#opening-a-pull-request) on the issue. Once you're assigned, ask a maintainer to reopen this PR.
+            In your PR description, use `Closes #123` for a full fix or `Refs #123` for a partial fix. Put the reference on its own line.
+
+            If you're not assigned yet, [request assignment](https://github.com/supabase/mcp/blob/main/CONTRIBUTING.md#opening-a-pull-request) on the issue. Once you're assigned, ask a maintainer to reopen this PR.
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
@@ -65,18 +67,27 @@ jobs:
             esac
 
             # A PR may have changed since the sweep started.
-            current=$(gh pr view "$number" -R "$GITHUB_REPOSITORY" --json state,closingIssuesReferences) || return 1
+            current=$(gh pr view "$number" -R "$GITHUB_REPOSITORY" --json state,body,closingIssuesReferences) || return 1
             jq -e '.state and (.closingIssuesReferences | type == "array")' <<< "$current" >/dev/null || return 1
             if [[ $(jq -r .state <<< "$current") != OPEN ]]; then
               return 0
             fi
             author=$(jq -er '.user.login' <<< "$pr") || return 1
             issue_numbers=$(jq -r --arg repo "$GITHUB_REPOSITORY" '
-              .closingIssuesReferences[]
-              | select(.repository.owner.login + "/" + .repository.name == $repo)
-              | .number' <<< "$current") || return 1
+              [
+                (.closingIssuesReferences[]
+                  | select(.repository.owner.login + "/" + .repository.name == $repo)
+                  | .number | tostring),
+                (.body | split("\n")[]
+                  | capture("^refs +#(?<number>[1-9][0-9]*)\\s*$"; "i")
+                  | .number)
+              ] | unique[]' <<< "$current") || return 1
             for issue in $issue_numbers; do
-              assignees=$(gh api "$repo/issues/$issue" --jq '.assignees') || return 1
+              # The issues endpoint also returns PRs, which don't count as assigned issues.
+              if ! assignees=$(gh api "$repo/issues/$issue" --jq 'if .pull_request then [] else .assignees end'); then
+                jq -e '.status == "404"' <<< "$assignees" >/dev/null || return 1
+                continue
+              fi
               jq -e 'type == "array"' <<< "$assignees" >/dev/null || return 1
               if jq -e --arg author "$author" 'any(.[]; .login == $author)' <<< "$assignees" >/dev/null; then
                 return 0
