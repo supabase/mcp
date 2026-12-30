@@ -18,6 +18,12 @@ const searchResults = z.array(
 
 // Only expose read paths that the docs site serves as Markdown or SDK crawler HTML.
 const guidePath = /^guides(?:\/[\w-]+)+$/;
+const kbPath = /^kb(?:\/[\w-]+)+$/;
+const kbResult = z.object({
+  href: z.string().startsWith('https://supabase.com/kb/'),
+  title: z.string(),
+  heading: z.string().nullish(),
+});
 const sdkPath =
   /^reference\/(javascript|dart|python|kotlin|swift|csharp|server|middleware|tanstack_db)\/[\w-]+$/;
 
@@ -99,6 +105,23 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
   graphqlUrl.pathname = graphqlUrl.pathname.replace(/\/$/, '');
   const docs = new URL('../', graphqlUrl);
 
+  async function searchKb(params: URLSearchParams, signal: AbortSignal) {
+    const endpoint = new URL('../kb/api/search', docs);
+    endpoint.search = params.toString();
+    const text = await fetchText(endpoint, 'application/json', signal, headers);
+    const results = z.array(z.unknown()).parse(parseJson(text));
+    return results.flatMap((row) => {
+      const result = kbResult.safeParse(row);
+      if (!result.success) return [];
+      const { title, heading, href } = result.data;
+      const path = href.slice('https://supabase.com/'.length);
+      if (!kbPath.test(path)) return [];
+      return [
+        { title, heading: heading === title ? undefined : heading, path, href },
+      ];
+    });
+  }
+
   return {
     graphql,
     setUserAgent(userAgent: string) {
@@ -108,12 +131,13 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
       const endpoint = new URL('api/search_v2', docs);
       endpoint.searchParams.set('q', query);
       endpoint.searchParams.set('limit', String(limit));
-      const text = await fetchText(
-        endpoint,
-        'application/json',
-        signal,
-        headers
-      );
+      const [text, kb] = await Promise.all([
+        fetchText(endpoint, 'application/json', signal, headers),
+        searchKb(endpoint.searchParams, signal).catch(() => {
+          signal.throwIfAborted();
+          return [];
+        }),
+      ]);
       const rows = searchResults.safeParse(parseJson(text));
       if (
         !rows.success ||
@@ -122,7 +146,7 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
         throw new Error('Unexpected documentation search response.');
       }
 
-      return rows.data
+      const guides = rows.data
         .filter((row) => row !== null)
         .slice(0, limit)
         .map(({ slug, page_title, heading }) => ({
@@ -131,8 +155,23 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
           path: guidePath.test(slug) || sdkPath.test(slug) ? slug : undefined,
           href: new URL(slug, docs).href,
         }));
+      // Alternate sources without assuming their scores are calibrated.
+      const results = [];
+      for (let i = 0; i < limit; i++) {
+        if (guides[i]) results.push(guides[i]);
+        if (kb[i]) results.push(kb[i]);
+      }
+      return results.slice(0, limit);
     },
     async read(path: string, signal: AbortSignal) {
+      if (kbPath.test(path)) {
+        return fetchText(
+          new URL('../kb/markdown/' + path.slice('kb/'.length) + '.md', docs),
+          'text/markdown',
+          signal,
+          headers
+        );
+      }
       if (guidePath.test(path)) {
         return fetchText(
           new URL(path + '.md', docs),

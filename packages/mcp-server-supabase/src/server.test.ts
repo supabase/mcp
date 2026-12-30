@@ -1128,6 +1128,9 @@ describe('docs tools', () => {
     );
     harness.mockServer?.use(
       http.get(CONTENT_API_URL, () => HttpResponse.error()),
+      http.get('https://supabase.com/kb/api/search', () =>
+        HttpResponse.error()
+      ),
       http.get(docs + 'api/search_v2', ({ request }) => {
         expect(request.headers.get('user-agent')).toMatch(
           /^supabase-mcp\/.*\(/
@@ -1176,6 +1179,44 @@ describe('docs tools', () => {
     expect(
       await callTool({ name: 'search_docs', arguments: { path } })
     ).toEqual({ result: markdown });
+  });
+
+  test('interleaves KB matches and reads the selected article as Markdown', async () => {
+    const { callTool } = await setup();
+    const path = 'kb/troubleshooting/example';
+    const href = 'https://supabase.com/' + path;
+    harness.mockServer?.use(
+      http.get('https://supabase.com/docs/api/search_v2', () =>
+        HttpResponse.json([
+          { slug: 'guides/auth', page_title: 'Auth' },
+          { slug: 'guides/storage', page_title: 'Storage' },
+        ])
+      ),
+      http.get('https://supabase.com/kb/api/search', () =>
+        HttpResponse.json([{ title: 'Example', href }])
+      ),
+      http.get(
+        'https://supabase.com/kb/markdown/troubleshooting/example.md',
+        () =>
+          HttpResponse.text('# Example', {
+            headers: { 'Content-Type': 'text/markdown' },
+          })
+      )
+    );
+    expect(
+      await callTool({
+        name: 'search_docs',
+        arguments: { query: 'auth', limit: 2 },
+      })
+    ).toEqual({
+      result: [
+        expect.objectContaining({ title: 'Auth' }),
+        { title: 'Example', href, path },
+      ],
+    });
+    expect(
+      await callTool({ name: 'search_docs', arguments: { path } })
+    ).toEqual({ result: '# Example' });
   });
 
   test('reports a missing search endpoint as a service error', async () => {
