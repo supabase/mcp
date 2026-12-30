@@ -1,6 +1,7 @@
 import {
   createSupabaseMcpHandler,
   createSupabaseMcpServer,
+  createToolSchemas,
   CURRENT_ELICITATION_TOOLS,
   type ElicitationToolName,
   type SupabaseMcpServerOptions,
@@ -39,6 +40,25 @@ const options: SupabaseMcpServerOptions = {
   platform: { account },
   features: ['account'],
 };
+
+const optionsWithResultCaps: SupabaseMcpServerOptions = {
+  ...options,
+  listMigrationsMaxResultBytes: 50_000,
+  listTablesMaxResultBytes: Number.POSITIVE_INFINITY,
+};
+void optionsWithResultCaps;
+
+const dbSchemas = createToolSchemas({
+  features: ['database'],
+  projectScoped: true,
+});
+type MigrationsOutput = z.infer<typeof dbSchemas.list_migrations.outputSchema>;
+type TablesOutput = z.infer<typeof dbSchemas.list_tables.outputSchema>;
+const migrationsNoticeCheck: string | undefined = ({} as MigrationsOutput)
+  .notice;
+const tablesNoticeCheck: string | undefined = ({} as TablesOutput).notice;
+void migrationsNoticeCheck;
+void tablesNoticeCheck;
 
 const handler = createSupabaseMcpHandler(options);
 

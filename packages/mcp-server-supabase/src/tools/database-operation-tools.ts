@@ -44,6 +44,13 @@ import {
   isFormCapable,
   observeOperation,
 } from './confirmation.js';
+import {
+  DEFAULT_LIST_MIGRATIONS_MAX_RESULT_BYTES,
+  DEFAULT_LIST_TABLES_MAX_RESULT_BYTES,
+  limitMigrationsResult,
+  limitVerboseTablesResult,
+  toCompactTable,
+} from './database-result-limits.js';
 import { isDestructiveSql } from './destructive-sql.js';
 import {
   applyRowLimit,
@@ -65,6 +72,8 @@ type DatabaseOperationToolsOptions = {
   database: DatabaseOperations;
   projectId?: string;
   readOnly?: boolean;
+  listMigrationsMaxResultBytes?: number;
+  listTablesMaxResultBytes?: number;
   confirmation?: {
     codec: RequestStateCodec<ElicitationState>;
     enabledTools: readonly ('execute_sql' | 'apply_migration')[];
@@ -228,6 +237,7 @@ const listTablesOutputSchema = z.object({
     })
   ),
   advisory: advisorySchema.optional(),
+  notice: z.string().optional(),
 });
 
 const listExtensionsInputSchema = z.object({
@@ -244,6 +254,7 @@ const listMigrationsInputSchema = z.object({
 
 const listMigrationsOutputSchema = z.object({
   migrations: z.array(migrationSchema),
+  notice: z.string().optional(),
 });
 
 const applyMigrationInputSchema = z.object({
@@ -467,6 +478,8 @@ export function getDatabaseTools({
   database,
   projectId,
   readOnly,
+  listMigrationsMaxResultBytes = DEFAULT_LIST_MIGRATIONS_MAX_RESULT_BYTES,
+  listTablesMaxResultBytes = DEFAULT_LIST_TABLES_MAX_RESULT_BYTES,
   confirmation,
 }: DatabaseOperationToolsOptions) {
   const project_id = projectId;
@@ -485,126 +498,13 @@ export function getDatabaseTools({
         const parsedTables = data.map((table) =>
           postgresTableSchema.parse(table)
         );
-        const tables = parsedTables.map(
-          // Reshape to reduce token bloat
-          ({
-            // Discarded fields
-            id,
-            bytes,
-            size,
-            rls_forced,
-            live_rows_estimate,
-            dead_rows_estimate,
-            replica_identity,
-
-            // Modified fields
-            columns,
-            primary_keys,
-            relationships,
-            comment,
-            partition_of,
-
-            // Modified passthrough
-            schema,
-            name,
-            ...table
-          }) => {
-            const compactTable = {
-              name: `${schema}.${name}`,
-              ...table,
-              rows: live_rows_estimate,
-
-              // Omit fields when empty
-              ...(comment !== null && { comment }),
-              ...(partition_of !== null && { partition_of }),
+        const { notice, tables } = verbose
+          ? limitVerboseTablesResult(parsedTables, listTablesMaxResultBytes)
+          : {
+              notice: undefined,
+              tables: parsedTables.map(toCompactTable),
             };
 
-            if (!verbose) {
-              return compactTable;
-            }
-
-            const foreign_key_constraints = relationships?.map(
-              ({
-                constraint_name,
-                source_schema,
-                source_table_name,
-                source_columns,
-                target_table_schema,
-                target_table_name,
-                target_columns,
-              }) => ({
-                name: constraint_name,
-                source_table: `${source_schema}.${source_table_name}`,
-                source_columns,
-                target_table: `${target_table_schema}.${target_table_name}`,
-                target_columns,
-              })
-            );
-
-            return {
-              ...compactTable,
-              columns: columns
-                ? columns.map(
-                    ({
-                      // Discarded fields
-                      id,
-                      table,
-                      table_id,
-                      schema,
-                      ordinal_position,
-
-                      // Modified fields
-                      default_value,
-                      is_identity,
-                      identity_generation,
-                      is_generated,
-                      is_nullable,
-                      is_updatable,
-                      is_unique,
-                      check,
-                      comment,
-                      enums,
-
-                      // Passthrough rest
-                      ...column
-                    }) => {
-                      const options: string[] = [];
-                      if (is_identity) options.push('identity');
-                      if (is_generated) options.push('generated');
-                      if (is_nullable) options.push('nullable');
-                      if (is_updatable) options.push('updatable');
-                      if (is_unique) options.push('unique');
-
-                      return {
-                        ...column,
-                        options,
-
-                        // Omit fields when empty
-                        ...(default_value !== null && { default_value }),
-                        ...(identity_generation !== null && {
-                          identity_generation,
-                        }),
-                        ...(enums.length > 0 && { enums }),
-                        ...(check !== null && { check }),
-                        ...(comment !== null && { comment }),
-                      };
-                    }
-                  )
-                : null,
-              primary_keys: primary_keys
-                ? primary_keys.map(
-                    ({ table_id, schema, table_name, ...primary_key }) =>
-                      primary_key.name
-                  )
-                : null,
-
-              // Omit fields when empty
-              ...(foreign_key_constraints.length > 0 && {
-                foreign_key_constraints,
-              }),
-            };
-          }
-        );
         // Only tables the Data API roles can reach are exposed by missing RLS.
         const rlsDisabledIds = parsedTables
           .filter((table) => !table.rls_enabled)
@@ -637,6 +537,7 @@ export function getDatabaseTools({
         ]);
 
         return {
+          ...(notice && { notice }),
           tables,
           ...(advisory && { advisory }),
         };
@@ -661,7 +562,15 @@ export function getDatabaseTools({
       ...databaseToolDefs.list_migrations,
       inject: { project_id },
       execute: async ({ project_id }) => {
-        return { migrations: await database.listMigrations(project_id) };
+        const migrations = await database.listMigrations(project_id);
+        const limited = limitMigrationsResult(
+          migrations,
+          listMigrationsMaxResultBytes
+        );
+        return {
+          ...(limited.notice && { notice: limited.notice }),
+          migrations: limited.migrations,
+        };
       },
     }),
     apply_migration: injectableTool({

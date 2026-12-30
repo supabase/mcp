@@ -32,6 +32,8 @@ type SetupOptions = {
   platform?: SupabasePlatform;
   clientInfo?: SupabaseMcpServerOptions['clientInfo'];
   readOnly?: boolean;
+  listMigrationsMaxResultBytes?: SupabaseMcpServerOptions['listMigrationsMaxResultBytes'];
+  listTablesMaxResultBytes?: SupabaseMcpServerOptions['listTablesMaxResultBytes'];
   features?: string[];
   experimentalApps?: boolean;
   openaiPluginExtensions?: boolean;
@@ -53,6 +55,8 @@ type ModernSetupOptions = {
   elicitation?: SupabaseMcpServerOptions['elicitation'];
   clientCapabilities?: ClientCapabilities;
   readOnly?: boolean;
+  listMigrationsMaxResultBytes?: SupabaseMcpServerOptions['listMigrationsMaxResultBytes'];
+  listTablesMaxResultBytes?: SupabaseMcpServerOptions['listTablesMaxResultBytes'];
   projectId?: string;
   secretCollection?: NonNullable<
     NonNullable<SupabaseMcpServerOptions['elicitation']>['secretCollection']
@@ -152,6 +156,8 @@ export function createServerHarness() {
       platform,
       projectId,
       readOnly,
+      listMigrationsMaxResultBytes: options.listMigrationsMaxResultBytes,
+      listTablesMaxResultBytes: options.listTablesMaxResultBytes,
       features,
       experimentalApps: options.experimentalApps,
       openaiPluginExtensions: options.openaiPluginExtensions,
@@ -227,6 +233,8 @@ export function createServerHarness() {
       platform,
       projectId,
       readOnly,
+      listMigrationsMaxResultBytes: options.listMigrationsMaxResultBytes,
+      listTablesMaxResultBytes: options.listTablesMaxResultBytes,
       features,
       experimentalApps: options.experimentalApps,
       openaiPluginExtensions: options.openaiPluginExtensions,

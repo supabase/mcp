@@ -38,6 +38,7 @@ import {
   stopExpiredState,
 } from './tools/confirmation.js';
 import { getDatabaseTools } from './tools/database-operation-tools.js';
+import { assertMaxResultBytesOption } from './tools/database-result-limits.js';
 import { getDebuggingTools } from './tools/debugging-tools.js';
 import { getDevelopmentTools } from './tools/development-tools.js';
 import { getDocsTools } from './tools/docs-tools.js';
@@ -94,6 +95,12 @@ export type SupabaseMcpServerOptions = {
    * Executes database queries in read-only mode if true.
    */
   readOnly?: boolean;
+
+  /** Max bytes of JSON migrations returned by `list_migrations`. Defaults to 50,000 (`Infinity` disables). */
+  listMigrationsMaxResultBytes?: number;
+
+  /** Max bytes of JSON tables returned by verbose `list_tables`. Defaults to 50,000 (`Infinity` disables). */
+  listTablesMaxResultBytes?: number;
 
   /**
    * Advertises MCP Apps interactive views for supported tools. Experimental,
@@ -246,6 +253,8 @@ function buildSupabaseMcpServer(
   const {
     platform,
     readOnly,
+    listMigrationsMaxResultBytes,
+    listTablesMaxResultBytes,
     features,
     experimentalApps = false,
     openaiPluginExtensions = false,
@@ -266,6 +275,14 @@ function buildSupabaseMcpServer(
       elicitation.secretCollection.connectUrlTemplate
     );
   }
+  assertMaxResultBytesOption(
+    'listMigrationsMaxResultBytes',
+    listMigrationsMaxResultBytes
+  );
+  assertMaxResultBytesOption(
+    'listTablesMaxResultBytes',
+    listTablesMaxResultBytes
+  );
   const contentApiClientPromise = createContentApiClient(contentApiUrl, {
     'User-Agent': `supabase-mcp/${version}`,
   });
@@ -435,6 +452,8 @@ function buildSupabaseMcpServer(
                     ),
                   }
                 : undefined,
+            listMigrationsMaxResultBytes,
+            listTablesMaxResultBytes,
           })
         );
       }
