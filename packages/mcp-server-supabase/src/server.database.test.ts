@@ -1635,6 +1635,209 @@ describe('tools', () => {
     );
   });
 
+  describe('execute_sql result limit', () => {
+    // Rows of about 230 bytes of JSON each.
+    const createItems = `
+      create table items (id integer primary key, body text not null);
+      insert into items select g, repeat('x', 200) from generate_series(1, 500) g;
+    `;
+    const advice =
+      "Don't rerun a statement that may change data. To see more, use a separate SELECT with ORDER BY, LIMIT and OFFSET, or select fewer columns.";
+
+    function untrustedText(result: string): string {
+      const match = result.match(
+        /<untrusted-data-([\w-]+)>\n\s*([\s\S]*?)\n\s*<\/untrusted-data-\1>/
+      );
+      if (!match) throw new Error('result has no untrusted data boundary');
+      return match[2]!;
+    }
+    const boundedRows = (result: string): unknown[] =>
+      JSON.parse(untrustedText(result));
+
+    async function setupItems(options: Parameters<typeof setup>[0] = {}) {
+      const { project } = await createProjectFixture();
+      const { client, callTool } = await setup(options);
+      await callTool({
+        name: 'execute_sql',
+        arguments: { project_id: project.id, query: createItems },
+      });
+      const run = async (query: string): Promise<string> =>
+        (
+          await callTool({
+            name: 'execute_sql',
+            arguments: { project_id: project.id, query },
+          })
+        ).result;
+      return { run, client, project };
+    }
+
+    test('returns a result under the limit unchanged, with no notice', async () => {
+      const { run } = await setupItems();
+      const result = await run('select id from items order by id limit 3');
+      expect(boundedRows(result)).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+      expect(result).not.toContain('Showing');
+    });
+
+    test('keeps the first rows that fit under the default limit', async () => {
+      const { run } = await setupItems();
+      const result = await run('select * from items order by id');
+      const rows = boundedRows(result) as { id: number }[];
+
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.length).toBeLessThan(500);
+      expect(rows.map((row) => row.id)).toEqual(
+        Array.from({ length: rows.length }, (_, index) => index + 1)
+      );
+      expect(
+        new TextEncoder().encode(JSON.stringify(rows)).byteLength
+      ).toBeLessThanOrEqual(50_000);
+      // One more row would not have fit.
+      expect(
+        new TextEncoder().encode(
+          JSON.stringify([
+            ...rows,
+            { id: rows.length + 1, body: 'x'.repeat(200) },
+          ])
+        ).byteLength
+      ).toBeGreaterThan(50_000);
+
+      // The notice comes before, and outside, the untrusted rows.
+      const notice = result.slice(0, result.indexOf('<untrusted-data-'));
+      expect(notice).toContain(
+        `Showing ${rows.length} of 500 rows, because the full result is larger than the 50000-byte limit. ${advice}`
+      );
+    });
+
+    test('honors a custom limit', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+      const cut = await run('select * from items order by id');
+      expect(boundedRows(cut)).toHaveLength(4);
+      expect(cut).toContain('Showing 4 of 500 rows');
+    });
+
+    test('returns every row when the limit is Infinity', async () => {
+      const { run } = await setupItems({
+        executeSqlMaxResultBytes: Number.POSITIVE_INFINITY,
+      });
+      const all = await run('select * from items order by id');
+      expect(boundedRows(all)).toHaveLength(500);
+      expect(all).not.toContain('Showing');
+    });
+
+    test('a project-scoped server caps results too', async () => {
+      const { project } = await createProjectFixture();
+      const { callTool } = await setup({
+        projectId: project.id,
+        executeSqlMaxResultBytes: 1_000,
+      });
+      await callTool({
+        name: 'execute_sql',
+        arguments: { query: createItems },
+      });
+      const { result } = await callTool({
+        name: 'execute_sql',
+        arguments: { query: 'select * from items order by id' },
+      });
+      expect(boundedRows(result)).toHaveLength(4);
+      expect(result).toContain('Showing 4 of 500 rows');
+    });
+
+    test('modern clients get the same notice, and no result _meta', async () => {
+      const { project } = await createProjectFixture();
+      const { client } = await setupModern();
+      const call = (query: string) =>
+        callModernTool(client, {
+          name: 'execute_sql',
+          arguments: { project_id: project.id, query },
+        }) as Promise<CallToolResult>;
+      await call(createItems);
+
+      const result = await call('select * from items order by id');
+      const [content] = result.content;
+      expect(content?.type === 'text' && content.text).toContain(
+        'of 500 rows, because the full result is larger than the 50000-byte limit.'
+      );
+      expect(result._meta?.['supabase.com/sqlResult']).toBeUndefined();
+    });
+
+    test('gives the same notice whatever the statement, without parsing it', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+      const queries = [
+        'select * from items',
+        'select * from items order by id limit 100 offset 10',
+        'with picked as (select * from items where id <= 10) select * from picked order by id',
+        'select 1; select * from items where id <= 6 order by id',
+      ];
+      for (const query of queries) {
+        const result = await run(query);
+        expect(result).toMatch(
+          new RegExp(
+            `^Showing 4 of \\d+ rows, because the full result is larger than the 1000-byte limit\\. ${advice.replace(/[.]/g, '\\.')}\n`
+          )
+        );
+      }
+    });
+
+    test('a write with RETURNING still changes every row when its output is cut', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+
+      const result = await run(
+        "with changed as (update items set body = 'y' returning *) select * from changed order by id"
+      );
+      expect(result).toMatch(/^Showing \d+ of 500 rows/);
+      expect(result).toContain("Don't rerun a statement that may change data.");
+      expect(
+        boundedRows(
+          await run("select count(*)::int as n from items where body = 'y'")
+        )
+      ).toEqual([{ n: 500 }]);
+
+      const deleted = await run(
+        'delete from items where id > 100 returning id'
+      );
+      expect(deleted).toMatch(/Showing \d+ of 400 rows/);
+      expect(
+        boundedRows(await run('select count(*)::int as n from items'))
+      ).toEqual([{ n: 100 }]);
+    });
+
+    test('shows the start of a single row that is larger than the limit', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 1_000 });
+      // One row holding the whole table, as json_agg returns.
+      const result = await run(
+        'select json_agg(t order by id) as items from items t'
+      );
+      const text = untrustedText(result);
+      expect(new TextEncoder().encode(text).byteLength).toBe(1_000);
+      expect(text.startsWith('[{"items":[{"id":1,"body":"xxx')).toBe(true);
+      expect(result).toContain(
+        'Showing only the start of row 1 of 1: that row alone is larger than the 1000-byte limit, so its JSON below is cut short and incomplete.'
+      );
+      expect(result).toContain(advice);
+    });
+
+    test('cuts a single large row between characters', async () => {
+      const { run } = await setupItems({ executeSqlMaxResultBytes: 100 });
+      const result = await run("select repeat('€', 500) as big");
+      const text = untrustedText(result);
+      expect(text.startsWith('[{"big":"€€')).toBe(true);
+      expect(text).not.toContain('\uFFFD');
+      expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(
+        100
+      );
+      expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(97);
+    });
+
+    test.each([0, -1, 1.5, Number.NaN])(
+      'rejects executeSqlMaxResultBytes %s',
+      async (executeSqlMaxResultBytes) => {
+        await expect(setup({ executeSqlMaxResultBytes })).rejects.toThrow(
+          'executeSqlMaxResultBytes must be a positive integer or Infinity'
+        );
+      }
+    );
+  });
+
   test('invalid sql for execute_sql', async () => {
     const { callTool } = await setup();
 
