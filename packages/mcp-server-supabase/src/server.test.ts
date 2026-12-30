@@ -1138,7 +1138,7 @@ describe('docs tools', () => {
         const params = new URL(request.url).searchParams;
         expect(Object.fromEntries(params)).toEqual({
           q: 'upgrade & migrate',
-          limit: '2',
+          limit: '3',
         });
         return HttpResponse.json([
           {
@@ -1162,18 +1162,21 @@ describe('docs tools', () => {
     );
     const result = await callTool({
       name: 'search_docs',
-      arguments: { query: 'upgrade & migrate', limit: 2 },
+      arguments: { query: 'upgrade & migrate' },
     });
     expect(result).toEqual({
-      result: [
-        {
-          title: 'Upgrading',
-          heading: 'Upgrade pre-requisites',
-          path,
-          href: docs + path,
-        },
-        { title: 'db push', href: docs + 'reference/cli/db-push' },
-      ],
+      result: {
+        docs: [
+          {
+            title: 'Upgrading',
+            heading: 'Upgrade pre-requisites',
+            path,
+            href: docs + path,
+          },
+          { title: 'db push', href: docs + 'reference/cli/db-push' },
+        ],
+        kb: [],
+      },
     });
     expect(read).not.toHaveBeenCalled();
     expect(
@@ -1199,11 +1202,11 @@ describe('docs tools', () => {
     expect(
       await callTool({ name: 'search_docs', arguments: { query: 'auth' } })
     ).toEqual({
-      result: [expect.objectContaining({ title: 'Auth' })],
+      result: { docs: [expect.objectContaining({ title: 'Auth' })], kb: [] },
     });
   }, 2000);
 
-  test('interleaves KB matches and reads the selected article as Markdown', async () => {
+  test('limits each source separately and reads a KB article as Markdown', async () => {
     const { callTool } = await setup();
     const path = 'kb/troubleshooting/example';
     const href = 'https://supabase.com/' + path;
@@ -1217,11 +1220,12 @@ describe('docs tools', () => {
       http.get('https://supabase.com/kb/api/search', ({ request }) => {
         expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
           q: 'auth',
-          limit: '2',
+          limit: '1',
         });
         return HttpResponse.json([
           { title: 'Off-site', href: 'https://other.example/kb/example' },
           { title: 'Example', href },
+          { title: 'More', href: href + '-more' },
         ]);
       }),
       http.get(
@@ -1235,13 +1239,13 @@ describe('docs tools', () => {
     expect(
       await callTool({
         name: 'search_docs',
-        arguments: { query: 'auth', limit: 2 },
+        arguments: { query: 'auth', limit: 1 },
       })
     ).toEqual({
-      result: [
-        expect.objectContaining({ title: 'Auth' }),
-        { title: 'Example', href, path },
-      ],
+      result: {
+        docs: [expect.objectContaining({ title: 'Auth' })],
+        kb: [{ title: 'Example', href, path }],
+      },
     });
     expect(
       await callTool({ name: 'search_docs', arguments: { path } })

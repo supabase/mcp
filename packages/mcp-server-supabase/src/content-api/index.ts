@@ -175,13 +175,7 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
           path: guidePath.test(slug) || sdkPath.test(slug) ? slug : undefined,
           href: new URL(slug, docs).href,
         }));
-      // Alternate sources without assuming their scores are calibrated.
-      const results = [];
-      for (let i = 0; i < limit; i++) {
-        if (docsMatches[i]) results.push(docsMatches[i]);
-        if (kbMatches[i]) results.push(kbMatches[i]);
-      }
-      return results.slice(0, limit);
+      return { docs: docsMatches, kb: kbMatches.slice(0, limit) };
     },
     async read(path: string, signal: AbortSignal) {
       if (kbPath.test(path)) {

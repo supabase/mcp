@@ -13,9 +13,9 @@ const searchDocsInputSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(20)
+    .max(10)
     .optional()
-    .describe('Maximum search results (default 5).'),
+    .describe('Maximum results per source (default 3).'),
   path: z
     .string()
     .min(1)
@@ -51,7 +51,7 @@ export function getDocsTools({ contentApiClient }: DocsToolsOptions) {
     search_docs: tool({
       ...docsToolDefs.search_docs,
       description:
-        'Search Supabase docs with query. Call again with a returned path to read a guide or SDK reference. Use href for results without a path. You should default to calling this even if you think you already know the answer, since the documentation is always being updated.',
+        'Search Supabase Docs and the Knowledge Base with query. Call again with a returned path to read the full result. Use href for results without a path. You should default to calling this even if you think you already know the answer, since the documentation is always being updated.',
       execute: async ({ query, limit, path, graphql_query }, ctx) => {
         const signal = ctx.mcpReq.signal;
         const hasSearchOptions = query !== undefined || limit !== undefined;
@@ -61,7 +61,7 @@ export function getDocsTools({ contentApiClient }: DocsToolsOptions) {
           graphql_query === undefined
         ) {
           return {
-            result: await contentApiClient.search(query, limit ?? 5, signal),
+            result: await contentApiClient.search(query, limit ?? 3, signal),
           };
         }
         if (
