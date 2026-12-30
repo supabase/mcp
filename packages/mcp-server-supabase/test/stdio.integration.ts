@@ -1,6 +1,5 @@
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import gqlmin from 'gqlmin';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -8,7 +7,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   ACCESS_TOKEN,
-  contentApiMockSchema,
   MCP_CLIENT_NAME,
   MCP_CLIENT_VERSION,
   MCP_SERVER_VERSION,
@@ -129,8 +127,7 @@ async function setup(options: SetupOptions = {}) {
 /**
  * Local HTTP stub standing in for the docs Content API, so the spawned
  * stdio process (a separate OS process, out of reach of msw) has a real
- * endpoint to hit. Answers the `{ schema }` query with the shared mock
- * schema and counts every request it receives.
+ * endpoint to hit. Records the requests made by the CLI.
  */
 async function createContentApiStub() {
   const hits: URL[] = [];
@@ -138,7 +135,7 @@ async function createContentApiStub() {
   const server: Server = createServer((req, res) => {
     hits.push(new URL(req.url ?? '/', 'http://127.0.0.1'));
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ data: { schema: contentApiMockSchema } }));
+    res.end(JSON.stringify({ data: { dummy: true } }));
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -337,7 +334,7 @@ describe('stdio', () => {
           search: '',
         },
       ]);
-      expect(contentApiStub.hits.length).toBeGreaterThan(0);
+      expect(contentApiStub.hits).toHaveLength(0);
     } finally {
       await client.close();
     }
@@ -381,6 +378,12 @@ describe('stdio', () => {
 });
 
 describe('stdio content-api-url', () => {
+  const request = {
+    name: 'search_docs',
+    arguments: {
+      graphql_query: '{ searchDocs(query: "test") { nodes { title } } }',
+    },
+  };
   const stubs: Array<{ close: () => Promise<void> }> = [];
 
   afterEach(async () => {
@@ -393,14 +396,10 @@ describe('stdio content-api-url', () => {
 
     const { client } = await setup({ contentApiUrl: stub.url });
 
-    const { tools } = await client.listTools();
-    const searchDocsTool = tools.find((tool) => tool.name === 'search_docs');
-
-    expect(stub.hits.length).toBeGreaterThan(0);
-
-    // The schema embedded in the tool description round-trips from the
-    // stub, proving the flag reached the content API client.
-    expect(searchDocsTool?.description).toContain(gqlmin(contentApiMockSchema));
+    await client.listTools();
+    expect(stub.hits).toHaveLength(0);
+    await client.callTool(request);
+    expect(stub.hits).toHaveLength(1);
   });
 
   test('SUPABASE_CONTENT_API_URL env var is the fallback', async () => {
@@ -411,7 +410,7 @@ describe('stdio content-api-url', () => {
       env: { SUPABASE_CONTENT_API_URL: stub.url },
     });
 
-    await client.listTools();
+    await client.callTool(request);
 
     expect(stub.hits.length).toBeGreaterThan(0);
   });
@@ -426,7 +425,7 @@ describe('stdio content-api-url', () => {
       env: { SUPABASE_CONTENT_API_URL: envStub.url },
     });
 
-    await client.listTools();
+    await client.callTool(request);
 
     expect(flagStub.hits.length).toBeGreaterThan(0);
     expect(envStub.hits.length).toBe(0);
