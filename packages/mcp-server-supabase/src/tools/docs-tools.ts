@@ -51,7 +51,7 @@ export function getDocsTools({ contentApiClient }: DocsToolsOptions) {
     search_docs: tool({
       ...docsToolDefs.search_docs,
       description:
-        'Search Supabase docs with query. Call again with a returned path to read a guide or SDK reference. Use href for results without a path.',
+        'Search Supabase docs with query. Call again with a returned path to read a guide or SDK reference. Use href for results without a path. You should default to calling this even if you think you already know the answer, since the documentation is always being updated.',
       execute: async ({ query, limit, path, graphql_query }, ctx) => {
         const signal = ctx.mcpReq.signal;
         const hasSearchOptions = query !== undefined || limit !== undefined;
