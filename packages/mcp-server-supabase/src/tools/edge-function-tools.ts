@@ -34,8 +34,10 @@ const deployEdgeFunctionInputSchema = z.object({
   name: z.string().describe('The name of the function'),
   entrypoint_path: z
     .string()
-    .default('index.ts')
-    .describe('The entrypoint of the function'),
+    .optional()
+    .describe(
+      "The entrypoint of the function. Defaults to the function's current entrypoint when it is part of the upload, otherwise `index.ts`."
+    ),
   import_map_path: z
     .string()
     .describe('The import map for the function.')
