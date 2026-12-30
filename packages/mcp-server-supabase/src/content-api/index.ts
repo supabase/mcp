@@ -4,6 +4,7 @@ import { GraphQLClient } from './graphql.js';
 
 const MAX_RESPONSE_BYTES = 1_000_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+const KB_SEARCH_TIMEOUT_MS = 500;
 
 const searchResults = z.array(
   z
@@ -16,8 +17,20 @@ const searchResults = z.array(
     .catch(null)
 );
 
+const kbResults = z.array(
+  z
+    .object({
+      href: z.string(),
+      title: z.string(),
+      heading: z.string().nullish(),
+    })
+    .nullable()
+    .catch(null)
+);
+
 // Only expose read paths that the docs site serves as Markdown or SDK crawler HTML.
 const guidePath = /^guides(?:\/[\w-]+)+$/;
+const kbPath = /^kb(?:\/[\w-]+)+$/;
 const sdkPath =
   /^reference\/(javascript|dart|python|kotlin|swift|csharp|server|middleware|tanstack_db)\/[\w-]+$/;
 
@@ -98,6 +111,36 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
   const graphqlUrl = new URL(url);
   graphqlUrl.pathname = graphqlUrl.pathname.replace(/\/$/, '');
   const docs = new URL('../', graphqlUrl);
+  const kb = new URL('../kb/', docs);
+
+  const kbPrefixes = [kb.href, 'https://supabase.com/kb/'];
+
+  async function searchKb(params: URLSearchParams, signal: AbortSignal) {
+    const endpoint = new URL('api/search', kb);
+    endpoint.search = params.toString();
+    const kbSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(KB_SEARCH_TIMEOUT_MS),
+    ]);
+    const text = await fetchText(
+      endpoint,
+      'application/json',
+      kbSignal,
+      headers
+    );
+    return kbResults.parse(parseJson(text)).flatMap((row) => {
+      if (!row) return [];
+      const { title, heading, href } = row;
+      // The KB API also emits production links on preview deployments.
+      const prefix = kbPrefixes.find((base) => href.startsWith(base));
+      if (!prefix) return [];
+      const path = 'kb/' + href.slice(prefix.length);
+      if (!kbPath.test(path)) return [];
+      return [
+        { title, heading: heading === title ? undefined : heading, path, href },
+      ];
+    });
+  }
 
   return {
     graphql,
@@ -108,12 +151,13 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
       const endpoint = new URL('api/search_v2', docs);
       endpoint.searchParams.set('q', query);
       endpoint.searchParams.set('limit', String(limit));
-      const text = await fetchText(
-        endpoint,
-        'application/json',
-        signal,
-        headers
-      );
+      const [text, kbMatches] = await Promise.all([
+        fetchText(endpoint, 'application/json', signal, headers),
+        searchKb(endpoint.searchParams, signal).catch(() => {
+          signal.throwIfAborted();
+          return [];
+        }),
+      ]);
       const rows = searchResults.safeParse(parseJson(text));
       if (
         !rows.success ||
@@ -122,7 +166,7 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
         throw new Error('Unexpected documentation search response.');
       }
 
-      return rows.data
+      const docsMatches = rows.data
         .filter((row) => row !== null)
         .slice(0, limit)
         .map(({ slug, page_title, heading }) => ({
@@ -131,8 +175,23 @@ export function createContentApiClient(url: string, initialUserAgent: string) {
           path: guidePath.test(slug) || sdkPath.test(slug) ? slug : undefined,
           href: new URL(slug, docs).href,
         }));
+      // Alternate sources without assuming their scores are calibrated.
+      const results = [];
+      for (let i = 0; i < limit; i++) {
+        if (docsMatches[i]) results.push(docsMatches[i]);
+        if (kbMatches[i]) results.push(kbMatches[i]);
+      }
+      return results.slice(0, limit);
     },
     async read(path: string, signal: AbortSignal) {
+      if (kbPath.test(path)) {
+        return fetchText(
+          new URL('markdown/' + path.slice('kb/'.length) + '.md', kb),
+          'text/markdown',
+          signal,
+          headers
+        );
+      }
       if (guidePath.test(path)) {
         return fetchText(
           new URL(path + '.md', docs),
