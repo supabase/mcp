@@ -71,6 +71,30 @@ describe('tools', () => {
     }
   });
 
+  test('no tool lists a defaulted parameter as required', async () => {
+    const { client } = await setup();
+
+    const { tools } = await client.listTools();
+
+    const listTables = tools.find((tool) => tool.name === 'list_tables');
+    expect(listTables?.inputSchema.required ?? []).not.toContain('schemas');
+    expect(listTables?.inputSchema.required ?? []).not.toContain('verbose');
+    expect(listTables?.inputSchema.additionalProperties).toBe(false);
+
+    for (const tool of tools) {
+      const properties = (tool.inputSchema.properties ?? {}) as Record<
+        string,
+        { default?: unknown }
+      >;
+      for (const name of tool.inputSchema.required ?? []) {
+        expect(
+          properties[name],
+          `${tool.name}.${name} has a default but is required`
+        ).not.toHaveProperty('default');
+      }
+    }
+  });
+
   test('all tools provide annotations', async () => {
     const { client } = await setup();
 
