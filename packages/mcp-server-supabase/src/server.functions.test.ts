@@ -667,6 +667,7 @@ describe('tools', () => {
       arguments: {
         project_id: project.id,
         name: functionName,
+        verify_jwt: true,
         files: [
           {
             name: 'index.ts',
@@ -957,7 +958,14 @@ describe('tools', () => {
       ]
     );
 
-    // Redeploy without verify_jwt
+    const url = `${API_URL}/v1/projects/${project.id}/functions/${functionName}`;
+    const reads: string[] = [];
+    harness.mockServer?.use(
+      http.get(`${url}*`, ({ request }) => {
+        reads.push(request.url);
+      })
+    );
+
     const result = await callTool({
       name: 'deploy_edge_function',
       arguments: {
@@ -972,11 +980,12 @@ describe('tools', () => {
       },
     });
 
+    expect(reads).toEqual([url]);
     expect(result.version).toBe(2);
     expect(result.verify_jwt).toBe(false);
   });
 
-  test('redeploying without verify_jwt stops if the current setting cannot be read', async () => {
+  test('a failed settings read stops redeployment', async () => {
     const { callTool } = await setup();
     const { project } = await createProjectFixture({
       organization: { name: 'My Org', allowed_release_channels: ['ga'] },
@@ -1005,21 +1014,24 @@ describe('tools', () => {
       )
     );
 
-    const result = callTool({
-      name: 'deploy_edge_function',
-      arguments: {
-        project_id: project.id,
-        name: functionName,
-        files: [
-          {
-            name: 'index.ts',
-            content: 'console.log("v2");',
-          },
-        ],
-      },
-    });
+    const redeploy = (verify_jwt?: boolean) =>
+      callTool({
+        name: 'deploy_edge_function',
+        arguments: {
+          project_id: project.id,
+          name: functionName,
+          verify_jwt,
+          files: [
+            {
+              name: 'index.ts',
+              content: 'console.log("v2");',
+            },
+          ],
+        },
+      });
 
-    await expect(result).rejects.toThrow();
+    await expect(redeploy()).rejects.toThrow();
+    await expect(redeploy(true)).rejects.toThrow();
     expect(project.edge_functions.get(functionName)?.verify_jwt).toBe(false);
   });
   describe('create_edge_function_secret via URL elicitation', () => {

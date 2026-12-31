@@ -652,12 +652,7 @@ export function createSupabaseApiPlatform(
       } = deployEdgeFunctionOptionsSchema.parse(options);
 
       let existingEdgeFunction: EdgeFunction | undefined;
-      try {
-        existingEdgeFunction = await functions.getEdgeFunction(projectId, name);
-      } catch (error) {}
-
-      // If not provided, keep the current setting. New functions default to true.
-      if (verify_jwt === undefined) {
+      if (verify_jwt === undefined || import_map_path === undefined) {
         const currentResponse = await managementApiClient.GET(
           '/v1/projects/{ref}/functions/{function_slug}',
           {
@@ -670,20 +665,31 @@ export function createSupabaseApiPlatform(
           }
         );
 
-        if (currentResponse.response.status === 404) {
-          verify_jwt = true;
-        } else {
+        if (currentResponse.response.status !== 404) {
           assertSuccess(
             currentResponse,
             'Failed to read the current Edge Function settings'
           );
-          verify_jwt = currentResponse.data.verify_jwt ?? true;
+          existingEdgeFunction = currentResponse.data;
         }
       }
 
+      verify_jwt ??= existingEdgeFunction?.verify_jwt ?? true;
+
       // If not provided, keep the existing import map path while its file is
       // still part of the upload. Otherwise fall back to the file name heuristic.
-      const existingImportMapPath = existingEdgeFunction?.import_map_path;
+      const existingImportMapPath = existingEdgeFunction?.import_map_path
+        ? normalizeFilename({
+            deploymentId: getDeploymentId(
+              projectId,
+              existingEdgeFunction.id,
+              existingEdgeFunction.version
+            ),
+            filename: getFilenameFromUrlOrPath(
+              existingEdgeFunction.import_map_path
+            ),
+          })
+        : undefined;
       import_map_path ??= inputFiles.some(
         (file) => normalize(file.name) === existingImportMapPath
       )
