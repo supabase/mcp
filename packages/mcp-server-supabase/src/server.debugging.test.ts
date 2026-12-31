@@ -516,6 +516,56 @@ describe('tools', () => {
     });
   });
 
+  test('get health advisors requests every health lint Studio runs', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    let sentBody: unknown;
+    harness.mockServer?.use(
+      http.post(
+        `${API_URL}/v2/projects/:projectId/advisors/run`,
+        async ({ request }) => {
+          sentBody = await request.clone().json();
+          return HttpResponse.json({
+            data: { type: 'project_advisors', attributes: { lints: [] } },
+          });
+        }
+      )
+    );
+
+    await callTool({
+      name: 'get_advisors',
+      arguments: { project_id: project.id, type: 'health' },
+    });
+
+    // Mirrors HEALTH_LINT_NAMES in Studio's health-lints-query.ts; the two
+    // diagnostic lints Studio excludes stay excluded here too.
+    expect(sentBody).toEqual({
+      data: {
+        type: 'project_advisors',
+        attributes: {
+          lints: [
+            'instance_db_down',
+            'db_not_reachable',
+            'db_connection_limit_reached',
+            'log_data_api_error_rate_high',
+            'log_auth_error_rate_high',
+            'log_storage_error_rate_high',
+            'log_edge_function_error_rate_high',
+            'instance_alert_firing',
+            'realtime_authorization_timeouts',
+            'realtime_postgres_changes_spike',
+            'realtime_concurrent_users_near_limit',
+          ].map((name) => ({ name })),
+        },
+      },
+    });
+  });
+
   test.each([
     [404, 'ToolCallerError', 'Project not found'],
     [429, 'Error', 'Too many requests'],

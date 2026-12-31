@@ -69,11 +69,22 @@ const SUCCESS_RESPONSE: SuccessResponse = { success: true };
 type HealthAdvisorName =
   ManagementApiV2Components['schemas']['V2RunProjectAdvisorsBody']['data']['attributes']['lints'][number]['name'];
 
+// Keep in sync with Studio's HEALTH_LINT_NAMES
+// (apps/studio/data/lint/health-lints-query.ts in supabase/supabase), which
+// deliberately excludes the diagnostic `db_connection_failing` and
+// `instance_telemetry_lost` checks.
 const healthAdvisorNames = [
+  'instance_db_down',
+  'db_not_reachable',
+  'db_connection_limit_reached',
   'log_data_api_error_rate_high',
   'log_auth_error_rate_high',
   'log_storage_error_rate_high',
   'log_edge_function_error_rate_high',
+  'instance_alert_firing',
+  'realtime_authorization_timeouts',
+  'realtime_postgres_changes_spike',
+  'realtime_concurrent_users_near_limit',
 ] as const satisfies readonly HealthAdvisorName[];
 
 export type SupabaseApiPlatformOptions = {

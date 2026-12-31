@@ -658,10 +658,17 @@ export const mockManagementApi = [
       const body = bodySchema.parse(await request.json());
 
       expect(body.data.attributes.lints).toEqual([
+        { name: 'instance_db_down' },
+        { name: 'db_not_reachable' },
+        { name: 'db_connection_limit_reached' },
         { name: 'log_data_api_error_rate_high' },
         { name: 'log_auth_error_rate_high' },
         { name: 'log_storage_error_rate_high' },
         { name: 'log_edge_function_error_rate_high' },
+        { name: 'instance_alert_firing' },
+        { name: 'realtime_authorization_timeouts' },
+        { name: 'realtime_postgres_changes_spike' },
+        { name: 'realtime_concurrent_users_near_limit' },
       ]);
 
       return HttpResponse.json({
