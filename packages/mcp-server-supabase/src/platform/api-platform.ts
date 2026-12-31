@@ -497,6 +497,35 @@ export function createSupabaseApiPlatform(
     },
   };
 
+  function fetchFunctionMetadata(projectId: string, functionSlug: string) {
+    return managementApiClient.GET(
+      '/v1/projects/{ref}/functions/{function_slug}',
+      {
+        params: { path: { ref: projectId, function_slug: functionSlug } },
+      }
+    );
+  }
+
+  function getFunctionPaths(projectId: string, edgeFunction: EdgeFunction) {
+    const deploymentId = getDeploymentId(
+      projectId,
+      edgeFunction.id,
+      edgeFunction.version
+    );
+    function relativePath(path?: string) {
+      return path
+        ? normalizeFilename({
+            deploymentId,
+            filename: getFilenameFromUrlOrPath(path),
+          })
+        : undefined;
+    }
+    return {
+      entrypoint_path: relativePath(edgeFunction.entrypoint_path),
+      import_map_path: relativePath(edgeFunction.import_map_path),
+    };
+  }
+
   const functions: EdgeFunctionsOperations = {
     async listEdgeFunctions(projectId: string) {
       const response = await managementApiClient.GET(
@@ -512,45 +541,15 @@ export function createSupabaseApiPlatform(
 
       assertSuccess(response, 'Failed to fetch Edge Functions');
 
-      return response.data.map((edgeFunction) => {
-        const deploymentId = getDeploymentId(
-          projectId,
-          edgeFunction.id,
-          edgeFunction.version
-        );
-
-        const entrypoint_path = edgeFunction.entrypoint_path
-          ? normalizeFilename({
-              deploymentId,
-              filename: getFilenameFromUrlOrPath(edgeFunction.entrypoint_path),
-            })
-          : undefined;
-
-        const import_map_path = edgeFunction.import_map_path
-          ? normalizeFilename({
-              deploymentId,
-              filename: getFilenameFromUrlOrPath(edgeFunction.import_map_path),
-            })
-          : undefined;
-
-        return {
-          ...edgeFunction,
-          entrypoint_path,
-          import_map_path,
-        };
-      });
+      return response.data.map((edgeFunction) => ({
+        ...edgeFunction,
+        ...getFunctionPaths(projectId, edgeFunction),
+      }));
     },
     async getEdgeFunction(projectId: string, functionSlug: string) {
-      const functionResponse = await managementApiClient.GET(
-        '/v1/projects/{ref}/functions/{function_slug}',
-        {
-          params: {
-            path: {
-              ref: projectId,
-              function_slug: functionSlug,
-            },
-          },
-        }
+      const functionResponse = await fetchFunctionMetadata(
+        projectId,
+        functionSlug
       );
 
       if (functionResponse.error) {
@@ -566,20 +565,6 @@ export function createSupabaseApiPlatform(
         edgeFunction.id,
         edgeFunction.version
       );
-
-      const entrypoint_path = edgeFunction.entrypoint_path
-        ? normalizeFilename({
-            deploymentId,
-            filename: getFilenameFromUrlOrPath(edgeFunction.entrypoint_path),
-          })
-        : undefined;
-
-      const import_map_path = edgeFunction.import_map_path
-        ? normalizeFilename({
-            deploymentId,
-            filename: getFilenameFromUrlOrPath(edgeFunction.import_map_path),
-          })
-        : undefined;
 
       const bodyResponse = await managementApiClient.GET(
         '/v1/projects/{ref}/functions/{function_slug}/body',
@@ -634,8 +619,7 @@ export function createSupabaseApiPlatform(
 
       return {
         ...edgeFunction,
-        entrypoint_path,
-        import_map_path,
+        ...getFunctionPaths(projectId, edgeFunction),
         files,
       };
     },
@@ -651,14 +635,23 @@ export function createSupabaseApiPlatform(
         files: inputFiles,
       } = deployEdgeFunctionOptionsSchema.parse(options);
 
-      let existingEdgeFunction: EdgeFunction | undefined;
-      try {
-        existingEdgeFunction = await functions.getEdgeFunction(projectId, name);
-      } catch (error) {}
+      let existing: EdgeFunction | undefined;
+      if (verify_jwt === undefined || import_map_path === undefined) {
+        const response = await fetchFunctionMetadata(projectId, name);
+        if (response.response.status !== 404) {
+          assertSuccess(
+            response,
+            'Failed to read the current Edge Function settings'
+          );
+          existing = response.data;
+        }
+      }
 
-      // If not provided, keep the existing import map path while its file is
-      // still part of the upload. Otherwise fall back to the file name heuristic.
-      const existingImportMapPath = existingEdgeFunction?.import_map_path;
+      verify_jwt ??= existing?.verify_jwt ?? true;
+
+      // Keep the previous import map only if the upload still includes it.
+      const existingImportMapPath =
+        existing && getFunctionPaths(projectId, existing).import_map_path;
       import_map_path ??= inputFiles.some(
         (file) => normalize(file.name) === existingImportMapPath
       )
