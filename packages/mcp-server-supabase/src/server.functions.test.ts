@@ -935,30 +935,42 @@ describe('tools', () => {
     expect(result.version).toBe(2);
   });
 
-  test('redeploying without verify_jwt keeps it turned off', async () => {
+  async function setupRedeploy() {
     const { callTool } = await setup();
     const { project } = await createProjectFixture({
       organization: { name: 'My Org', allowed_release_channels: ['ga'] },
       project: { name: 'Project 1', region: 'us-east-1' },
     });
-
-    const functionName = 'stripe-webhook';
-
-    // First deploy with verify_jwt: false
-    await project.deployEdgeFunction(
-      {
-        name: functionName,
-        entrypoint_path: 'index.ts',
-        verify_jwt: false,
-      },
+    const name = 'stripe-webhook';
+    const edgeFunction = await project.deployEdgeFunction(
+      { name, entrypoint_path: 'index.ts', verify_jwt: false },
       [
         new File(['console.log("v1");'], 'index.ts', {
           type: 'application/typescript',
         }),
       ]
     );
+    const url = `${API_URL}/v1/projects/${project.id}/functions/${name}`;
+    const redeploy = (
+      settings: { verify_jwt?: boolean; import_map_path?: string } = {}
+    ) =>
+      callTool({
+        name: 'deploy_edge_function',
+        arguments: {
+          project_id: project.id,
+          name,
+          files: [
+            { name: 'index.ts', content: 'console.log("v2");' },
+            { name: 'deno.json', content: '{}' },
+          ],
+          ...settings,
+        },
+      });
+    return { edgeFunction, url, redeploy };
+  }
 
-    const url = `${API_URL}/v1/projects/${project.id}/functions/${functionName}`;
+  test('redeploy preserves disabled JWT verification with one metadata read', async () => {
+    const { url, redeploy } = await setupRedeploy();
     const reads: string[] = [];
     harness.mockServer?.use(
       http.get(`${url}*`, ({ request }) => {
@@ -966,74 +978,37 @@ describe('tools', () => {
       })
     );
 
-    const result = await callTool({
-      name: 'deploy_edge_function',
-      arguments: {
-        project_id: project.id,
-        name: functionName,
-        files: [
-          {
-            name: 'index.ts',
-            content: 'console.log("v2");',
-          },
-        ],
-      },
-    });
-
+    const result = await redeploy();
     expect(reads).toEqual([url]);
     expect(result.version).toBe(2);
     expect(result.verify_jwt).toBe(false);
   });
 
   test('a failed settings read stops redeployment', async () => {
-    const { callTool } = await setup();
-    const { project } = await createProjectFixture({
-      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
-      project: { name: 'Project 1', region: 'us-east-1' },
-    });
-
-    const functionName = 'stripe-webhook';
-
-    await project.deployEdgeFunction(
-      {
-        name: functionName,
-        entrypoint_path: 'index.ts',
-        verify_jwt: false,
-      },
-      [
-        new File(['console.log("v1");'], 'index.ts', {
-          type: 'application/typescript',
-        }),
-      ]
-    );
-
+    const { url, edgeFunction, redeploy } = await setupRedeploy();
     harness.mockServer?.use(
-      http.get(
-        `${API_URL}/v1/projects/${project.id}/functions/${functionName}`,
-        () => HttpResponse.json({ message: 'Internal error' }, { status: 500 })
-      )
+      http.get(url, () => HttpResponse.json({}, { status: 500 }))
     );
-
-    const redeploy = (verify_jwt?: boolean) =>
-      callTool({
-        name: 'deploy_edge_function',
-        arguments: {
-          project_id: project.id,
-          name: functionName,
-          verify_jwt,
-          files: [
-            {
-              name: 'index.ts',
-              content: 'console.log("v2");',
-            },
-          ],
-        },
-      });
 
     await expect(redeploy()).rejects.toThrow();
-    await expect(redeploy(true)).rejects.toThrow();
-    expect(project.edge_functions.get(functionName)?.verify_jwt).toBe(false);
+    await expect(redeploy({ verify_jwt: true })).rejects.toThrow();
+    expect(edgeFunction.version).toBe(1);
+    expect(edgeFunction.verify_jwt).toBe(false);
   });
+
+  test('explicit settings skip the metadata lookup', async () => {
+    const { url, redeploy } = await setupRedeploy();
+    const read = vi.fn(() => HttpResponse.json({}, { status: 500 }));
+    harness.mockServer?.use(http.get(url, read));
+
+    const result = await redeploy({
+      verify_jwt: true,
+      import_map_path: 'deno.json',
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(result.verify_jwt).toBe(true);
+  });
+
   describe('create_edge_function_secret via URL elicitation', () => {
     test('url-capable client receives InputRequiredResult with url mode', async () => {
       const { client } = await setupUrlCapable();

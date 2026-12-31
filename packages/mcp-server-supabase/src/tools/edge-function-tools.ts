@@ -44,7 +44,7 @@ const deployEdgeFunctionInputSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'Whether to require a valid JWT in the Authorization header. Leave it out to keep the current setting when updating a function; new functions default to `true`. Set it to `false` only when the user asks, or when the function body does its own authentication (e.g. API keys, webhooks).'
+      'Whether to require a valid JWT in the Authorization header. Omit to keep the current setting on redeploy. New functions default to `true`. Set to `false` only if the user asks or the function handles authentication (e.g. API keys, webhooks).'
     ),
   files: z
     .array(
