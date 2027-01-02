@@ -57,6 +57,13 @@ export function listDataApiTablesSql(tableIds: number[]) {
     select c.oid :: int8 as id
     from pg_class c
     where c.oid in (${ids})
+      and not exists (
+        select 1 from pg_depend d
+        where d.classid = 'pg_class'::regclass
+          and d.objid = c.oid
+          and d.refclassid = 'pg_extension'::regclass
+          and d.deptype = 'e'
+      )
       and (
         not exists (
           select 1 from pg_roles where rolname in ('anon', 'authenticated')

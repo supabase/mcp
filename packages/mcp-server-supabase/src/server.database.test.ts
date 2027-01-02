@@ -1186,6 +1186,54 @@ describe('tools', () => {
     );
   });
 
+  test('list_tables advisory excludes extension-owned tables such as PostGIS spatial_ref_sys', async () => {
+    const { callTool } = await setup();
+
+    const { project } = await createProjectFixture({
+      organization: { name: 'My Org', allowed_release_channels: ['ga'] },
+      project: { name: 'Project 1', region: 'us-east-1' },
+    });
+
+    await project.db.exec(`
+      create role anon;
+      create role authenticated;
+      create table public.spatial_ref_sys (srid integer primary key);
+      alter extension plpgsql add table public.spatial_ref_sys;
+      create table public.notes (id serial primary key);
+      grant select on public.spatial_ref_sys to anon;
+      grant select on public.notes to anon;
+    `);
+
+    const result = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    expect(result.advisory).toBeDefined();
+    expect(result.advisory.message).toContain('1 table(s)');
+    expect(result.advisory.message).toContain('public.notes');
+    expect(result.advisory.message).not.toContain('spatial_ref_sys');
+    expect(result.advisory.remediation_sql).toBe(
+      'ALTER TABLE "public"."notes" ENABLE ROW LEVEL SECURITY;'
+    );
+
+    // Once user tables have RLS enabled, no advisory should remain for extension tables.
+    await project.db.exec(result.advisory.remediation_sql);
+
+    const after = await callTool({
+      name: 'list_tables',
+      arguments: {
+        project_id: project.id,
+        schemas: ['public'],
+      },
+    });
+
+    expect(after.advisory).toBeUndefined();
+  });
+
   test('list_tables omits advisory when no RLS-disabled table is reachable', async () => {
     const { callTool } = await setup();
 
